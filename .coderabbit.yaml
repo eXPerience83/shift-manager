@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+early_access: false
+tone_instructions: >-
+  Be concise and technical. Prioritize reproducible defects, security, privacy,
+  correctness and maintainability. Avoid stylistic findings covered by CI.
+reviews:
+  profile: "assertive"
+  request_changes_workflow: false
+  high_level_summary: true
+  review_status: true
+  review_details: true
+  collapse_walkthrough: true
+  poem: false
+  in_progress_fortune: false
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+  finishing_touches:
+    docstrings:
+      enabled: false
+    unit_tests:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+  path_instructions:
+    - path: "src/**/*.py"
+      instructions: |
+        Review Python 3.14 and Django behavior, tenant/location isolation, permissions,
+        transactions and races. Verify all reads/writes/exports server-side.
+        Do not suggest real personal data in tests or logging confidential values.
+    - path: "src/**/static/**"
+      instructions: |
+        Review accessibility, responsive layout, XSS, PWA cache boundaries and
+        bounded redacted client diagnostics. Never cache authenticated business data.
+    - path: "tests/**"
+      instructions: |
+        Require synthetic fixtures, useful negative authorization/concurrency tests
+        and realistic runtime assumptions. Avoid external services in unit tests.
+    - path: ".github/workflows/**"
+      instructions: |
+        Require read-only defaults, full SHA pins, no persisted checkout credentials,
+        exact-head evidence and no untrusted code with write tokens. Do not invoke
+        CodeQL analysis without verified eligibility. No implicit publication.
+    - path: "**/Dockerfile"
+      instructions: |
+        Keep the final runtime small, nonroot, reproducible and free of development
+        tooling and secrets. Verify digest pins, runtime dependency/notice inventory
+        and explicit database/network boundaries.
+    - path: "docs/**"
+      instructions: |
+        Distinguish proposals from implemented and tested behavior. Do not introduce
+        confidential or organization-specific details or invent legal clearance.
+knowledge_base:
+  learnings:
+    scope: "local"
+  issues:
+    scope: "local"
+  pull_requests:
+    scope: "local"
+chat:
+  auto_reply: true
