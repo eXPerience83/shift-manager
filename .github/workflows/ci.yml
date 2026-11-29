@@ -38,3 +38,16 @@ jobs:
           args: "check"
       - name: Ruff format check
         run: ruff format --check src tests
+      - name: Set up pinned uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.6"
+          enable-cache: false
+      - name: Resolve candidate dependency lock
+        env:
+          UV_PYTHON_DOWNLOADS: never
+        run: |
+          uv lock --python "$(command -v python)"
+          uv lock --check --python "$(command -v python)"
+          git hash-object uv.lock
+          base64 -w 120 uv.lock | sed 's/^/UV_LOCK_B64:/'
