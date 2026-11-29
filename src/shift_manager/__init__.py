@@ -1,0 +1,1 @@
+"""Generic shift management application."""
