@@ -1,0 +1,41 @@
+# Isolated test deployment runbook (draft)
+
+Status: preparation only. No application container, supported installation, release or server exists yet. See #14. Do not run placeholder deployment commands or substitute unreviewed dependencies. Runtime acceptance follows #5, #9 and #10.
+
+## Host preparation
+
+Use a dedicated Linux test VPS, Docker Engine and Compose v2. Keep provider access, SSH key, DNS records, actual hostname and credentials outside this public repository. Use an operator account with only necessary privileges; Docker socket access is root-equivalent. Verify SSH key login in a second session before restricting password/root login; retain a recovery console. Patch the OS, review firewall and IPv4/IPv6 rules, limit SSH to trusted access, and expose only approved HTTPS ingress (HTTP if necessary for certificate issuance/redirect). Docker-published ports may bypass host firewall rules; verify actual external reachability. No public PostgreSQL or Docker API.
+
+From the reviewed checkout on the proposed host, as the intended operator:
+
+```sh
+bash scripts/check-test-host.sh
+```
+
+This read-only script records OS, architecture, memory, current filesystem free space and local Docker/Compose availability. It does not install anything, change firewall or inspect a remote Docker daemon. It assumes a standard local socket; rootless or other configurations require separate review. Review capacity and actual Docker data filesystem separately. Do not interpret success as a deployment or security pass.
+
+## Runtime handoff checklist
+
+- Review the exact source commit, genuine dependency lock and license/SBOM evidence, approved scanner and applicable CI. Verify actual pinned images and their provenance. Build off-host if the VPS cannot support the build safely; no publication without approval.
+- Define a test-only configuration contract: unique environment/project name, explicit host/origin allowlists, DEBUG off for networked use, private database network, PostgreSQL named volume, dedicated secrets outside Git, HTTPS and trusted proxy settings. Confirm PostgreSQL volume path against the selected image version. Use a reviewed TLS reverse proxy; no choice committed yet. Bind app to private network or loopback only.
+- Generate test secrets locally using a vetted cryptographic generator. Restrict configuration/backup access. Never reuse production credentials, data or integrations. Document configuration names and exact Compose commands only after implementation exists.
+- Before starting: validate resolved Compose configuration without disclosing secrets, check available storage, record exact commit and image identities. Start database, verify readiness, execute migrations explicitly, start application, verify liveness/readiness and HTTPS from an independent client. Do not expose an administrative endpoint before the authentication/access boundary is reviewed; an early health-only milestone can remain behind SSH tunnel/private access.
+- Record deployment evidence (redacted), CPU/memory/disk and response times at idle and under representative synthetic concurrency. Measure rather than promising production capacity. Test restart/persistence, encrypted backup and restore in an isolated environment. Retain previous known-good revision/configuration and image digests; review schema compatibility before rollback, never blindly downgrade or delete a volume.
+
+## Browser acceptance
+
+Use only fictional organizations, locations, accounts and customer records. Provide a test URL privately after TLS and access boundary are approved. Use temporary dedicated accounts for each role and separate organizations; no shared production or permanent administrator credentials. Deliver access through an approved secure mechanism; do not commit passwords, MFA seeds, recovery codes or session state. Revoke access and sessions after testing. Automated tests must run only against a clearly identified authorized test target; no real emails, SMS, external integrations or customer contacts.
+
+| Stage | Minimum evidence |
+| --- | --- |
+| Health-only | HTTPS or private tunnel; app/database health; no external DB/app port; exact revision; restart |
+| UI shell | desktop/mobile widths, keyboard navigation, light/dark/system, PWA installation on supported real browsers; no sensitive browser cache |
+| Authentication | valid/invalid login, MFA, expiry, logout, revocation; no access without authentication; role-specific and cross-organization denial |
+| Queue | synthetic entries including no customer data, FIFO/manual selection, two concurrent claims, transfer/cancel rules once approved |
+| Reporting and privacy | scope, complete authorized exports, denial of unapproved fields, spreadsheet safety, retention/blocking/restore tests |
+
+Use a trusted development environment with Codex and Playwright MCP for interactive smoke checks, if already available. Verify the matched Chromium version, security status and access to the authorized test origin; keep browser automation on synthetic data and avoid untrusted websites. Do not expose agent terminals or add container-engine sockets to agent containers. Actual Docker build and PostgreSQL tests belong in CI or an authorized separate host. Prefer reproducible project-owned browser tests with reviewed Playwright and matched browser versions when justified, plus manual checks on real Android and desktop. MCP smoke checks do not replace automated regression coverage. See #16 for local diagnostics acceptance. Report actual results, not a screenshot as proof of authorization or concurrency. Agents must use available, authorized browser capability; do not assume a chat can control a browser or bypass MFA.
+
+## First rollout gate
+
+Host preflight, reviewed #5 baseline and applicable security/license gates, exact revision, private boundary or approved HTTPS access, synthetic-only data, and explicit operator approval. No production until #13 privacy/legal and production acceptance gates are met.
