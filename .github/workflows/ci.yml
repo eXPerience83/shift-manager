@@ -17,7 +17,21 @@ jobs:
   bootstrap:
     name: Bootstrap tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_DB: shift_test
+          POSTGRES_USER: shift_test
+          POSTGRES_PASSWORD: synthetic-ci-db-only
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shift_test -d shift_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,11 +58,21 @@ jobs:
         run: |
           uv sync --locked --no-build --python "$(command -v python)"
           .venv/bin/python scripts/check_dependency_licenses.py dev
-      - name: Test locked Python environment
+      - name: Validate Django and PostgreSQL
         env:
           PYTHONPATH: src
+          DJANGO_SETTINGS_MODULE: shift_manager.settings
+          SHIFT_MANAGER_SECRET_KEY: synthetic-ci-only-key-not-for-deployment-12345678901234567890
+          SHIFT_MANAGER_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+          SHIFT_MANAGER_DB_NAME: shift_test
+          SHIFT_MANAGER_DB_USER: shift_test
+          SHIFT_MANAGER_DB_PASSWORD: synthetic-ci-db-only
+          SHIFT_MANAGER_DB_HOST: 127.0.0.1
+          SHIFT_MANAGER_DB_PORT: '5432'
         run: |
-          .venv/bin/python -m unittest discover -s tests -v
+          .venv/bin/python -m django check
+          .venv/bin/python -m django makemigrations --check --dry-run
+          .venv/bin/python -m django migrate --noinput
+          .venv/bin/python -m pytest -q
           .venv/bin/ruff check src tests scripts
           .venv/bin/ruff format --check src tests scripts
-          .venv/bin/python -c "import django, psycopg, gunicorn, pytest; print(django.get_version(), psycopg.__version__, gunicorn.__version__, pytest.__version__)"
