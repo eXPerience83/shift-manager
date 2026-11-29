@@ -9,18 +9,70 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: containers-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   containers:
     name: Container smoke tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: shift-smoke-${{ github.run_id }}
+      SHIFT_MANAGER_SECRET_KEY: synthetic-ci-only-secret-not-for-deployment-12345678901234567890
+      SHIFT_MANAGER_DB_PASSWORD: synthetic-ci-app-db-only
+      POSTGRES_ADMIN_PASSWORD: synthetic-ci-admin-db-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Resolve candidate official image digests (temporary)
+      - name: Build private runtime
         run: |
-          for image in python:3.15.2-slim-trixie ghcr.io/astral-sh/uv:0.13.10 postgres:18.7-trixie; do
-            docker buildx imagetools inspect "$image"
-          done
+          docker compose config --quiet
+          docker compose build --pull app
+      - name: Initialize database and migrate explicitly
+        run: |
+          docker compose up -d --wait --wait-timeout 90 db
+          docker compose run --rm --no-deps app python -m django migrate --noinput
+          docker compose up -d --wait --wait-timeout 90 app
+      - name: Check isolation, runtime and health
+        run: |
+          curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/live/
+          curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
+          docker compose exec -T app python - <<'PY'
+          import importlib.metadata as md
+          import os
+          import shutil
+          import django
+          django.setup()
+          from django.db import connection
+          from django.contrib.auth import get_user_model
+          assert os.getuid() == 10001
+          assert shutil.which("uv") is None
+          assert {d.metadata["Name"].lower() for d in md.distributions()} == {
+              "asgiref", "django", "gunicorn", "psycopg", "sqlparse"
+          }
+          with connection.cursor() as cursor:
+              cursor.execute("SELECT current_user, rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = current_user")
+              assert cursor.fetchone() == ("shift_app", False, False, False)
+              cursor.execute("SHOW server_version_num")
+              assert int(cursor.fetchone()[0]) // 10000 == 18
+          get_user_model().objects.create_user(username="synthetic-smoke")
+          print("Nonroot runtime, exact Python dependencies and restricted database role verified")
+          PY
+          db_id="$(docker compose ps -q db)"
+          app_id="$(docker compose ps -q app)"
+          docker inspect "$db_id" "$app_id" | python -c 'import json,sys; db,app=json.load(sys.stdin); assert not db["HostConfig"]["PortBindings"]; assert app["HostConfig"]["PortBindings"]["8000/tcp"] == [{"HostIp":"127.0.0.1","HostPort":"8000"}]; assert app["HostConfig"]["ReadonlyRootfs"]; assert "ALL" in app["HostConfig"]["CapDrop"]; assert any(m["Destination"] == "/var/lib/postgresql" and m["Type"] == "volume" for m in db["Mounts"]); print("Port and volume boundaries verified")'
+      - name: Verify persistence after database recreation
+        run: |
+          docker compose stop app
+          docker compose up -d --force-recreate --wait --wait-timeout 90 db
+          docker compose up -d --wait --wait-timeout 90 app
+          docker compose exec -T app python -m django migrate --check
+          docker compose exec -T app python -m django shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").exists()'
+          curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
+      - name: Remove disposable CI project and volume
+        if: always()
+        run: docker compose down --volumes --remove-orphans

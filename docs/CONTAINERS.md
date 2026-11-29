@@ -1,0 +1,30 @@
+# Private container baseline
+
+Part of #5 and #14; local development/private test only. No release, registry push, public ingress or production configuration. The build uses official Python 3.15.2 slim-trixie and uv 0.13.10 by index digest; PostgreSQL 18.7 uses its verified index digest. Registry evidence: CI run 46316405484. uv is copied into the builder only, exact runtime wheels are installed with the reviewed lock, and the final image contains the runtime virtual environment and application source, not the builder, uv, tests or dev dependencies. The pinned Debian base uses apt to install libpq5 from its configured repositories; the resulting OS packages and image identity must be recorded per build (not a claim of byte-for-byte repeatability). Distribution is blocked by #9 including LGPL, system libraries, notice and SBOM obligations.
+
+## Local steps
+
+Use Docker Engine with Compose v2 on a dedicated trusted Linux host. Run from the reviewed checkout; no real records. Create a local protected .env with three distinct generated values:
+
+```sh
+umask 077
+cp .env.example .env
+```
+
+Fill the empty values with cryptographically random values (for example, separate outputs of `openssl rand -hex 32`); do not log them or commit the file. Keep the .env readable only by the operator. Compose reads these variables; the database administrator password is not passed to the app container. Operators with Docker access can inspect environment values; production secret management is a later review. Never reuse credentials or a volume from another environment.
+
+```sh
+docker compose config --quiet
+docker compose build --pull app
+docker compose up -d --wait db
+docker compose run --rm --no-deps app python -m django migrate --noinput
+docker compose up -d --wait app
+curl --fail http://127.0.0.1:8000/health/live/
+curl --fail http://127.0.0.1:8000/health/ready/
+```
+
+Use a private SSH tunnel if accessing a remote test host. The app is bound to host loopback only, the database has no published port and is on an internal network; confirm actual firewall/reachability before rollout. App UID 10001, read-only root, bounded temporary filesystem, dropped capabilities and no-new-privileges. One Gunicorn worker with two threads is a conservative initial test choice, not a sizing claim.
+
+PostgreSQL 18 stores PGDATA in /var/lib/postgresql/18/docker, so the named volume mounts /var/lib/postgresql (not the pre-18 path). The first-init SQL creates an application database owner without superuser, database creation or role creation privileges; the CI uses synthetic passwords only. The initial volume retains database roles and passwords, so changing .env alone does not rotate them; manage rotation explicitly. Migrations run as the application DB owner for this private baseline; separate migration and least-privilege runtime roles before production. Health readiness checks connectivity, not schema version; migrations must precede app startup. Never remove a retained volume as routine cleanup. Stop with `docker compose down` (keeps data); CI removes only its disposable uniquely named project and volume. Backups/restores, public TLS and production security, OS license/SBOM and vulnerability scan gates remain separate.
+
+References: https://docs.docker.com/compose/compose-file/05-services/ ; https://github.com/docker-library/postgres ; https://docs.astral.sh/uv/guides/integration/docker/ .
