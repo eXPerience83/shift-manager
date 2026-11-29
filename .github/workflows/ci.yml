@@ -30,24 +30,22 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
-      - name: Ruff lint
-        uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # v4.1.0
-        with:
-          version: "0.17.6"
-          src: "src tests"
-          args: "check"
-      - name: Ruff format check
-        run: ruff format --check src tests
       - name: Set up pinned uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.6"
           enable-cache: false
-      - name: Resolve candidate dependency lock
+      - name: Verify and sync locked dependencies
         env:
           UV_PYTHON_DOWNLOADS: never
         run: |
-          uv lock --python "$(command -v python)"
           uv lock --check --python "$(command -v python)"
-          git hash-object uv.lock
-          base64 -w 120 uv.lock | sed 's/^/UV_LOCK_B64:/'
+          uv sync --locked --python "$(command -v python)"
+      - name: Test locked Python environment
+        env:
+          PYTHONPATH: src
+        run: |
+          uv run --locked python -m unittest discover -s tests -v
+          uv run --locked ruff check src tests
+          uv run --locked ruff format --check src tests
+          uv run --locked python -c "import django, psycopg, gunicorn, pytest; print(django.get_version(), psycopg.__version__, gunicorn.__version__, pytest.__version__)"
