@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 class DependencyLicenseTests(unittest.TestCase):
     def setUp(self):
         self.lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-        self.policy = json.loads((ROOT / "docs/dependency-licenses.json").read_text(encoding="utf-8"))
+        self.policy = json.loads(
+            (ROOT / "docs/dependency-licenses.json").read_text(encoding="utf-8")
+        )
 
     def test_reviewed_graph(self):
         _, runtime, dev = check_lock(self.lock, self.policy)
