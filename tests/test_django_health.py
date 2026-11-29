@@ -1,10 +1,10 @@
 """Health and initial identity checks with synthetic PostgreSQL data."""
 
-from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.db import OperationalError, connection
+from django.db import connection
 from django.test import Client
 
 
@@ -15,12 +15,22 @@ def test_liveness_without_database():
     assert "no-store" in response.headers["Cache-Control"]
 
 
-def test_readiness_failure_is_generic():
-    with patch("shift_manager.health.connection.cursor", side_effect=OperationalError("synthetic")):
-        response = Client().get("/health/ready/")
-    assert response.status_code == 503
-    assert response.json() == {"status": "unavailable"}
-    assert "no-store" in response.headers["Cache-Control"]
+@pytest.mark.django_db(transaction=True)
+def test_readiness_failure_is_generic(monkeypatch):
+    client = Client()
+    assert client.get("/health/ready/").status_code == 200
+    # Close outside atomic blocks and ask the real server for a nonexistent database.
+    connection.close()
+    try:
+        with monkeypatch.context() as settings_patch:
+            settings_patch.setitem(connection.settings_dict, "NAME", f"missing_{uuid4().hex}")
+            response = client.get("/health/ready/")
+            assert response.status_code == 503
+            assert response.json() == {"status": "unavailable"}
+            assert "no-store" in response.headers["Cache-Control"]
+    finally:
+        connection.close()
+    assert client.get("/health/ready/").status_code == 200
 
 
 @pytest.mark.django_db
