@@ -1,0 +1,223 @@
+{
+  "scope": "Linux Python dependency admission; not artifact redistribution approval",
+  "allowed_expressions": [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Apache-2.0",
+    "Apache-2.0 OR BSD-2-Clause"
+  ],
+  "packages": [
+    {
+      "name": "asgiref",
+      "version": "3.13.0",
+      "scope": "runtime",
+      "license": "BSD-3-Clause",
+      "source": "https://pypi.org/project/asgiref/3.13.0/",
+      "metadata": {
+        "expression": null,
+        "license": "BSD-3-Clause",
+        "classifiers": [],
+        "files": [
+          "LICENSE"
+        ]
+      }
+    },
+    {
+      "name": "colorama",
+      "version": "0.4.6",
+      "scope": "dev",
+      "license": "BSD-3-Clause",
+      "source": "https://pypi.org/project/colorama/0.4.6/",
+      "metadata": null
+    },
+    {
+      "name": "django",
+      "version": "6.1.3",
+      "scope": "runtime",
+      "license": "BSD-3-Clause",
+      "source": "https://pypi.org/project/django/6.1.3/",
+      "metadata": {
+        "expression": "BSD-3-Clause",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE",
+          "LICENSE.python",
+          "AUTHORS"
+        ]
+      }
+    },
+    {
+      "name": "gunicorn",
+      "version": "26.2.0",
+      "scope": "runtime",
+      "license": "MIT",
+      "source": "https://pypi.org/project/gunicorn/26.2.0/",
+      "metadata": {
+        "expression": "MIT",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE"
+        ]
+      }
+    },
+    {
+      "name": "iniconfig",
+      "version": "2.3.1",
+      "scope": "dev",
+      "license": "MIT",
+      "source": "https://pypi.org/project/iniconfig/2.3.1/",
+      "metadata": {
+        "expression": "MIT",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE"
+        ]
+      }
+    },
+    {
+      "name": "packaging",
+      "version": "26.4",
+      "scope": "dev",
+      "license": "Apache-2.0 OR BSD-2-Clause",
+      "source": "https://pypi.org/project/packaging/26.4/",
+      "metadata": {
+        "expression": "Apache-2.0 OR BSD-2-Clause",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE",
+          "LICENSE.APACHE",
+          "LICENSE.BSD"
+        ]
+      }
+    },
+    {
+      "name": "pluggy",
+      "version": "1.7.0",
+      "scope": "dev",
+      "license": "MIT",
+      "source": "https://pypi.org/project/pluggy/1.7.0/",
+      "metadata": {
+        "expression": null,
+        "license": "MIT",
+        "classifiers": [
+          "License :: OSI Approved :: MIT License"
+        ],
+        "files": [
+          "LICENSE"
+        ]
+      }
+    },
+    {
+      "name": "psycopg",
+      "version": "3.3.9",
+      "scope": "runtime",
+      "license": "LGPL-3.0-only",
+      "source": "https://pypi.org/project/psycopg/3.3.9/",
+      "metadata": {
+        "expression": "LGPL-3.0-only",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE.txt"
+        ]
+      },
+      "exception": "Development and private test use of unmodified pure-Python driver only. Distribution blocked until LGPL-3.0 obligations are verified (#9)."
+    },
+    {
+      "name": "pygments",
+      "version": "2.21.0",
+      "scope": "dev",
+      "license": "BSD-2-Clause",
+      "source": "https://pypi.org/project/pygments/2.21.0/",
+      "metadata": {
+        "expression": "BSD-2-Clause",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "AUTHORS",
+          "LICENSE"
+        ]
+      }
+    },
+    {
+      "name": "pytest",
+      "version": "9.2.0",
+      "scope": "dev",
+      "license": "MIT",
+      "source": "https://pypi.org/project/pytest/9.2.0/",
+      "metadata": {
+        "expression": "MIT",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE"
+        ]
+      }
+    },
+    {
+      "name": "pytest-django",
+      "version": "4.14.0",
+      "scope": "dev",
+      "license": "BSD-3-Clause",
+      "source": "https://pypi.org/project/pytest-django/4.14.0/",
+      "metadata": {
+        "expression": null,
+        "license": "pytest-django is released under the BSD (3-clause) license\n----------------------------------------------------------\nCopyright (c) 2015-2018, pytest-django authors (see AUTHORS file)\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n * Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n * Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n * The names of its contributors may not be used to endorse or promote products\n   derived from this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n\n\nThis version of pytest-django is a fork of pytest_django created by Ben Firshman.\n---------------------------------------------------------------------------------\nCopyright (c) 2009, Ben Firshman\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n * Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n * Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n * The names of its contributors may not be used to endorse or promote products\n   derived from this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n",
+        "classifiers": [
+          "License :: OSI Approved :: BSD License"
+        ],
+        "files": [
+          "LICENSE",
+          "AUTHORS"
+        ]
+      }
+    },
+    {
+      "name": "ruff",
+      "version": "0.17.6",
+      "scope": "dev",
+      "license": "MIT",
+      "source": "https://pypi.org/project/ruff/0.17.6/",
+      "metadata": {
+        "expression": "MIT",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE"
+        ]
+      }
+    },
+    {
+      "name": "sqlparse",
+      "version": "0.6.1",
+      "scope": "runtime",
+      "license": "BSD-3-Clause",
+      "source": "https://pypi.org/project/sqlparse/0.6.1/",
+      "metadata": {
+        "expression": null,
+        "license": null,
+        "classifiers": [
+          "License :: OSI Approved :: BSD License"
+        ],
+        "files": [
+          "AUTHORS",
+          "LICENSE"
+        ]
+      },
+      "legacy_evidence": "https://github.com/andialbrecht/sqlparse/blob/0.6.1/LICENSE"
+    },
+    {
+      "name": "tzdata",
+      "version": "2026.6",
+      "scope": "runtime",
+      "license": "Apache-2.0",
+      "source": "https://pypi.org/project/tzdata/2026.6/",
+      "metadata": null
+    }
+  ]
+}
