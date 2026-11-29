@@ -31,36 +31,24 @@ jobs:
         with:
           version: "0.13.6"
           enable-cache: false
-      - name: Verify and sync locked dependencies
+      - name: Verify lock and runtime license admission
         env:
           UV_PYTHON_DOWNLOADS: never
         run: |
           uv lock --check --python "$(command -v python)"
-          uv sync --locked --python "$(command -v python)"
+          uv sync --locked --no-dev --no-build --python "$(command -v python)"
+          .venv/bin/python scripts/check_dependency_licenses.py runtime
+      - name: Verify development license admission
+        env:
+          UV_PYTHON_DOWNLOADS: never
+        run: |
+          uv sync --locked --no-build --python "$(command -v python)"
+          .venv/bin/python scripts/check_dependency_licenses.py dev
       - name: Test locked Python environment
         env:
           PYTHONPATH: src
         run: |
-          uv run --locked python -m unittest discover -s tests -v
-          uv run --locked ruff check src tests
-          uv run --locked ruff format --check src tests
-          uv run --locked python -c "import django, psycopg, gunicorn, pytest; print(django.get_version(), psycopg.__version__, gunicorn.__version__, pytest.__version__)"
-      - name: Collect locked package license evidence
-        run: |
-          uv run --locked python - <<'PY'
-          import importlib.metadata as md
-          import json
-          import tomllib
-          from pathlib import Path
-          for p in tomllib.loads(Path("uv.lock").read_text())["package"]:
-              name = p["name"]
-              if name == "shift-manager":
-                  continue
-              try:
-                  d = md.distribution(name)
-              except md.PackageNotFoundError:
-                  print("LICENSE_EVIDENCE", json.dumps({"name": name, "version": p["version"], "installed": False}))
-                  continue
-              m = d.metadata
-              print("LICENSE_EVIDENCE", json.dumps({"name": name, "version": d.version, "expression": m.get("License-Expression"), "license": m.get("License"), "classifiers": [v for v in m.get_all("Classifier", []) if v.startswith("License ::")], "files": m.get_all("License-File", [])}))
-          PY
+          .venv/bin/python -m unittest discover -s tests -v
+          .venv/bin/ruff check src tests scripts
+          .venv/bin/ruff format --check src tests scripts
+          .venv/bin/python -c "import django, psycopg, gunicorn, pytest; print(django.get_version(), psycopg.__version__, gunicorn.__version__, pytest.__version__)"
