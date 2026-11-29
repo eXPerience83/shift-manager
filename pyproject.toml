@@ -18,5 +18,6 @@ dev = [
 
 [tool.uv]
 package = false
-required-version = "==0.13.6"
+# Renovate: uv toolchain
+required-version = "==0.13.10"
 exclude-newer = "3 days"

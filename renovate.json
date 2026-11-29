@@ -27,6 +27,19 @@
       "datasourceTemplate": "docker",
       "depNameTemplate": "ghcr.io/renovatebot/renovate",
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Maintain the exact uv toolchain requirement in pyproject.toml",
+      "managerFilePatterns": [
+        "/^pyproject\\.toml$/"
+      ],
+      "matchStrings": [
+        "# Renovate: uv toolchain[ \\t]*\\r?\\nrequired-version = \"==(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "astral-sh/uv",
+      "versioningTemplate": "semver"
     }
   ],
   "packageRules": [
