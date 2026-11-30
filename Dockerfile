@@ -9,7 +9,7 @@ RUN printf '%s\n' \
       'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20261129T220000Z/ trixie-security main' \
       > /tmp/shift-snapshot.list \
     && apt-get -o Dir::Etc::sourcelist=/tmp/shift-snapshot.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any update \
-    && apt-get -o Dir::Etc::sourcelist=/tmp/shift-snapshot.list -o Dir::Etc::sourceparts=- install -y --no-install-recommends libpq5=17.12-0+deb13u1 \
+    && apt-get -o Dir::Etc::sourcelist=/tmp/shift-snapshot.list -o Dir::Etc::sourceparts=- install -y --no-install-recommends libpq5=17.12-0+deb13u1 libzstd1=1.5.7+dfsg-1+deb13u1 \
     && rm -f /tmp/shift-snapshot.list \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -27,7 +27,9 @@ FROM base AS runtime
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONPATH=/app/src \
     DJANGO_SETTINGS_MODULE=shift_manager.settings
-RUN groupadd --gid 10001 app \
+RUN /usr/local/bin/python -m pip uninstall --yes setuptools pip \
+    && /usr/local/bin/python -c 'import importlib.util, pathlib, shutil, sysconfig; shutil.rmtree(pathlib.Path(sysconfig.get_path("stdlib")) / "ensurepip"); assert importlib.util.find_spec("pip") is None; assert importlib.util.find_spec("setuptools") is None; assert importlib.util.find_spec("ensurepip") is None' \
+    && groupadd --gid 10001 app \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app
 COPY --from=builder /app/.venv /app/.venv
 COPY src/ /app/src/

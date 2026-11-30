@@ -31,7 +31,7 @@ jobs:
       - name: Build private runtime
         run: |
           docker compose config --quiet
-          docker compose build --pull app
+          docker compose build --pull app db
       - name: Initialize database and migrate explicitly
         run: |
           docker compose up -d --wait --wait-timeout 90 db
@@ -62,6 +62,8 @@ jobs:
           get_user_model().objects.create_user(username="synthetic-smoke")
           print("Nonroot runtime, exact Python dependencies and restricted database role verified")
           PY
+          docker compose exec -T db gosu --version
+          docker compose exec -T db sh -ec 'test "$(gosu postgres id -u)" = "$(id -u postgres)"; test "$(id -u postgres)" != 0; ! command -v go; dpkg-query -W libzstd1 zstd'
           db_id="$(docker compose ps -q db)"
           app_id="$(docker compose ps -q app)"
           docker inspect "$db_id" "$app_id" | python -c 'import json,sys; db,app=json.load(sys.stdin); assert not db["HostConfig"]["PortBindings"]; assert app["HostConfig"]["PortBindings"]["8000/tcp"] == [{"HostIp":"127.0.0.1","HostPort":"8000"}]; assert app["HostConfig"]["ReadonlyRootfs"]; assert "ALL" in app["HostConfig"]["CapDrop"]; assert any(m["Destination"] == "/var/lib/postgresql" and m["Type"] == "volume" for m in db["Mounts"]); print("Port and volume boundaries verified")'
@@ -73,6 +75,16 @@ jobs:
           docker compose exec -T app python -m django migrate --check
           docker compose exec -T app python -m django shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").exists()'
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
+      - name: Scan tested images and generate SPDX SBOMs
+        run: bash scripts/audit_container_images.sh
+      - name: Upload audit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shift-container-audit/reports/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Remove disposable CI project and volume
         if: always()
         run: docker compose down --volumes --remove-orphans
