@@ -20,3 +20,13 @@ uv 0.13.10 (MIT OR Apache-2.0) and pinned setup-uv are independently executed to
 Renovate is the single update owner. Group PostgreSQL version changes across the CI service and Compose; group PostgreSQL digest-only refreshes separately. Coordinate Python patch updates across setup-python and the Docker base; major/minor Python changes require separate compatibility review. The uv toolchain version and builder image remain grouped. No group implies automatic acceptance: verify the exact pins, license inventory and CI/Compose consistency, including version assertions and documentation when the PostgreSQL major changes.
 
 Enable native pep621 lock-file maintenance weekly (Monday before 04:00 UTC). Renovate 45.5.0's uv processor delegates maintenance to `uv lock --upgrade` using the project Python and uv constraints. The project's `exclude-newer = "3 days"` remains active (the genuine lock records `exclude-newer-span = "P3D"`); ordinary PyPI proposals retain strict release timestamp and age checks. Review actual lock-only changes, hashes and version-specific inventory, and do not merge failing admission checks. No automatic merge, duplicate updater or security-age bypass. The first hosted extraction/maintenance proposal still needs observation; the local validator alone does not prove hosted grouping. Debian snapshot maintenance remains separate (#9); do not assume Renovate refreshes dated archive URLs.
+
+
+## Staff MFA
+
+PyOTP 2.12.2 provides RFC 6238 verification. Cryptography 50.0.2 provides authenticated encryption of persisted seeds. The locked Linux CPython graph also adds cffi 2.1.1 and pycparser 3.12. The installed wheel metadata and license files are recorded in `dependency-licenses.json`. MIT-0 and Apache-2.0 OR BSD-3-Clause are permissive expressions and the checker still requires exact version and metadata matches. Cryptography wheels bundle OpenSSL. Review the exact built image and preserve OpenSSL and other applicable component notices before distribution.
+
+- [PyOTP 2.12.2](https://pypi.org/project/pyotp/2.12.2/)
+- [Cryptography 50.0.2](https://pypi.org/project/cryptography/50.0.2/)
+- [CFFI 2.1.1](https://pypi.org/project/cffi/2.1.1/)
+- [pycparser 3.12](https://pypi.org/project/pycparser/3.12/)

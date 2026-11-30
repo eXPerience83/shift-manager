@@ -1,0 +1,11 @@
+{% extends "shell.html" %}
+{% block content %}
+<section class="panel" aria-labelledby="heading">
+  <h1 id="heading">Staff sign-in</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Continue</button>
+  </form>
+</section>
+{% endblock %}

@@ -7,6 +7,12 @@ from shift_manager.bootstrap_config import load_config
 config = load_config(os.environ)
 
 SECRET_KEY = config.secret_key
+MFA_KEY = os.environ.get("SHIFT_MANAGER_MFA_KEY", "")
+SESSION_COOKIE_SECURE = True
+SESSION_COOKIE_AGE = 8 * 60 * 60
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+CSRF_COOKIE_SECURE = True
+LOGIN_URL = "sign-in"
 DEBUG = False
 ALLOWED_HOSTS = list(config.allowed_hosts)
 ROOT_URLCONF = "shift_manager.urls"
@@ -15,12 +21,17 @@ WSGI_APPLICATION = "shift_manager.wsgi.application"
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
+    "django.contrib.sessions",
     "shift_manager.accounts",
     "shift_manager.queue",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "shift_manager.accounts.sessions.MFASessionMiddleware",
 ]
 AUTH_USER_MODEL = "accounts.User"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -57,5 +68,7 @@ TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
         "DIRS": [os.path.join(os.path.dirname(__file__), "pwa")],
+        "APP_DIRS": True,
+        "OPTIONS": {"context_processors": ["django.contrib.auth.context_processors.auth"]},
     },
 ]
