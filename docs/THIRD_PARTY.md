@@ -2,6 +2,18 @@
 
 See #9 for decisions and actual version/license review. This document is a policy, not a completed component inventory or legal clearance.
 
+## Mandatory no-paid-license requirement
+
+No feature, required development/build/test/security tool or deployment component may require a paid third-party software license or subscription for the intended commercial self-hosted use. Optional hosted tools are conveniences only: verify eligibility, limits and terms, and retain a practical independent no-paid-license fallback. Review the actual use case and exact versions, rules, assets, extras and transitive dependencies; reject or replace components whose terms do not permit the intended use without mandatory license fees. Infrastructure, domains, operational expenses and professional services are separate costs, not a promise of zero operating cost. No new paid service or purchase authorized.
+
+Maintain three separate acceptance decisions:
+
+- **Public source:** publish generic first-party code under the unchanged PolyForm Small Business license; preserve third-party notices and verify rights to contributions and assets. Public availability is not authorization for every company to use it.
+- **Commercial self-hosted service:** before real use, confirm the applicable first-party rights and any separate written grant to the operating entity (including permission to build, install, run and maintain as needed); verify applicable third-party commercial-use and network-service terms, company approval, privacy/data protection and security acceptance. Browser users normally do not receive server binaries; check separately any browser-delivered assets and transfers between legal entities. Do not publish organization-specific permissions or agreements.
+- **Artifact distribution:** if delivering source bundles, container images or other copies, review the actual contents and recipient/legal-entity boundary; comply with notices, source availability, replacement/relink and other applicable license obligations. Keep strict distribution review distinct from private synthetic CI. No assumption that deployment on a company server avoids distribution obligations, and no legal clearance solely from a scanner.
+
+Use independently executable license-reviewed tools rather than relying on a hosted free tier or restricted engine for a mandatory capability. CodeQL remains on hold; CodeRabbit is supplementary, not a prerequisite for the product to run. The owner-approved no-paid-license requirement does not change PolyForm, grant third-party rights, waive security gates or authorize production. Legal or data-protection ambiguities must be resolved with the appropriate rights holder/company/legal reviewer before real use.
+
 ## Scope
 
 | Class | Examples (candidates until admitted) | Evidence required |
