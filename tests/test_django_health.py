@@ -38,7 +38,7 @@ def test_postgresql_readiness():
     assert connection.vendor == "postgresql"
     with connection.cursor() as cursor:
         cursor.execute("SHOW server_version_num")
-        assert int(cursor.fetchone()[0]) // 10000 == 18
+        assert int(cursor.fetchone()[0]) // 10000 == 19
     response = Client().get("/health/ready/")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
