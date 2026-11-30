@@ -1,0 +1,15 @@
+{% extends "shell.html" %}
+{% block content %}
+<section class="panel" aria-labelledby="heading">
+  <h1 id="heading">Your locations</h1>
+  <ul class="location-list">
+    {% for location in locations %}
+      <li><a href="{% url 'location-queue' location.pk %}">
+        {{ location.name }} <span>{{ location.organization.name }}</span>
+      </a></li>
+    {% empty %}
+      <li>No locations are assigned to your account.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

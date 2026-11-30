@@ -1,0 +1,62 @@
+"""Browser-facing queue endpoints protect scoped data and mutations."""
+
+import pytest
+from cryptography.fernet import Fernet
+from django.test import Client
+
+from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.sessions import VERIFIED, session_time
+
+
+@pytest.fixture
+def signed_agent(settings):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    actor = User.objects.create_user(username="synthetic-agent")
+    enroll(actor)
+    client = Client()
+    client.force_login(actor)
+    session = client.session
+    now = session_time()
+    session[VERIFIED] = {
+        "start": now,
+        "seen": now,
+        "generation": str(actor.factor.generation),
+    }
+    session.save()
+    return client, actor
+
+
+@pytest.mark.django_db
+def test_queue_reads_and_transitions_are_guarded(signed_agent):
+    client, actor = signed_agent
+    first = Organization.objects.create(name="Fictional Stores A")
+    second = Organization.objects.create(name="Fictional Stores B")
+    store = Location.objects.create(organization=first, name="Synthetic North")
+    other = Location.objects.create(organization=second, name="Synthetic South")
+    grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/"
+    remote = f"/queue/{other.pk}/"
+
+    assert Client().get(path, secure=True).status_code == 302
+    response = client.get("/queue/", secure=True)
+    assert b"Synthetic North" in response.content
+    assert b"Synthetic South" not in response.content
+    assert "no-store" in response.headers["Cache-Control"]
+    assert client.get(remote, secure=True).status_code == 403
+    assert client.post(remote, {"action": "enqueue"}, secure=True).status_code == 403
+
+    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 302
+    assert b"Waiting" in client.get(path, secure=True).content
+    assert client.post(path, {"action": "start"}, secure=True).status_code == 302
+    page = client.get(path, secure=True)
+    assert b"In service" in page.content
+    ticket = store.queueentry_set.get()
+    assert (
+        client.post(path, {"action": "finish", "entry": ticket.pk}, secure=True).status_code == 302
+    )
+    assert b"No active tickets" in client.get(path, secure=True).content
+
+    grant.delete()
+    assert client.get(path, secure=True).status_code == 403
+    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 403

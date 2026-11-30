@@ -1,0 +1,66 @@
+{% extends "shell.html" %}
+{% block content %}
+<section class="panel" aria-labelledby="heading">
+  <a href="{% url 'queue-locations' %}">All locations</a>
+  <h1 id="heading">{{ store.name }}</h1>
+  <p>{{ store.organization.name }}</p>
+  {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
+  <div class="queue-actions">
+    {% if can_create %}
+      <form method="post">
+        {% csrf_token %}
+        <label for="category">Category</label>
+        <select id="category" name="category">
+          <option value="">No category</option>
+          {% for value, label in categories %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select>
+        <button type="submit" name="action" value="enqueue">Add ticket</button>
+      </form>
+    {% endif %}
+    {% if can_serve %}
+      <form method="post">
+        {% csrf_token %}
+        {% if waiting %}
+          <button type="submit" name="action" value="start">Call next</button>
+        {% else %}
+          <button type="submit" name="action" value="immediate">Serve walk-in</button>
+        {% endif %}
+      </form>
+    {% endif %}
+  </div>
+  <h2>Active tickets</h2>
+  <ul class="ticket-list">
+    {% for ticket in page %}
+      <li>
+        <div>
+          <strong>Ticket {{ ticket.number }}</strong>
+          {% if ticket.category %}<span>{{ ticket.get_category_display }}</span>{% endif %}
+          {% if ticket.interaction %}<span>In service</span>{% else %}<span>Waiting</span>{% endif %}
+        </div>
+        {% if can_serve %}
+          {% if not ticket.interaction or ticket.interaction.agent_id == user.pk %}
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="entry" value="{{ ticket.pk }}">
+              {% if ticket.interaction %}
+                <button type="submit" name="action" value="finish" aria-label="Complete ticket {{ ticket.number }}">Complete</button>
+              {% else %}
+                <button type="submit" name="action" value="start" aria-label="Call ticket {{ ticket.number }}">Call</button>
+              {% endif %}
+            </form>
+          {% endif %}
+        {% endif %}
+      </li>
+    {% empty %}
+      <li>No active tickets.</li>
+    {% endfor %}
+  </ul>
+  {% if page.has_other_pages %}
+    <nav aria-label="Ticket pages" class="queue-actions">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}
+      <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% endblock %}
