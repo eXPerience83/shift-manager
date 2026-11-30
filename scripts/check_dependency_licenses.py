@@ -21,8 +21,18 @@ def closure(packages, roots, *, linux):
     while pending:
         dep = pending.pop()
         marker = dep.get("marker")
-        require(marker in (None, "sys_platform == 'win32'"), "Unreviewed dependency marker")
-        if linux and marker:
+        # The installed environment contract is Linux CPython.
+        require(
+            marker
+            in (
+                None,
+                "sys_platform == 'win32'",
+                "implementation_name != 'PyPy'",
+                "platform_python_implementation != 'PyPy'",
+            ),
+            "Unreviewed dependency marker",
+        )
+        if linux and marker == "sys_platform == 'win32'":
             continue
         name = dep["name"]
         if name not in found:
