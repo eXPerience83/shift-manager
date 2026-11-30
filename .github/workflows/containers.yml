@@ -77,6 +77,36 @@ jobs:
           docker compose exec -T app python -m django migrate --check
           docker compose exec -T app python -m django shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").exists()'
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
+      - name: Restore synthetic backup into a separate project
+        run: |
+          umask 077
+          backup="$(mktemp "${RUNNER_TEMP}/shift-backup.XXXXXX")"
+          restore_project="${COMPOSE_PROJECT_NAME}-restore"
+          cleanup() {
+            local status=$?
+            docker compose -p "$restore_project" down --volumes --remove-orphans || status=1
+            rm -f -- "$backup" || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          for service in db app; do
+            container="$(docker compose ps -q "$service")"
+            image="$(docker inspect --format '{{.Image}}' "$container")"
+            docker image tag "$image" "${restore_project}-${service}"
+          done
+          docker compose exec -T db sh -ec '
+            PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_dump -h 127.0.0.1 \
+              -U shift_app -d "$POSTGRES_DB" --format=custom --no-owner --no-acl
+          ' > "$backup"
+          test -s "$backup"
+          docker compose -p "$restore_project" up -d --no-build --wait --wait-timeout 90 db
+          docker compose -p "$restore_project" exec -T db sh -ec '
+            PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_restore -h 127.0.0.1 \
+              -U shift_app -d "$POSTGRES_DB" --no-owner --no-acl --single-transaction --exit-on-error
+          ' < "$backup"
+          docker compose -p "$restore_project" run --rm --no-deps app python -m django migrate --check
+          docker compose -p "$restore_project" run --rm --no-deps app python -m django shell -c \
+            'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").count() == 1'
       - name: Scan tested images and generate SPDX SBOMs
         run: bash scripts/audit_container_images.sh --private-ci
       - name: Upload audit evidence

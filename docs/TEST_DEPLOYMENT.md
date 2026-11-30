@@ -16,11 +16,17 @@ This read-only script records OS, architecture, memory, current filesystem free 
 
 ## Runtime handoff checklist
 
-- Review the exact source commit, genuine dependency lock and license/SBOM evidence, approved scanner and applicable CI. Verify actual pinned images and their provenance. Build off-host if the VPS cannot support the build safely; no publication without approval.
+- Review the exact source commit, genuine dependency lock and license/SBOM evidence, approved scanner and applicable CI. Verify actual pinned images and their provenance. Build both images on the authorized host. Measure build peaks during the rehearsal and select a VPS with sufficient headroom before proceeding.
 - Define a test-only configuration contract: unique environment/project name, explicit host/origin allowlists, DEBUG off for networked use, private database network, PostgreSQL named volume, dedicated secrets outside Git, HTTPS and trusted proxy settings. Confirm PostgreSQL volume path against the selected image version. Use a reviewed TLS reverse proxy; no choice committed yet. Bind app to private network or loopback only.
 - Generate test secrets locally using a vetted cryptographic generator. Restrict configuration/backup access. Never reuse production credentials, data or integrations. Document configuration names and exact Compose commands only after implementation exists.
 - Before starting: validate resolved Compose configuration without disclosing secrets, check available storage, record exact commit and image identities. Start database, verify readiness, execute migrations explicitly, start application, verify liveness/readiness and HTTPS from an independent client. Do not expose an administrative endpoint before the authentication/access boundary is reviewed; an early health-only milestone can remain behind SSH tunnel/private access.
 - Record deployment evidence (redacted), CPU/memory/disk and response times at idle and under representative synthetic concurrency. Measure rather than promising production capacity. Test restart/persistence, encrypted backup and restore in an isolated environment. Retain previous known-good revision/configuration and image digests; review schema compatibility before rollback, never blindly downgrade or delete a volume.
+
+## Recovery rehearsal
+
+The container workflow restores a custom-format logical backup into a fresh, separately named Compose project and volume. The backup uses the restricted database owner role. Restoring as the same role without original owner or grant assignments preserves the target's separately provisioned access boundary. The workflow verifies the migration state without applying migrations and checks the restored synthetic record. Its temporary archive contains synthetic data and is removed without upload.
+
+For the private VM rehearsal, use a unique restore project, separate credentials and a new volume. Initialize only the database and verify the runtime image matches the candidate. Keep the retained archive encrypted and store the decryption material separately. Stream the verified decrypted archive into `pg_restore --single-transaction --exit-on-error --no-owner --no-acl` as the app database owner. Verify migration status and use a temporary app container to check synthetic counts and scoped operations on the restored database. Record restore duration and evidence. Keep the original database volume intact. Roll back an app image against its current database only when their schema compatibility was tested. If a rollback requires a backup, restore to a fresh volume, verify the expected data-loss window and confirm the switch with the operator.
 
 ## Browser acceptance
 
