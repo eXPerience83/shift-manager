@@ -188,8 +188,7 @@ class ImageAuditTests(unittest.TestCase):
                     {
                         "Class": "license",
                         "Licenses": [
-                            {"PkgName": name, "Name": "MIT", "Category": "notice"}
-                            for name in names
+                            {"PkgName": name, "Name": "MIT", "Category": "notice"} for name in names
                         ],
                     }
                 )

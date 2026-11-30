@@ -146,7 +146,9 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
             name = finding["PkgName"]
             license_name = finding["Name"]
             category = finding["Category"]
-            if not all(isinstance(value, str) and value for value in (name, license_name, category)):
+            if not all(
+                isinstance(value, str) and value for value in (name, license_name, category)
+            ):
                 raise ValueError(f"{service}: malformed license finding")
             detected[name.lower()].append((license_name, category))
 
