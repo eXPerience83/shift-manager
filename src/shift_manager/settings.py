@@ -16,6 +16,7 @@ INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "shift_manager.accounts",
+    "shift_manager.queue",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
