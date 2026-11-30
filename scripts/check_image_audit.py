@@ -12,10 +12,7 @@ POLICY = Path(__file__).resolve().parents[1] / "docs" / "private-ci-vulnerabilit
 def reviewed_keys(policy, today):
     approved = date.fromisoformat(policy["approved_on"])
     expires = date.fromisoformat(policy["expires_on"])
-    if (
-        policy["scope"] != "private-synthetic-ci"
-        or not 0 < (expires - approved).days <= 30
-    ):
+    if policy["scope"] != "private-synthetic-ci" or not 0 < (expires - approved).days <= 30:
         raise ValueError("Invalid private CI exception scope or duration")
     keys = set()
     for entry in policy["entries"]:
@@ -39,8 +36,7 @@ def classify(service, report, policy, keys):
     metadata = report["Metadata"]
     results = report["Results"]
     if not any(
-        result.get("Class") == "os-pkgs" and result.get("Type") == "debian"
-        for result in results
+        result.get("Class") == "os-pkgs" and result.get("Type") == "debian" for result in results
     ):
         raise ValueError(f"{service}: missing Debian OS coverage")
     compatible = (
