@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.check_image_audit import classify, main, reviewed_keys, validate_sbom
+from scripts.check_image_audit import classify, classify_licenses, main, reviewed_keys, validate_sbom
 
 
 class ImageAuditTests(unittest.TestCase):
@@ -140,7 +140,17 @@ class ImageAuditTests(unittest.TestCase):
                 "created": "2026-11-30T00:00:00Z",
             },
             "packages": [
-                {"name": name, "SPDXID": f"SPDXRef-{i}", "downloadLocation": "NONE"}
+                {
+                    "name": name,
+                    "SPDXID": f"SPDXRef-{i}",
+                    "downloadLocation": "NONE",
+                    "versionInfo": "1",
+                    "externalRefs": [
+                        {"referenceType": "purl", "referenceLocator": f"pkg:generic/{name}@1"}
+                    ],
+                    "licenseDeclared": "MIT",
+                    "licenseConcluded": "MIT",
+                }
                 for i, name in enumerate(names)
             ],
         }
@@ -164,6 +174,15 @@ class ImageAuditTests(unittest.TestCase):
                 ("app", app_report, ["django", "asgiref", "gunicorn", "psycopg", "sqlparse", "libpq5"]),
                 ("db", self.report, ["fixture"]),
             ):
+                report["Results"].append(
+                    {
+                        "Class": "license",
+                        "Licenses": [
+                            {"PkgName": name, "Name": "MIT", "Category": "notice"}
+                            for name in names
+                        ],
+                    }
+                )
                 (root / f"{service}-audit.json").write_text(json.dumps(report))
                 (root / f"{service}.spdx.json").write_text(json.dumps(self.sbom(names)))
             with patch("scripts.check_image_audit.POLICY", policy_path):
@@ -173,3 +192,64 @@ class ImageAuditTests(unittest.TestCase):
                 with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as failure:
                     main([directory], today=date(2026, 12, 1))
                 self.assertEqual(failure.exception.code, 1)
+
+    def test_license_unknown_or_unapproved_blocks(self):
+        sbom = self.sbom(["fixture"])
+        policy = {"allowed_expressions": ["MIT"], "private_exceptions": []}
+        report = {
+            "Results": [
+                {
+                    "Class": "license",
+                    "Licenses": [{"PkgName": "fixture", "Name": "MIT", "Category": "notice"}],
+                }
+            ]
+        }
+        _, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertFalse(blocked)
+        report["Results"][0]["Licenses"][0]["Category"] = "unknown"
+        _, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertEqual(len(blocked), 1)
+        report["Results"][0]["Licenses"][0]["Category"] = "restricted"
+        report["Results"][0]["Licenses"][0]["Name"] = "GPL-3.0-only"
+        _, blocked = classify_licenses("db", report, sbom, policy)
+        self.assertEqual(len(blocked), 1)
+        sbom["packages"][0]["licenseDeclared"] = "NOASSERTION"
+        _, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertEqual(len(blocked), 1)
+
+    def test_license_exception_exact_and_private(self):
+        sbom = self.sbom(["fixture"])
+        package = sbom["packages"][0]
+        package["licenseDeclared"] = package["licenseConcluded"] = "LGPL-3.0-only"
+        report = {
+            "Results": [
+                {
+                    "Class": "license",
+                    "Licenses": [
+                        {"PkgName": "fixture", "Name": "LGPL-3.0-only", "Category": "restricted"}
+                    ],
+                }
+            ]
+        }
+        policy = {
+            "allowed_expressions": ["MIT"],
+            "private_exceptions": [
+                {
+                    "service": "db",
+                    "purl": "pkg:generic/fixture@1",
+                    "license": "LGPL-3.0-only",
+                    "reference": "synthetic",
+                    "rationale": "synthetic",
+                }
+            ],
+        }
+        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertEqual(len(deferred), 1)
+        self.assertFalse(blocked)
+        deferred, blocked = classify_licenses("db", report, sbom, policy)
+        self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 1)
+        package["externalRefs"][0]["referenceLocator"] = "pkg:generic/fixture@2"
+        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 1)

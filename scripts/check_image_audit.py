@@ -6,7 +6,9 @@ import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-POLICY = Path(__file__).resolve().parents[1] / "docs" / "private-ci-vulnerabilities.json"
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+POLICY = DOCS / "private-ci-vulnerabilities.json"
+LICENSE_POLICY = DOCS / "image-license-policy.json"
 
 
 def reviewed_keys(policy, today):
@@ -120,6 +122,74 @@ def validate_sbom(service, sbom):
     return {package["name"].lower() for package in packages}
 
 
+def classify_licenses(service, report, sbom, policy, *, private_ci=False):
+    """Check detected terms and inventory; unknown evidence is not permission."""
+    allowed = set(policy["allowed_expressions"])
+    exceptions = set()
+    for entry in policy["private_exceptions"]:
+        if not entry["reference"] or not entry["rationale"]:
+            raise ValueError("Missing license exception evidence")
+        key = (entry["service"], entry["purl"], entry["license"])
+        if key in exceptions or not all(key):
+            raise ValueError("Duplicate or incomplete license exception")
+        exceptions.add(key)
+    detected = collections.defaultdict(list)
+    for result in report["Results"]:
+        licenses = result.get("Licenses", [])
+        if not isinstance(licenses, list):
+            raise ValueError(f"{service}: malformed license list")
+        if result.get("Class") != "license" and licenses:
+            raise ValueError(f"{service}: unexpected license result class")
+        for finding in licenses:
+            name = finding["PkgName"]
+            license_name = finding["Name"]
+            category = finding["Category"]
+            if not all(isinstance(value, str) and value for value in (name, license_name, category)):
+                raise ValueError(f"{service}: malformed license finding")
+            detected[name.lower()].append((license_name, category))
+
+    deferred = []
+    blocked = []
+    seen = set()
+    for package in sbom["packages"]:
+        if package.get("primaryPackagePurpose") in {"CONTAINER", "OPERATING-SYSTEM"}:
+            continue
+        name = package["name"]
+        purls = [
+            ref["referenceLocator"]
+            for ref in package.get("externalRefs", [])
+            if ref.get("referenceType") == "purl"
+        ]
+        purl = purls[0] if len(purls) == 1 else ""
+        version = package.get("versionInfo", "")
+        terms = [package.get("licenseDeclared"), package.get("licenseConcluded")]
+        rows = detected.get(name.lower(), [])
+        seen.add(name.lower())
+        identity = (service, name, version or "missing-version")
+        if not purl or not version or not rows:
+            blocked.append((*identity, "missing package identity or detected license coverage"))
+            continue
+        if any(category == "unknown" for _, category in rows):
+            blocked.append((*identity, "unknown scanner license classification"))
+            continue
+        expressions = set(terms + [license_name for license_name, _ in rows])
+        if all(
+            isinstance(term, str)
+            and (term in allowed or all(part in allowed for part in term.split(" AND ")))
+            for term in expressions
+        ):
+            continue
+        if private_ci and len(expressions) == 1 and (service, purl, terms[0]) in exceptions:
+            deferred.append((*identity, terms[0]))
+            continue
+        blocked.append((*identity, "unapproved license expression"))
+    for name in sorted(detected.keys() - seen):
+        blocked.append((service, name, "unknown-version", "license finding missing from SBOM"))
+    if not seen or not detected:
+        raise ValueError(f"{service}: missing package license coverage")
+    return deferred, blocked
+
+
 def main(argv=None, *, today=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path)
@@ -128,8 +198,11 @@ def main(argv=None, *, today=None):
     policy = json.loads(POLICY.read_text()) if args.private_ci else None
     today = today or datetime.now(UTC).date()
     keys = reviewed_keys(policy, today) if policy is not None else set()
+    license_policy = json.loads(LICENSE_POLICY.read_text())
     accepted = []
     blocked = []
+    license_deferred = []
+    license_blocked = []
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
@@ -142,13 +215,24 @@ def main(argv=None, *, today=None):
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
         accepted.extend(deferred)
         blocked.extend(failures)
+        license_pending, license_failures = classify_licenses(
+            service, report, sbom, license_policy, private_ci=args.private_ci
+        )
+        license_deferred.extend(license_pending)
+        license_blocked.extend(license_failures)
     for key in accepted:
         print("DEFERRED PRIVATE CI ONLY:", *key)
     for key in blocked:
         print("BLOCKING:", *key)
-    print(f"Strict release status: {'BLOCKED' if accepted or blocked else 'PASS'}")
+    for key in license_deferred:
+        print("LICENSE PRIVATE CI ONLY:", *key)
+    for key in license_blocked:
+        print("LICENSE BLOCKING:", *key)
+    strict_blocked = accepted or blocked or license_deferred or license_blocked
+    print(f"Strict release status: {'BLOCKED' if strict_blocked else 'PASS'}")
     print(f"Private CI deferred: {len(accepted)}; blocking: {len(blocked)}")
-    if blocked:
+    print(f"License deferred: {len(license_deferred)}; blocking: {len(license_blocked)}")
+    if blocked or license_blocked:
         raise SystemExit(1)
 
 

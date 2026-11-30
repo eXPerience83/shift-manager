@@ -1,0 +1,23 @@
+{
+  "scope": "OCI license admission, not redistribution clearance; fail closed for unreviewed terms",
+  "allowed_expressions": [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Apache-2.0",
+    "Apache-2.0 OR BSD-2-Clause",
+    "ISC",
+    "0BSD",
+    "PSF-2.0",
+    "PostgreSQL"
+  ],
+  "private_exceptions": [
+    {
+      "service": "app",
+      "purl": "pkg:pypi/psycopg@3.3.9",
+      "license": "LGPL-3.0-only",
+      "reference": "docs/dependency-licenses.json",
+      "rationale": "Previously reviewed unmodified pure-Python driver, private test only; LGPL distribution obligations unresolved."
+    }
+  ]
+}
