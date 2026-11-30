@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172720">
+  <title>Shift Manager</title>
+  <link rel="manifest" href="{% url 'manifest' %}">
+  <link rel="icon" href="/assets/v1/icon-192.png">
+  <link rel="stylesheet" href="/assets/v1/shell.css">
+  <script src="/assets/v1/shell.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="{% url 'home' %}">
+      <img src="/assets/v1/icon-192.png" width="32" height="32" alt="">
+      Shift Manager
+    </a>
+    <div class="appearance">
+      <label for="theme">Theme</label>
+      <select id="theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </div>
+  </header>
+  <main id="content" tabindex="-1">
+    {% block content %}
+    <section class="panel" aria-labelledby="heading">
+      <h1 id="heading">Shift Manager</h1>
+      <p>The shift queue will be available when staff sign-in is enabled.</p>
+    </section>
+    {% endblock %}
+  </main>
+</body>
+</html>
