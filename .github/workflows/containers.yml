@@ -58,7 +58,7 @@ jobs:
               cursor.execute("SELECT current_user, rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = current_user")
               assert cursor.fetchone() == ("shift_app", False, False, False)
               cursor.execute("SHOW server_version_num")
-              assert int(cursor.fetchone()[0]) // 10000 == 18
+              assert int(cursor.fetchone()[0]) // 10000 == 19
           get_user_model().objects.create_user(username="synthetic-smoke")
           print("Nonroot runtime, exact Python dependencies and restricted database role verified")
           PY
