@@ -17,7 +17,8 @@
       "purl": "pkg:pypi/psycopg@3.3.9",
       "license": "LGPL-3.0-only",
       "reference": "docs/dependency-licenses.json",
-      "rationale": "Previously reviewed unmodified pure-Python driver, private test only; LGPL distribution obligations unresolved."
+      "rationale": "Previously reviewed unmodified pure-Python driver, private test only; LGPL distribution obligations unresolved.",
+      "version": "3.3.9"
     }
   ]
 }

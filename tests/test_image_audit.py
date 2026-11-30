@@ -10,7 +10,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.check_image_audit import classify, classify_licenses, main, reviewed_keys, validate_sbom
+from scripts.check_image_audit import (
+    classify,
+    classify_licenses,
+    main,
+    reviewed_keys,
+    validate_sbom,
+)
 
 
 class ImageAuditTests(unittest.TestCase):
@@ -171,7 +177,11 @@ class ImageAuditTests(unittest.TestCase):
             app_report = copy.deepcopy(self.report)
             del app_report["Results"][0]["Vulnerabilities"]
             for service, report, names in (
-                ("app", app_report, ["django", "asgiref", "gunicorn", "psycopg", "sqlparse", "libpq5"]),
+                (
+                    "app",
+                    app_report,
+                    ["django", "asgiref", "gunicorn", "psycopg", "sqlparse", "libpq5"],
+                ),
                 ("db", self.report, ["fixture"]),
             ):
                 report["Results"].append(
@@ -237,6 +247,7 @@ class ImageAuditTests(unittest.TestCase):
                 {
                     "service": "db",
                     "purl": "pkg:generic/fixture@1",
+                    "version": "1",
                     "license": "LGPL-3.0-only",
                     "reference": "synthetic",
                     "rationale": "synthetic",

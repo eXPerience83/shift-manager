@@ -90,7 +90,9 @@ def validate_sbom(service, sbom):
         sbom["spdxVersion"] != "SPDX-2.3"
         or sbom["dataLicense"] != "CC0-1.0"
         or sbom["SPDXID"] != "SPDXRef-DOCUMENT"
-        or not all(isinstance(sbom[key], str) and sbom[key] for key in ("name", "documentNamespace"))
+        or not all(
+            isinstance(sbom[key], str) and sbom[key] for key in ("name", "documentNamespace")
+        )
     ):
         raise ValueError(f"{service}: invalid SPDX document metadata")
     creation = sbom["creationInfo"]
@@ -129,7 +131,7 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
     for entry in policy["private_exceptions"]:
         if not entry["reference"] or not entry["rationale"]:
             raise ValueError("Missing license exception evidence")
-        key = (entry["service"], entry["purl"], entry["license"])
+        key = (entry["service"], entry["purl"], entry["version"], entry["license"])
         if key in exceptions or not all(key):
             raise ValueError("Duplicate or incomplete license exception")
         exceptions.add(key)
@@ -166,10 +168,11 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
         rows = detected.get(name.lower(), [])
         seen.add(name.lower())
         identity = (service, name, version or "missing-version")
-        if not purl or not version or not rows:
+        if not purl.startswith("pkg:") or not isinstance(version, str) or not version or not rows:
             blocked.append((*identity, "missing package identity or detected license coverage"))
             continue
-        if any(category == "unknown" for _, category in rows):
+        known_categories = {"notice", "restricted", "reciprocal", "unencumbered", "permissive"}
+        if any(category not in known_categories for _, category in rows):
             blocked.append((*identity, "unknown scanner license classification"))
             continue
         expressions = set(terms + [license_name for license_name, _ in rows])
@@ -179,7 +182,8 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
             for term in expressions
         ):
             continue
-        if private_ci and len(expressions) == 1 and (service, purl, terms[0]) in exceptions:
+        key = (service, purl, version, terms[0])
+        if private_ci and len(expressions) == 1 and key in exceptions:
             deferred.append((*identity, terms[0]))
             continue
         blocked.append((*identity, "unapproved license expression"))
