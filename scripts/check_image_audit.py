@@ -235,21 +235,24 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
         and result.get("Type") == "gobinary"
         and result.get("Target") == "usr/local/bin/gosu"
     ]
-    gosu_purls = {
+    gosu_purls = [
         package["Identifier"]["PURL"]
         for result in gosu_results
         for package in result.get("Packages", [])
-    }
+    ]
     gosu_verified = (
         service == "db"
         and len(gosu_results) == 1
         and bool(reviewed_modules)
-        and gosu_purls == reviewed_modules.keys()
+        and len(gosu_purls) == len(reviewed_modules)
+        and set(gosu_purls) == reviewed_modules.keys()
     )
 
     deferred = []
     blocked = []
     seen = set()
+    gosu_binary_seen = False
+    gosu_modules_seen = set()
     for package in sbom["packages"]:
         if package.get("primaryPackagePurpose") in {"CONTAINER", "OPERATING-SYSTEM"}:
             continue
@@ -279,6 +282,7 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
                 and not rows
                 and all(term == "NOASSERTION" for term in terms)
             ):
+                gosu_binary_seen = True
                 deferred.append((*identity, "reviewed gosu binary; distribution review pending"))
                 continue
             if purl in reviewed_modules:
@@ -292,6 +296,7 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
                         for license_name, category in rows
                     )
                 ):
+                    gosu_modules_seen.add(purl)
                     deferred.append(
                         (*identity, "reviewed gosu module; distribution review pending")
                     )
@@ -323,6 +328,17 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
         blocked.append((*identity, "unapproved license expression"))
     for name, version, purl in sorted(inventory - seen):
         blocked.append((service, name, version, f"scanner package missing from SBOM: {purl}"))
+    if (
+        private_ci
+        and service == "db"
+        and gosu
+        and (
+            not gosu_verified
+            or not gosu_binary_seen
+            or gosu_modules_seen != reviewed_modules.keys()
+        )
+    ):
+        blocked.append((service, "gosu", "-", "missing or changed reviewed binary/module coverage"))
     if not seen or not detected:
         raise ValueError(f"{service}: missing package license coverage")
     return deferred, blocked

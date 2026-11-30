@@ -219,7 +219,14 @@ class ImageAuditTests(unittest.TestCase):
                 self.add_python_inventory(report, sbom)
                 (root / f"{service}-audit.json").write_text(json.dumps(report))
                 (root / f"{service}.spdx.json").write_text(json.dumps(sbom))
-            with patch("scripts.check_image_audit.POLICY", policy_path):
+            license_path = root / "license-policy.json"
+            license_path.write_text(
+                json.dumps({"allowed_expressions": ["MIT"], "private_exceptions": []})
+            )
+            with (
+                patch("scripts.check_image_audit.POLICY", policy_path),
+                patch("scripts.check_image_audit.LICENSE_POLICY", license_path),
+            ):
                 with redirect_stdout(io.StringIO()) as output:
                     main([directory, "--private-ci"], today=date(2026, 12, 1))
                 self.assertIn("Strict release status: BLOCKED", output.getvalue())
@@ -394,12 +401,38 @@ class ImageAuditTests(unittest.TestCase):
                 },
             ]
         }
+        binary = self.sbom(["usr/local/bin/gosu"])["packages"][0]
+        binary["SPDXID"] = "SPDXRef-gosu"
+        binary["primaryPackagePurpose"] = "APPLICATION"
+        binary["licenseDeclared"] = binary["licenseConcluded"] = "NOASSERTION"
+        del binary["externalRefs"]
         deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
-        self.assertEqual(len(deferred), 1)
+        self.assertTrue(blocked)
+        sbom["packages"].append(binary)
+        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertEqual(len(deferred), 2)
         self.assertFalse(blocked)
         deferred, blocked = classify_licenses("db", report, sbom, policy)
         self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 2)
+
+        unrelated_sbom = self.sbom(["unrelated"])
+        unrelated_report = {
+            "Results": [
+                {
+                    "Class": "license",
+                    "Licenses": [{"PkgName": "unrelated", "Name": "MIT", "Category": "notice"}],
+                }
+            ]
+        }
+        self.add_python_inventory(unrelated_report, unrelated_sbom)
+        deferred, blocked = classify_licenses(
+            "db", unrelated_report, unrelated_sbom, policy, private_ci=True
+        )
+        self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
+        self.assertIn("missing or changed reviewed binary/module coverage", blocked[0])
+
         report["Results"][0]["Packages"].append(
             {"Name": "extra", "Version": "1", "Identifier": {"PURL": "pkg:golang/extra@1"}}
         )
