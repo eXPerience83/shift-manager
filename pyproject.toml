@@ -5,7 +5,7 @@ description = "Generic shift management application"
 requires-python = ">=3.15,<3.16"
 dependencies = [
     "django>=6.1.3,<6.2",
-    "gunicorn>=23,<27",
+    "gunicorn>=27,<28",
     "psycopg>=3.3,<4",
 ]
 

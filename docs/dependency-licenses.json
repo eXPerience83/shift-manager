@@ -50,10 +50,10 @@
     },
     {
       "name": "gunicorn",
-      "version": "26.2.0",
+      "version": "27.0.1",
       "scope": "runtime",
       "license": "MIT",
-      "source": "https://pypi.org/project/gunicorn/26.2.0/",
+      "source": "https://pypi.org/project/gunicorn/27.0.1/",
       "metadata": {
         "expression": "MIT",
         "license": null,
