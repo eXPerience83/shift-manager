@@ -38,35 +38,4 @@ for service in app db; do
   scan --input "/images/$service.tar" --format spdx-json > "$root/reports/$service.spdx.json"
 done
 
-python3 - "$root/reports" <<'PY'
-import collections
-import json
-import sys
-from pathlib import Path
-
-root = Path(sys.argv[1])
-blocking = 0
-for service in ("app", "db"):
-    report = json.loads((root / f"{service}-audit.json").read_text())
-    sbom = json.loads((root / f"{service}.spdx.json").read_text())
-    if not sbom["spdxVersion"].startswith("SPDX-") or not sbom["packages"]:
-        raise SystemExit(f"{service}: missing SPDX package inventory")
-    results = report["Results"]
-    if not any(result.get("Class") == "os-pkgs" for result in results):
-        raise SystemExit(f"{service}: missing OS coverage")
-    names = {package["name"].lower() for package in sbom["packages"]}
-    if service == "app" and not {"django", "asgiref", "gunicorn", "psycopg", "sqlparse", "libpq5"} <= names:
-        raise SystemExit("app: missing expected runtime packages in SPDX inventory")
-    counts = collections.Counter()
-    print(f"{service}: {len(sbom['packages'])} SPDX package entries")
-    for result in results:
-        for vuln in result.get("Vulnerabilities") or []:
-            severity = vuln["Severity"]
-            counts[severity] += 1
-            if severity in {"HIGH", "CRITICAL"}:
-                blocking += 1
-                print(f"{service}: {severity} {vuln['VulnerabilityID']} {vuln['PkgName']} {vuln['InstalledVersion']} fixed={vuln.get('FixedVersion') or 'not reported'} target={result.get('Target')} class={result.get('Class')}")
-    print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
-if blocking:
-    raise SystemExit(f"Review required: {blocking} HIGH/CRITICAL findings (including unfixed)")
-PY
+python3 scripts/check_image_audit.py "$root/reports" "$@"

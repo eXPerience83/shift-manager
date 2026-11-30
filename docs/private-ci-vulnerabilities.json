@@ -1,0 +1,910 @@
+{
+  "scope": "private-synthetic-ci",
+  "approved_on": "2026-11-30",
+  "expires_on": "2026-12-30",
+  "evidence": "https://github.com/eXPerience83/shift-manager/actions/runs/46452222718",
+  "os": {
+    "Family": "debian",
+    "Name": "13.8"
+  },
+  "architecture": "amd64",
+  "entries": [
+    {
+      "id": "CVE-2025-69720",
+      "rationale": "ncurses infocmp input; no interactive terminal feature or untrusted terminfo input in private smoke tests.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2025-69720",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libncursesw6",
+          "version": "6.5+20250216-2"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libtinfo6",
+          "version": "6.5+20250216-2"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "ncurses-base",
+          "version": "6.5+20250216-2"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "ncurses-bin",
+          "version": "6.5+20250216-2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libncursesw6",
+          "version": "6.5+20250216-2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libtinfo6",
+          "version": "6.5+20250216-2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "ncurses-base",
+          "version": "6.5+20250216-2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "ncurses-bin",
+          "version": "6.5+20250216-2"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-107494",
+      "rationale": "OpenSSL QUIC path; private HTTP and PostgreSQL use TCP, no QUIC listener.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-107494",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libssl3t64",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "openssl",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "openssl-provider-legacy",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libssl3t64",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "openssl",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "openssl-provider-legacy",
+          "version": "3.5.9-1~deb13u1"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-119373",
+      "rationale": "SQLite FTS5/session extension; app configured for PostgreSQL, no SQLite feature in synthetic CI.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119373",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-119374",
+      "rationale": "SQLite FTS5/session extension; app configured for PostgreSQL, no SQLite feature in synthetic CI.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119374",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-119379",
+      "rationale": "SQLite FTS5/session extension; app configured for PostgreSQL, no SQLite feature in synthetic CI.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119379",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-124709",
+      "rationale": "OpenSSL QUIC path; private HTTP and PostgreSQL use TCP, no QUIC listener.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-124709",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libssl3t64",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "openssl",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "openssl-provider-legacy",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libssl3t64",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "openssl",
+          "version": "3.5.9-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "openssl-provider-legacy",
+          "version": "3.5.9-1~deb13u1"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-16742",
+      "rationale": "systemd-homed local account prerequisite; no homed service in private Compose baseline.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-16742",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsystemd0",
+          "version": "257.13-1~deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libudev1",
+          "version": "257.13-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsystemd-shared",
+          "version": "257.13-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsystemd0",
+          "version": "257.13-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libudev1",
+          "version": "257.13-1~deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "systemd",
+          "version": "257.13-1~deb13u1"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-24882",
+      "rationale": "GnuPG TPM daemon; no TPM device configured in private Compose.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-24882",
+      "matches": [
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "dirmngr",
+          "version": "2.4.7-21+deb13u1+b5"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "gnupg",
+          "version": "2.4.7-21+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "gnupg-l10n",
+          "version": "2.4.7-21+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "gpg",
+          "version": "2.4.7-21+deb13u1+b5"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "gpg-agent",
+          "version": "2.4.7-21+deb13u1+b5"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "gpgconf",
+          "version": "2.4.7-21+deb13u1+b5"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "gpgsm",
+          "version": "2.4.7-21+deb13u1+b5"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-54369",
+      "rationale": "Path-based ACL operation; app read-only root and no capabilities; DB privilege boundary tested, synthetic records only.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-54369",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libacl1",
+          "version": "2.3.2-2+b1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libacl1",
+          "version": "2.3.2-2+b1"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-6653",
+      "rationale": "Residual libxml2 risk, NOT nonapplicable: PostgreSQL XML functions can reach library. No XML input in synthetic health-only CI, internal DB with no published port; strictly no production acceptance.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-6653",
+      "matches": [
+        {
+          "service": "db",
+          "severity": "CRITICAL",
+          "package": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-74860",
+      "rationale": "Residual libxml2 risk, NOT nonapplicable: PostgreSQL XML functions can reach library. No XML input in synthetic health-only CI, internal DB with no published port; strictly no production acceptance.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-74860",
+      "matches": [
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-76642",
+      "rationale": "util-linux privileged mount/namespace operations; no such feature in private health-only app; isolated DB startup privilege drop tested.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-76642",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "bsdutils",
+          "version": "1:2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libblkid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "liblastlog2-2",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libmount1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsmartcols1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libuuid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "login",
+          "version": "1:4.16.0-2+really2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "mount",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "bsdutils",
+          "version": "1:2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libblkid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "liblastlog2-2",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libmount1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsmartcols1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libuuid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "login",
+          "version": "1:4.16.0-2+really2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "mount",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-78408",
+      "rationale": "util-linux privileged mount/namespace operations; no such feature in private health-only app; isolated DB startup privilege drop tested.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-78408",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "bsdutils",
+          "version": "1:2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libblkid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "liblastlog2-2",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libmount1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsmartcols1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libuuid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "login",
+          "version": "1:4.16.0-2+really2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "mount",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "bsdutils",
+          "version": "1:2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libblkid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "liblastlog2-2",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libmount1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsmartcols1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libuuid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "login",
+          "version": "1:4.16.0-2+really2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "mount",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-78409",
+      "rationale": "util-linux privileged mount/namespace operations; no such feature in private health-only app; isolated DB startup privilege drop tested.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-78409",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "bsdutils",
+          "version": "1:2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libblkid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "liblastlog2-2",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libmount1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsmartcols1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libuuid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "login",
+          "version": "1:4.16.0-2+really2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "mount",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "bsdutils",
+          "version": "1:2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libblkid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "liblastlog2-2",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libmount1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsmartcols1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libuuid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "login",
+          "version": "1:4.16.0-2+really2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "mount",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-78410",
+      "rationale": "util-linux privileged mount/namespace operations; no such feature in private health-only app; isolated DB startup privilege drop tested.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-78410",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "bsdutils",
+          "version": "1:2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libblkid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "liblastlog2-2",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libmount1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsmartcols1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libuuid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "login",
+          "version": "1:4.16.0-2+really2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "mount",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "bsdutils",
+          "version": "1:2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libblkid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "liblastlog2-2",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libmount1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsmartcols1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libuuid1",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "login",
+          "version": "1:4.16.0-2+really2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "mount",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-86138",
+      "rationale": "Residual libxml2 risk, NOT nonapplicable: PostgreSQL XML functions can reach library. No XML input in synthetic health-only CI, internal DB with no published port; strictly no production acceptance.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-86138",
+      "matches": [
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-86140",
+      "rationale": "Residual libxml2 risk, NOT nonapplicable: PostgreSQL XML functions can reach library. No XML input in synthetic health-only CI, internal DB with no published port; strictly no production acceptance.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-86140",
+      "matches": [
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-86142",
+      "rationale": "Residual libxml2 risk, NOT nonapplicable: PostgreSQL XML functions can reach library. No XML input in synthetic health-only CI, internal DB with no published port; strictly no production acceptance.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-86142",
+      "matches": [
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-86143",
+      "rationale": "Residual libxml2 risk, NOT nonapplicable: PostgreSQL XML functions can reach library. No XML input in synthetic health-only CI, internal DB with no published port; strictly no production acceptance.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-86143",
+      "matches": [
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-86144",
+      "rationale": "Residual libxml2 risk, NOT nonapplicable: PostgreSQL XML functions can reach library. No XML input in synthetic health-only CI, internal DB with no published port; strictly no production acceptance.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-86144",
+      "matches": [
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-9538",
+      "rationale": "Perl Archive::Tar input; no archive ingestion or untrusted records in synthetic smoke tests.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-9538",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "perl-base",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libperl5.40",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "perl",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "perl-base",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "perl-modules-5.40",
+          "version": "5.40.1-6+deb13u1"
+        }
+      ]
+    }
+  ]
+}
