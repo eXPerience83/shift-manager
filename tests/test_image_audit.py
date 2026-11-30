@@ -152,7 +152,7 @@ class ImageAuditTests(unittest.TestCase):
                     "downloadLocation": "NONE",
                     "versionInfo": "1",
                     "externalRefs": [
-                        {"referenceType": "purl", "referenceLocator": f"pkg:generic/{name}@1"}
+                        {"referenceType": "purl", "referenceLocator": f"pkg:pypi/{name}@1"}
                     ],
                     "licenseDeclared": "MIT",
                     "licenseConcluded": "MIT",
@@ -160,6 +160,27 @@ class ImageAuditTests(unittest.TestCase):
                 for i, name in enumerate(names)
             ],
         }
+
+    @staticmethod
+    def add_python_inventory(report, sbom):
+        report["Results"].append(
+            {
+                "Class": "lang-pkgs",
+                "Type": "python-pkg",
+                "Target": "Python",
+                "Packages": [
+                    {
+                        "Name": package["name"],
+                        "Version": package["versionInfo"],
+                        "Identifier": {"PURL": package["externalRefs"][0]["referenceLocator"]},
+                    }
+                    for package in sbom["packages"]
+                ],
+            }
+        )
+        for result in report["Results"]:
+            if result["Class"] == "license":
+                result["Target"] = "Python"
 
     def test_invalid_sbom(self):
         with self.assertRaises((KeyError, ValueError)):
@@ -192,8 +213,10 @@ class ImageAuditTests(unittest.TestCase):
                         ],
                     }
                 )
+                sbom = self.sbom(names)
+                self.add_python_inventory(report, sbom)
                 (root / f"{service}-audit.json").write_text(json.dumps(report))
-                (root / f"{service}.spdx.json").write_text(json.dumps(self.sbom(names)))
+                (root / f"{service}.spdx.json").write_text(json.dumps(sbom))
             with patch("scripts.check_image_audit.POLICY", policy_path):
                 with redirect_stdout(io.StringIO()) as output:
                     main([directory, "--private-ci"], today=date(2026, 12, 1))
@@ -213,6 +236,7 @@ class ImageAuditTests(unittest.TestCase):
                 }
             ]
         }
+        self.add_python_inventory(report, sbom)
         _, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertFalse(blocked)
         report["Results"][0]["Licenses"][0]["Category"] = "unknown"
@@ -245,7 +269,7 @@ class ImageAuditTests(unittest.TestCase):
             "private_exceptions": [
                 {
                     "service": "db",
-                    "purl": "pkg:generic/fixture@1",
+                    "purl": "pkg:pypi/fixture@1",
                     "version": "1",
                     "license": "LGPL-3.0-only",
                     "reference": "synthetic",
@@ -253,16 +277,17 @@ class ImageAuditTests(unittest.TestCase):
                 }
             ],
         }
+        self.add_python_inventory(report, sbom)
         deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertEqual(len(deferred), 1)
         self.assertFalse(blocked)
         deferred, blocked = classify_licenses("db", report, sbom, policy)
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
-        package["externalRefs"][0]["referenceLocator"] = "pkg:generic/fixture@2"
+        package["externalRefs"][0]["referenceLocator"] = "pkg:pypi/fixture@2"
         deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertFalse(deferred)
-        self.assertEqual(len(blocked), 1)
+        self.assertTrue(blocked)
 
     def test_upstream_platform_private_inventory_only(self):
         sbom = self.sbom(["fixture"])
@@ -271,8 +296,14 @@ class ImageAuditTests(unittest.TestCase):
         package["externalRefs"][0]["referenceLocator"] = purl
         package["licenseDeclared"] = "NOASSERTION"
         policy = {"allowed_expressions": ["MIT"], "private_exceptions": []}
+        policy["reviewed_platform"] = {
+            "reference": "synthetic",
+            "rationale": "synthetic",
+            "packages": [{"services": ["db"], "name": "fixture", "version": "1", "purl": purl}],
+        }
         inventory = {
             "Name": "fixture",
+            "Version": "1",
             "Identifier": {"PURL": purl},
             "Repository": {"Class": "official"},
         }
@@ -281,6 +312,7 @@ class ImageAuditTests(unittest.TestCase):
                 {"Class": "os-pkgs", "Type": "debian", "Packages": [inventory]},
                 {
                     "Class": "license",
+                    "Target": "OS Packages",
                     "Licenses": [{"PkgName": "fixture", "Name": "unknown", "Category": "unknown"}],
                 },
             ]
@@ -291,6 +323,33 @@ class ImageAuditTests(unittest.TestCase):
         deferred, blocked = classify_licenses("db", report, sbom, policy)
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
+        # A newly added official package with no reviewed entry must not defer.
+        changed = copy.deepcopy(policy)
+        changed["reviewed_platform"]["packages"] = []
+        deferred, blocked = classify_licenses("db", report, sbom, changed, private_ci=True)
+        self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 1)
+
+        # A same-name Python package cannot borrow OS license coverage.
+        python_package = self.sbom(["fixture"])["packages"][0]
+        python_package["SPDXID"] = "SPDXRef-python-fixture"
+        sbom["packages"].append(python_package)
+        report["Results"].append(
+            {
+                "Class": "lang-pkgs",
+                "Type": "python-pkg",
+                "Target": "Python",
+                "Packages": [
+                    {"Name": "fixture", "Version": "1", "Identifier": {"PURL": "pkg:pypi/fixture@1"}}
+                ],
+            }
+        )
+        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertEqual(len(deferred), 1)
+        self.assertEqual(len(blocked), 1)
+        self.assertIn("missing package identity or detected license coverage", blocked[0])
+        sbom["packages"].pop()
+        report["Results"].pop()
         inventory["Repository"]["Class"] = "third-party"
         deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertFalse(deferred)
@@ -315,10 +374,11 @@ class ImageAuditTests(unittest.TestCase):
                     "Class": "lang-pkgs",
                     "Type": "gobinary",
                     "Target": "usr/local/bin/gosu",
-                    "Packages": [{"Identifier": {"PURL": purl}}],
+                    "Packages": [{"Name": "fixture", "Version": "1", "Identifier": {"PURL": purl}}],
                 },
                 {
                     "Class": "license",
+                    "Target": "usr/local/bin/gosu",
                     "Licenses": [{"PkgName": "fixture", "Name": "MIT", "Category": "notice"}],
                 },
             ]
@@ -329,7 +389,9 @@ class ImageAuditTests(unittest.TestCase):
         deferred, blocked = classify_licenses("db", report, sbom, policy)
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
-        report["Results"][0]["Packages"].append({"Identifier": {"PURL": "pkg:golang/extra@1"}})
+        report["Results"][0]["Packages"].append(
+            {"Name": "extra", "Version": "1", "Identifier": {"PURL": "pkg:golang/extra@1"}}
+        )
         deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertFalse(deferred)
-        self.assertEqual(len(blocked), 1)
+        self.assertTrue(blocked)

@@ -65,7 +65,7 @@ jobs:
           print("Nonroot runtime, exact Python dependencies and restricted database role verified")
           PY
           docker compose exec -T db gosu --version
-          docker compose exec -T db sh -ec 'test "$(gosu postgres id -u)" = "$(id -u postgres)"; test "$(id -u postgres)" != 0; ! command -v go; dpkg-query -W libzstd1 zstd'
+          docker compose exec -T db sh -ec 'test "$(gosu postgres id -u)" = "$(id -u postgres)"; test "$(id -u postgres)" != 0; if command -v go; then exit 1; fi; dpkg-query -W libzstd1 zstd'
           db_id="$(docker compose ps -q db)"
           app_id="$(docker compose ps -q app)"
           docker inspect "$db_id" "$app_id" | python -c 'import json,sys; db,app=json.load(sys.stdin); assert not db["HostConfig"]["PortBindings"]; assert app["HostConfig"]["PortBindings"]["8000/tcp"] == [{"HostIp":"127.0.0.1","HostPort":"8000"}]; assert app["HostConfig"]["ReadonlyRootfs"]; assert "ALL" in app["HostConfig"]["CapDrop"]; assert any(m["Destination"] == "/var/lib/postgresql" and m["Type"] == "volume" for m in db["Mounts"]); print("Port and volume boundaries verified")'

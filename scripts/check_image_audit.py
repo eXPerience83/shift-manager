@@ -124,6 +124,28 @@ def validate_sbom(service, sbom):
     return {package["name"].lower() for package in packages}
 
 
+def license_inventory(report):
+    """Associate license findings with exactly one scanned package identity."""
+    index = collections.defaultdict(list)
+    identities = set()
+    for result in report["Results"]:
+        if result.get("Class") not in {"os-pkgs", "lang-pkgs"}:
+            continue
+        target = "OS Packages" if result["Class"] == "os-pkgs" else result["Target"]
+        for package in result.get("Packages", []):
+            name = package["Name"].lower()
+            version = package["Version"]
+            if package.get("Release"):
+                version += "-" + package["Release"]
+            if package.get("Epoch"):
+                version = f"{package['Epoch']}:{version}"
+            purl = package["Identifier"]["PURL"]
+            identity = (name, version, purl)
+            index[(target, name, package.get("FilePath", ""))].append(identity)
+            identities.add(identity)
+    return index, identities
+
+
 def classify_licenses(service, report, sbom, policy, *, private_ci=False):
     """Check detected terms and inventory; unknown evidence is not permission."""
     allowed = set(policy["allowed_expressions"])
@@ -135,6 +157,7 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
         if key in exceptions or not all(key):
             raise ValueError("Duplicate or incomplete license exception")
         exceptions.add(key)
+    index, inventory = license_inventory(report)
     detected = collections.defaultdict(list)
     for result in report["Results"]:
         licenses = result.get("Licenses", [])
@@ -150,7 +173,10 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
                 isinstance(value, str) and value for value in (name, license_name, category)
             ):
                 raise ValueError(f"{service}: malformed license finding")
-            detected[name.lower()].append((license_name, category))
+            candidates = index[(result["Target"], name.lower(), finding.get("FilePath", ""))]
+            if len(candidates) != 1:
+                raise ValueError(f"{service}: missing or ambiguous license package: {name}")
+            detected[candidates[0]].append((license_name, category))
 
     # Distribution review of the upstream platform is separate from application
     # dependency admission. Match actual package-manager inventory, not names
@@ -162,6 +188,14 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
         for package in result.get("Packages", [])
         if package.get("Repository", {}).get("Class") == "official"
         and package["Identifier"]["PURL"].startswith("pkg:deb/debian/")
+    }
+    reviewed = policy.get("reviewed_platform", {})
+    if reviewed and (not reviewed["reference"] or not reviewed["rationale"]):
+        raise ValueError("Missing platform inventory review evidence")
+    approved_platform = {
+        (item["name"], item["version"], item["purl"])
+        for item in reviewed.get("packages", [])
+        if service in item["services"]
     }
     gosu = policy.get("reviewed_gosu", {})
     reviewed_modules = {item["purl"]: item for item in gosu.get("modules", [])}
@@ -199,10 +233,18 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
         purl = purls[0] if len(purls) == 1 else ""
         version = package.get("versionInfo", "")
         terms = [package.get("licenseDeclared"), package.get("licenseConcluded")]
-        rows = detected.get(name.lower(), [])
-        seen.add(name.lower())
+        package_key = (name.lower(), version, purl)
+        rows = detected.get(package_key, [])
+        if package_key in seen:
+            raise ValueError(f"{service}: duplicate SBOM package identity: {name}")
+        seen.add(package_key)
         identity = (service, name, version or "missing-version")
-        if private_ci and (name.lower(), purl) in platform and isinstance(version, str) and version:
+        if (
+            private_ci
+            and (name.lower(), purl) in platform
+            and package_key in approved_platform
+            and package_key in inventory
+        ):
             deferred.append((*identity, "platform distribution review pending"))
             continue
         if private_ci and gosu_verified:
@@ -230,7 +272,13 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
                         (*identity, "reviewed gosu module; distribution review pending")
                     )
                     continue
-        if not purl.startswith("pkg:") or not isinstance(version, str) or not version or not rows:
+        if (
+            not purl.startswith("pkg:")
+            or not isinstance(version, str)
+            or not version
+            or package_key not in inventory
+            or not rows
+        ):
             blocked.append((*identity, "missing package identity or detected license coverage"))
             continue
         known_categories = {"notice", "restricted", "reciprocal", "unencumbered", "permissive"}
@@ -249,8 +297,8 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
             deferred.append((*identity, terms[0]))
             continue
         blocked.append((*identity, "unapproved license expression"))
-    for name in sorted(detected.keys() - seen):
-        blocked.append((service, name, "unknown-version", "license finding missing from SBOM"))
+    for name, version, purl in sorted(inventory - seen):
+        blocked.append((service, name, version, f"scanner package missing from SBOM: {purl}"))
     if not seen or not detected:
         raise ValueError(f"{service}: missing package license coverage")
     return deferred, blocked
