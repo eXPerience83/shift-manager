@@ -1,0 +1,85 @@
+name: Python dependency audit
+
+on:
+  pull_request: {}
+  push:
+    branches: [main]
+  schedule:
+    - cron: '37 4 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-audit-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  audit:
+    name: Locked Python vulnerability audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.15.2"
+      - name: Set up pinned uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version-file: pyproject.toml
+          enable-cache: false
+      - name: Verify and audit public locked dependencies
+        run: |
+          uv --version
+          expected=$(python - <<'PY'
+          import tomllib
+          from pathlib import Path
+
+          lock = tomllib.loads(Path("uv.lock").read_text(encoding="utf-8"))
+          packages = lock["package"]
+          public = [
+              package for package in packages
+              if package["source"] == {"registry": "https://pypi.org/simple"}
+          ]
+          roots = [
+              package for package in packages
+              if package["source"] == {"virtual": "."}
+              and package["name"] == "shift-manager"
+          ]
+          if len(roots) != 1 or len(public) + len(roots) != len(packages) or not public:
+              raise SystemExit("Unexpected lock source; review audit scope before network access")
+          print(len(public))
+          PY
+          )
+          echo "Public locked registry entries: $expected"
+          uv lock --check --python "$(command -v python)"
+          report="$(mktemp)"
+          trap 'rm -f "$report"' EXIT
+          audit_status=0
+          uv audit --locked --service-format osv --service-url https://api.osv.dev/ --output-format json > "$report" || audit_status=$?
+          cat "$report"
+          if [ "$audit_status" -ne 0 ]; then
+            exit "$audit_status"
+          fi
+          python - "$report" "$expected" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          summary = report["summary"]
+          if (report["schema"]["version"] != "preview"
+                  or summary["audited_packages"] != int(sys.argv[2])
+                  or summary["vulnerabilities"] != 0
+                  or report["vulnerabilities"] != []
+                  or summary["adverse_statuses"] != len(report["adverse_statuses"])):
+              raise SystemExit("Audit report schema, coverage or findings require review")
+          print(f"Audit coverage verified: {summary['audited_packages']} locked public packages")
+          PY
