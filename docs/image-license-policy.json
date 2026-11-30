@@ -1,5 +1,5 @@
 {
-  "scope": "OCI license admission, not redistribution clearance; fail closed for unreviewed terms",
+  "scope": "Private CI admission for project dependencies and reviewed upstream platform; distribution obligations remain separate",
   "allowed_expressions": [
     "MIT",
     "BSD-2-Clause",
@@ -20,5 +20,39 @@
       "rationale": "Previously reviewed unmodified pure-Python driver, private test only; LGPL distribution obligations unresolved.",
       "version": "3.3.9"
     }
-  ]
+  ],
+  "reviewed_gosu": {
+    "source": "https://github.com/tianon/gosu/tree/29b939aa5bd4dc588af765b8248f6e39150d2565",
+    "rationale": "Reviewed source and dependency licenses; notices retained by docker/postgres.Dockerfile. Private test only; scanner has no license metadata for these compiled modules.",
+    "modules": [
+      {
+        "name": "github.com/tianon/gosu",
+        "version": "v0.0.0-20261025094355-29b939aa5bd4",
+        "purl": "pkg:golang/github.com/tianon/gosu@v0.0.0-20261025094355-29b939aa5bd4",
+        "license": "Apache-2.0",
+        "reference": "https://github.com/tianon/gosu/blob/29b939aa5bd4dc588af765b8248f6e39150d2565/LICENSE"
+      },
+      {
+        "name": "github.com/moby/sys/user",
+        "version": "v0.4.1",
+        "purl": "pkg:golang/github.com/moby/sys/user@v0.4.1",
+        "license": "Apache-2.0",
+        "reference": "https://github.com/moby/sys/blob/user/v0.4.1/LICENSE"
+      },
+      {
+        "name": "golang.org/x/sys",
+        "version": "v0.1.0",
+        "purl": "pkg:golang/golang.org/x/sys@v0.1.0",
+        "license": "BSD-3-Clause",
+        "reference": "https://github.com/golang/sys/blob/v0.1.0/LICENSE"
+      },
+      {
+        "name": "stdlib",
+        "version": "v1.27.4",
+        "purl": "pkg:golang/stdlib@v1.27.4",
+        "license": "BSD-3-Clause",
+        "reference": "https://github.com/golang/go/blob/go1.27.4/LICENSE"
+      }
+    ]
+  }
 }

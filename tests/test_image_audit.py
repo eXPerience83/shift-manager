@@ -263,3 +263,77 @@ class ImageAuditTests(unittest.TestCase):
         deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
+
+    def test_upstream_platform_private_inventory_only(self):
+        sbom = self.sbom(["fixture"])
+        package = sbom["packages"][0]
+        purl = "pkg:deb/debian/fixture@1?arch=amd64&distro=debian-13.8"
+        package["externalRefs"][0]["referenceLocator"] = purl
+        package["licenseDeclared"] = "NOASSERTION"
+        policy = {"allowed_expressions": ["MIT"], "private_exceptions": []}
+        inventory = {
+            "Name": "fixture",
+            "Identifier": {"PURL": purl},
+            "Repository": {"Class": "official"},
+        }
+        report = {
+            "Results": [
+                {"Class": "os-pkgs", "Type": "debian", "Packages": [inventory]},
+                {
+                    "Class": "license",
+                    "Licenses": [
+                        {"PkgName": "fixture", "Name": "unknown", "Category": "unknown"}
+                    ],
+                },
+            ]
+        }
+        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertEqual(len(deferred), 1)
+        self.assertFalse(blocked)
+        deferred, blocked = classify_licenses("db", report, sbom, policy)
+        self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 1)
+        inventory["Repository"]["Class"] = "third-party"
+        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 1)
+
+    def test_gosu_review_requires_exact_module_inventory(self):
+        sbom = self.sbom(["fixture"])
+        package = sbom["packages"][0]
+        purl = "pkg:golang/fixture@1"
+        package["externalRefs"][0]["referenceLocator"] = purl
+        package["licenseDeclared"] = package["licenseConcluded"] = "NOASSERTION"
+        policy = {
+            "allowed_expressions": ["MIT"],
+            "private_exceptions": [],
+            "reviewed_gosu": {
+                "modules": [
+                    {"name": "fixture", "version": "1", "purl": purl, "license": "MIT"}
+                ]
+            },
+        }
+        report = {
+            "Results": [
+                {
+                    "Class": "lang-pkgs",
+                    "Type": "gobinary",
+                    "Target": "usr/local/bin/gosu",
+                    "Packages": [{"Identifier": {"PURL": purl}}],
+                },
+                {
+                    "Class": "license",
+                    "Licenses": [{"PkgName": "fixture", "Name": "MIT", "Category": "notice"}],
+                },
+            ]
+        }
+        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertEqual(len(deferred), 1)
+        self.assertFalse(blocked)
+        deferred, blocked = classify_licenses("db", report, sbom, policy)
+        self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 1)
+        report["Results"][0]["Packages"].append({"Identifier": {"PURL": "pkg:golang/extra@1"}})
+        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 1)

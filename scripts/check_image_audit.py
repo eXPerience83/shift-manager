@@ -152,6 +152,38 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
                 raise ValueError(f"{service}: malformed license finding")
             detected[name.lower()].append((license_name, category))
 
+    # Distribution review of the upstream platform is separate from application
+    # dependency admission. Match actual package-manager inventory, not names
+    # or SPDX purpose labels alone. PURL includes Debian epoch/revision.
+    platform = {
+        (package["Name"].lower(), package["Identifier"]["PURL"])
+        for result in report["Results"]
+        if result.get("Class") == "os-pkgs" and result.get("Type") == "debian"
+        for package in result.get("Packages", [])
+        if package.get("Repository", {}).get("Class") == "official"
+        and package["Identifier"]["PURL"].startswith("pkg:deb/debian/")
+    }
+    gosu = policy.get("reviewed_gosu", {})
+    reviewed_modules = {item["purl"]: item for item in gosu.get("modules", [])}
+    gosu_results = [
+        result
+        for result in report["Results"]
+        if result.get("Class") == "lang-pkgs"
+        and result.get("Type") == "gobinary"
+        and result.get("Target") == "usr/local/bin/gosu"
+    ]
+    gosu_purls = {
+        package["Identifier"]["PURL"]
+        for result in gosu_results
+        for package in result.get("Packages", [])
+    }
+    gosu_verified = (
+        service == "db"
+        and len(gosu_results) == 1
+        and bool(reviewed_modules)
+        and gosu_purls == reviewed_modules.keys()
+    )
+
     deferred = []
     blocked = []
     seen = set()
@@ -170,6 +202,32 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
         rows = detected.get(name.lower(), [])
         seen.add(name.lower())
         identity = (service, name, version or "missing-version")
+        if private_ci and (name.lower(), purl) in platform and isinstance(version, str) and version:
+            deferred.append((*identity, "platform distribution review pending"))
+            continue
+        if private_ci and gosu_verified:
+            if (
+                name == "usr/local/bin/gosu"
+                and package.get("primaryPackagePurpose") == "APPLICATION"
+                and not purl
+                and not rows
+                and all(term == "NOASSERTION" for term in terms)
+            ):
+                deferred.append((*identity, "reviewed gosu binary; distribution review pending"))
+                continue
+            if purl in reviewed_modules:
+                module = reviewed_modules[purl]
+                if (
+                    name == module["name"]
+                    and version == module["version"]
+                    and all(term in {"NOASSERTION", module["license"]} for term in terms)
+                    and all(
+                        license_name == module["license"] and category != "unknown"
+                        for license_name, category in rows
+                    )
+                ):
+                    deferred.append((*identity, "reviewed gosu module; distribution review pending"))
+                    continue
         if not purl.startswith("pkg:") or not isinstance(version, str) or not version or not rows:
             blocked.append((*identity, "missing package identity or detected license coverage"))
             continue
