@@ -3,6 +3,7 @@
 from django.contrib.auth import SESSION_KEY, logout
 from django.utils import timezone
 
+from shift_manager.accounts.factors import mfa_configured
 from shift_manager.accounts.models import Factor
 
 PENDING = "pending_sign_in"
@@ -24,7 +25,9 @@ class MFASessionMiddleware:
             marker = request.session.get(VERIFIED)
             now = session_time()
             if (
-                not request.user.is_authenticated
+                not request.is_secure()
+                or not mfa_configured()
+                or not request.user.is_authenticated
                 or not marker
                 or not 0 <= now - marker["start"] < ABSOLUTE_SECONDS
                 or not 0 <= now - marker["seen"] < IDLE_SECONDS

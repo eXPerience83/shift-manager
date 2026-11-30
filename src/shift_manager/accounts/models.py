@@ -77,8 +77,17 @@ class RecoveryCode(models.Model):
 
 class LoginWindow(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
-    minute = models.PositiveBigIntegerField(default=0)
+    minute = models.PositiveBigIntegerField(default=0, db_index=True)
     attempts = models.PositiveSmallIntegerField(default=0)
 
     def __str__(self):
         return "Sign-in rate limit"
+
+
+class FactorEvent(models.Model):
+    user = models.ForeignKey(User, on_delete=models.PROTECT)
+    action = models.CharField(max_length=8, choices=[("enrolled", "Enrolled"), ("reset", "Reset")])
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Factor {self.action} for user {self.user_id}"

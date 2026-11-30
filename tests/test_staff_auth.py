@@ -13,8 +13,14 @@ from django.test import Client
 from django.utils import timezone
 
 from shift_manager.accounts.factors import enroll, verify_factor
-from shift_manager.accounts.models import Factor, RecoveryCode, User
-from shift_manager.accounts.sessions import IDLE_SECONDS, PENDING, VERIFIED, session_time
+from shift_manager.accounts.models import Factor, FactorEvent, RecoveryCode, User
+from shift_manager.accounts.sessions import (
+    ABSOLUTE_SECONDS,
+    IDLE_SECONDS,
+    PENDING,
+    VERIFIED,
+    session_time,
+)
 
 
 @pytest.fixture
@@ -40,8 +46,11 @@ def factor(client, code, *, recovery=False):
 
 
 @pytest.mark.django_db
-def test_login_requires_both_factors_and_sets_secure_browser_session(staff):
+def test_login_requires_both_factors_and_sets_secure_browser_session(staff, monkeypatch):
     user, _, seed, recovery = staff
+    now = timezone.now()
+    monkeypatch.setattr("shift_manager.accounts.factors.timezone.now", lambda: now)
+    code = pyotp.TOTP(seed).at(now)
     assert Factor.objects.get(user=user).encrypted_seed != seed
     assert not RecoveryCode.objects.filter(digest__in=recovery).exists()
     client = Client()
@@ -51,7 +60,7 @@ def test_login_requires_both_factors_and_sets_secure_browser_session(staff):
     assert SESSION_KEY not in client.session
     assert b"You are signed in" not in client.get("/", secure=True).content
 
-    response = factor(client, pyotp.TOTP(seed).now())
+    response = factor(client, code)
     assert response.url == "/"
     assert response.cookies["sessionid"]["secure"]
     assert response.cookies["sessionid"]["httponly"]
@@ -62,7 +71,7 @@ def test_login_requires_both_factors_and_sets_secure_browser_session(staff):
 
     other = Client()
     begin(other, staff)
-    assert factor(other, pyotp.TOTP(seed).now()).status_code == 200
+    assert factor(other, code).status_code == 200
     assert SESSION_KEY not in other.session
     assert client.get("/sign-out/", secure=True).status_code == 405
     assert client.post("/sign-out/", secure=True).url == "/"
@@ -80,6 +89,12 @@ def test_recovery_is_one_time_and_factor_reset_revokes_existing_session(staff):
     assert SESSION_KEY not in other.session
 
     enroll(user)
+    assert list(
+        FactorEvent.objects.filter(user=user).order_by("pk").values_list("action", flat=True)
+    ) == [
+        "enrolled",
+        "reset",
+    ]
     assert b"You are signed in" not in client.get("/", secure=True).content
     assert SESSION_KEY not in client.session
     assert factor(other, recovery[1], recovery=True).status_code == 200
@@ -135,3 +150,51 @@ def test_postgresql_serializes_two_attempts_using_the_same_recovery_code(staff):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = [pool.submit(verify) for _ in range(2)]
         assert sum(result.result() is not None for result in results) == 1
+
+
+@pytest.mark.django_db
+def test_password_limits_are_independent_of_address_and_do_not_disclose_account(staff, monkeypatch):
+    user, _, _, _ = staff
+    now = timezone.now()
+    monkeypatch.setattr("shift_manager.accounts.factors.timezone.now", lambda: now)
+    for username in (user.username, "unknown-synthetic-account"):
+        for offset in range(8):
+            response = Client().post(
+                "/sign-in/",
+                {"username": username},
+                secure=True,
+                REMOTE_ADDR=f"192.0.2.{offset + 1}",
+            )
+            assert response.status_code == 200
+        response = Client().post(
+            "/sign-in/", {"username": username}, secure=True, REMOTE_ADDR="192.0.2.9"
+        )
+        assert response.status_code == 429
+
+
+@pytest.mark.django_db
+def test_missing_invalid_or_replaced_encryption_material_fails_closed(staff, settings):
+    _, _, _, recovery = staff
+    client = Client()
+    assert client.get("/sign-in/").status_code == 403
+    assert begin(client, staff).url == "/sign-in/verify/"
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    assert factor(client, recovery[0], recovery=True).status_code == 200
+    assert SESSION_KEY not in client.session
+    settings.MFA_KEY = "invalid"
+    assert begin(client, staff).status_code == 503
+    assert factor(client, recovery[0], recovery=True).url == "/sign-in/"
+    assert RecoveryCode.objects.count() == 8
+
+
+@pytest.mark.django_db
+def test_absolute_expiration_with_recent_activity(staff):
+    _, _, _, recovery = staff
+    client = Client()
+    begin(client, staff)
+    assert factor(client, recovery[0], recovery=True).url == "/"
+    session = client.session
+    now = session_time()
+    session[VERIFIED] = {**session[VERIFIED], "start": now - ABSOLUTE_SECONDS, "seen": now}
+    session.save()
+    assert b"You are signed in" not in client.get("/", secure=True).content

@@ -2,6 +2,7 @@
 
 import re
 import secrets
+from functools import lru_cache
 from hashlib import sha256
 from uuid import uuid4
 
@@ -13,14 +14,27 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
-from shift_manager.accounts.models import Factor, LoginWindow, RecoveryCode, User
+from shift_manager.accounts.models import Factor, FactorEvent, LoginWindow, RecoveryCode, User
+
+
+@lru_cache(maxsize=1)
+def _load_cipher(key):
+    try:
+        return Fernet(key)
+    except (TypeError, ValueError) as error:
+        raise ImproperlyConfigured("Set a valid, distinct MFA encryption key.") from error
 
 
 def _cipher():
+    return _load_cipher(settings.MFA_KEY)
+
+
+def mfa_configured():
     try:
-        return Fernet(settings.MFA_KEY)
-    except (TypeError, ValueError) as error:
-        raise ImproperlyConfigured("Set a valid, distinct MFA encryption key.") from error
+        _cipher()
+    except ImproperlyConfigured:
+        return False
+    return True
 
 
 def _digest(code):
@@ -33,7 +47,7 @@ def enroll(user):
     user = User.objects.select_for_update().get(pk=user.pk, is_active=True)
     seed = pyotp.random_base32()
     credentials = [secrets.token_urlsafe(24) for _ in range(8)]
-    factor, _ = Factor.objects.update_or_create(
+    factor, created = Factor.objects.update_or_create(
         user=user,
         defaults={
             "encrypted_seed": _cipher().encrypt(seed.encode("ascii")).decode("ascii"),
@@ -47,23 +61,30 @@ def enroll(user):
     RecoveryCode.objects.bulk_create(
         RecoveryCode(factor=factor, digest=_digest(code)) for code in credentials
     )
+    FactorEvent.objects.create(user=user, action="enrolled" if created else "reset")
     return seed, credentials
 
 
-@transaction.atomic
-def allow_password_attempt(address):
-    # Store a bounded pseudonym instead of the remote address.
-    key = salted_hmac("shift-manager.login.address", address, algorithm="sha256").hexdigest()
-    minute = int(timezone.now().timestamp()) // 60
+def _reserve_password_attempt(scope, value, minute, limit):
+    key = salted_hmac(f"shift-manager.login.{scope}", value, algorithm="sha256").hexdigest()
     record, _ = LoginWindow.objects.select_for_update().get_or_create(key=key)
     if record.minute != minute:
         record.minute = minute
         record.attempts = 0
-    if record.attempts >= 20:
+    if record.attempts >= limit:
         return False
     record.attempts += 1
     record.save(update_fields=["minute", "attempts"])
     return True
+
+
+@transaction.atomic
+def allow_password_attempt(address, username):
+    minute = int(timezone.now().timestamp()) // 60
+    # The proxy address can be shared. Reserve the lower account quota separately.
+    if not _reserve_password_attempt("address", address, minute, 120):
+        return False
+    return _reserve_password_attempt("account", username, minute, 8)
 
 
 @transaction.atomic
@@ -81,6 +102,11 @@ def verify_factor(user, code, *, recovery=False):
     factor.attempts += 1
     factor.save(update_fields=["attempts", "limit_window"])
 
+    try:
+        seed = _cipher().decrypt(factor.encrypted_seed.encode("ascii")).decode("ascii")
+    except ImproperlyConfigured, InvalidToken:
+        return None
+
     if recovery:
         if not re.fullmatch(r"[A-Za-z0-9_-]{32}", code):
             return None
@@ -89,10 +115,6 @@ def verify_factor(user, code, *, recovery=False):
 
     step = int(now.timestamp()) // 30
     if not re.fullmatch("[0-9]{6}", code) or step <= factor.last_step:
-        return None
-    try:
-        seed = _cipher().decrypt(factor.encrypted_seed.encode("ascii")).decode("ascii")
-    except InvalidToken:
         return None
     if not pyotp.TOTP(seed).verify(code, for_time=now):
         return None

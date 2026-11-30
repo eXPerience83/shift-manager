@@ -1,7 +1,6 @@
 """A password starts a short challenge. Only a successful factor starts a session."""
 
 from django import forms
-from django.conf import settings
 from django.contrib.auth import login, logout
 from django.contrib.auth.forms import AuthenticationForm
 from django.http import HttpResponse
@@ -10,7 +9,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
-from shift_manager.accounts.factors import allow_password_attempt, verify_factor
+from shift_manager.accounts.factors import allow_password_attempt, mfa_configured, verify_factor
 from shift_manager.accounts.models import User
 from shift_manager.accounts.sessions import PENDING, VERIFIED, session_time
 
@@ -29,9 +28,13 @@ def sign_in(request):
         return redirect("home")
     form = AuthenticationForm(request, data=request.POST if request.method == "POST" else None)
     if request.method == "POST":
-        if not settings.MFA_KEY:
+        if not mfa_configured():
             return HttpResponse("Sign-in is unavailable.", status=503)
-        if not allow_password_attempt(request.META.get("REMOTE_ADDR", "")):
+        try:
+            username = form.fields["username"].clean(request.POST.get("username"))
+        except forms.ValidationError:
+            username = ""
+        if not allow_password_attempt(request.META.get("REMOTE_ADDR", ""), username):
             return HttpResponse("Too many sign-in attempts. Try again shortly.", status=429)
         if form.is_valid():
             user = form.get_user()
@@ -53,7 +56,7 @@ def factor(request):
     if request.user.is_authenticated:
         return redirect("home")
     pending = request.session.get(PENDING)
-    if not pending or pending["until"] <= session_time() or not settings.MFA_KEY:
+    if not pending or pending["until"] <= session_time() or not mfa_configured():
         request.session.pop(PENDING, None)
         return redirect("sign-in")
     form = FactorForm(request.POST if request.method == "POST" else None)
