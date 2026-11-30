@@ -1,10 +1,16 @@
 """Ensure private exceptions cannot silently become release approval."""
 
 import copy
+import io
+import json
 import unittest
+from contextlib import redirect_stdout
 from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from scripts.check_image_audit import classify, reviewed_keys
+from scripts.check_image_audit import classify, main, reviewed_keys, validate_sbom
 
 
 class ImageAuditTests(unittest.TestCase):
@@ -102,3 +108,68 @@ class ImageAuditTests(unittest.TestCase):
         self.report["Results"] = []
         with self.assertRaises(ValueError):
             classify("db", self.report, self.policy, self.keys)
+
+    def test_malformed_vulnerability_data(self):
+        for field, value in (("Vulnerabilities", False), ("Vulnerabilities", None)):
+            with self.subTest(field=field, value=value):
+                report = copy.deepcopy(self.report)
+                report["Results"][0][field] = value
+                with self.assertRaises(ValueError):
+                    classify("db", report, self.policy, self.keys)
+        for fixed in (False, None, 0, []):
+            with self.subTest(fixed=fixed):
+                report = copy.deepcopy(self.report)
+                report["Results"][0]["Vulnerabilities"][0]["FixedVersion"] = fixed
+                with self.assertRaises(ValueError):
+                    classify("db", report, self.policy, self.keys)
+        report = copy.deepcopy(self.report)
+        del report["Results"][0]["Vulnerabilities"]
+        _, deferred, blocked = classify("db", report, self.policy, self.keys)
+        self.assertFalse(deferred or blocked)
+
+    @staticmethod
+    def sbom(names):
+        return {
+            "spdxVersion": "SPDX-2.3",
+            "dataLicense": "CC0-1.0",
+            "SPDXID": "SPDXRef-DOCUMENT",
+            "name": "synthetic",
+            "documentNamespace": "https://example.invalid/synthetic",
+            "creationInfo": {
+                "creators": ["Tool: synthetic"],
+                "created": "2026-11-30T00:00:00Z",
+            },
+            "packages": [
+                {"name": name, "SPDXID": f"SPDXRef-{i}", "downloadLocation": "NONE"}
+                for i, name in enumerate(names)
+            ],
+        }
+
+    def test_invalid_sbom(self):
+        with self.assertRaises((KeyError, ValueError)):
+            validate_sbom("db", {"spdxVersion": "SPDX-2.3", "packages": [{"name": "fixture"}]})
+        sbom = self.sbom(["fixture", "another"])
+        sbom["packages"][1]["SPDXID"] = sbom["packages"][0]["SPDXID"]
+        with self.assertRaises(ValueError):
+            validate_sbom("db", sbom)
+
+    def test_cli_private_and_strict_exit(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy_path = root / "policy.json"
+            policy_path.write_text(json.dumps(self.policy))
+            app_report = copy.deepcopy(self.report)
+            del app_report["Results"][0]["Vulnerabilities"]
+            for service, report, names in (
+                ("app", app_report, ["django", "asgiref", "gunicorn", "psycopg", "sqlparse", "libpq5"]),
+                ("db", self.report, ["fixture"]),
+            ):
+                (root / f"{service}-audit.json").write_text(json.dumps(report))
+                (root / f"{service}.spdx.json").write_text(json.dumps(self.sbom(names)))
+            with patch("scripts.check_image_audit.POLICY", policy_path):
+                with redirect_stdout(io.StringIO()) as output:
+                    main([directory, "--private-ci"], today=date(2026, 12, 1))
+                self.assertIn("Strict release status: BLOCKED", output.getvalue())
+                with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as failure:
+                    main([directory], today=date(2026, 12, 1))
+                self.assertEqual(failure.exception.code, 1)

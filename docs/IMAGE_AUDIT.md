@@ -19,3 +19,20 @@ Run 46420852443 confirmed app HIGH findings decreased from 59 to 53 and SPDX ent
 ## Temporary private CI baseline (2026-11-30)
 
 The exact scan 46452222718 verified the zstd and gosu fixes: 125 high/critical component findings remain, 21 unique Debian CVEs, no fixed version reported. The maintainer agreed to continue under the proposed private-only 30-day policy. `private-ci-vulnerabilities.json` records exact service/CVE/package/installed-version/severity combinations and individual rationale/tracker references. These are temporary risk deferrals for synthetic CI, not false positives, and the critical libxml2 residual is explicitly not cleared for production. The health-only app, private database, no real data, no XML input and tested isolation bound this decision; reassess when feature or exposure boundaries change. Expires at the start of 2026-12-30 UTC; no automatic renewal. The policy matches only Debian 13.8 amd64 OS findings from the Debian source, with no reported fixed version. New, changed, escalated, fixed or expired high/critical findings block; never filter the raw reports. The gate emits strict release status even on private CI success. Run `python3 scripts/check_image_audit.py REPORT_DIRECTORY` (without `--private-ci`) for strict mode on the exact artifact reports: all high/critical findings block, including unfixed. No release/deployment workflow is authorized or implemented. The private smoke workflow runs daily at 04:53 UTC as well as PR/main/manual. Independent review, license obligations and production review remain mandatory.
+
+## Durable baseline evidence
+
+The original uploaded ZIP was reopened and its SHA-256 `cd094d77fab3bea8daec5d9c8277750178356f1956d7b5e81c3ac25b672e7224` matches the GitHub artifact API digest (15393388574, run 46452222718, source `a97b830c48f3983018e3ad4e63a51ac4cd78dd37`). Routine raw artifacts expire after 14 days; this redacted record and the 125 exact finding entries in [private-ci-vulnerabilities.json](private-ci-vulnerabilities.json) remain in version control.
+
+Scanner: `ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb`. DB schema 2; UpdatedAt `2026-11-30T13:07:49.908137254Z`; NextUpdate `2026-12-01T13:07:49.908136829Z`; DownloadedAt `2026-11-30T15:37:43.58619579Z`. Platform linux/amd64, Debian 13.8.
+
+| Evidence | App | DB |
+| --- | --- | --- |
+| Docker inspect image ID | sha256:fab3888383f2e9b862c1b66587c209bdf546966ee3065f26d4af0654e3fb9df0 | sha256:984a361bc39b0656e6aa1d08fb73c41f62236f1acc870c11995ddbcfabe28d07 |
+| Trivy report Metadata.ImageID | sha256:ae71d65997e2775de28eaf05d6838005cf0f168392e5e667aa30014edf9138d9 | sha256:7aadc206609c33fb238ba14e1da7c7a287ae03000b952cf42556761e0c7ae329 |
+| Saved archive SHA-256 | b03195f91afbb6043d2e7a42e10fd003545d621a5f088e190e197e44d33ef1a0 | 2de9c602bfae89da11c52179f532e2ed8fb2dc68f33dce5dd4ba08fae5dae6c1 |
+| Vulnerability/license JSON SHA-256 | ce6eb923f8c982964abcf87c5495de239049407541455173904619a3985d168c | 5142b3b126f08756ce5a3b07cec6630fcb6d958f1400b8df22f17c30a1f72d1f |
+| SPDX JSON SHA-256 | 596b4c67ab6c25e0942b92ed1fad2845ebd29288fbf5736291a197786a52b680 | d88ac7aaddfea7ea6340b38ce44bf467b99549ed2ee925a705db4778d95ad4ea |
+| HIGH / CRITICAL findings | 53 / 0 | 71 / 1 |
+
+Docker and Trivy report different identifier forms; preserve both as recorded rather than equating them. Raw reports are not committed. All baseline exceptions were derived from the exact scanner results and no fixes were reported at that time. The SPDX checker validates required document/creation metadata and package identity structure; this is not full SPDX schema validation or a legal clearance. See https://spdx.github.io/spdx-spec/v2.3/document-creation-information/ and https://spdx.github.io/spdx-spec/v2.3/package-information/.

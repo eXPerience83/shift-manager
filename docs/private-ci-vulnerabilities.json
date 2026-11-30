@@ -2,7 +2,7 @@
   "scope": "private-synthetic-ci",
   "approved_on": "2026-11-30",
   "expires_on": "2026-12-30",
-  "evidence": "https://github.com/eXPerience83/shift-manager/actions/runs/46452222718",
+  "evidence": "docs/IMAGE_AUDIT.md#durable-baseline-evidence",
   "os": {
     "Family": "debian",
     "Name": "13.8"

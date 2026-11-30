@@ -48,8 +48,16 @@ def classify(service, report, policy, keys):
     accepted = []
     blocked = []
     for result in results:
-        for vuln in result.get("Vulnerabilities") or []:
+        vulnerabilities = result.get("Vulnerabilities", [])
+        if not isinstance(vulnerabilities, list):
+            raise ValueError(f"{service}: malformed vulnerability list")
+        for vuln in vulnerabilities:
+            fixed = vuln.get("FixedVersion", "")
+            if not isinstance(fixed, str):
+                raise ValueError(f"{service}: malformed fixed version")
             severity = vuln["Severity"]
+            if severity not in {"UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"}:
+                raise ValueError(f"{service}: invalid vulnerability severity")
             counts[severity] += 1
             if severity not in {"HIGH", "CRITICAL"}:
                 continue
@@ -65,7 +73,7 @@ def classify(service, report, policy, keys):
                 and result.get("Class") == "os-pkgs"
                 and result.get("Type") == "debian"
                 and vuln.get("DataSource", {}).get("ID") == "debian"
-                and not vuln.get("FixedVersion")
+                and not fixed
                 and key in keys
             ):
                 accepted.append(key)
@@ -74,22 +82,58 @@ def classify(service, report, policy, keys):
     return counts, accepted, blocked
 
 
-def main():
+def validate_sbom(service, sbom):
+    """Validate the SPDX 2.3 structure required by this gate, not legal clearance."""
+    if (
+        sbom["spdxVersion"] != "SPDX-2.3"
+        or sbom["dataLicense"] != "CC0-1.0"
+        or sbom["SPDXID"] != "SPDXRef-DOCUMENT"
+        or not all(isinstance(sbom[key], str) and sbom[key] for key in ("name", "documentNamespace"))
+    ):
+        raise ValueError(f"{service}: invalid SPDX document metadata")
+    creation = sbom["creationInfo"]
+    creators = creation["creators"]
+    if (
+        not isinstance(creators, list)
+        or not creators
+        or not all(isinstance(creator, str) and creator for creator in creators)
+        or datetime.fromisoformat(creation["created"]).tzinfo is None
+    ):
+        raise ValueError(f"{service}: invalid SPDX creation information")
+    packages = sbom["packages"]
+    if not isinstance(packages, list) or not packages:
+        raise ValueError(f"{service}: missing SPDX package inventory")
+    ids = {sbom["SPDXID"]}
+    for package in packages:
+        identifier = package["SPDXID"]
+        if (
+            not isinstance(identifier, str)
+            or not identifier.startswith("SPDXRef-")
+            or identifier in ids
+            or not all(
+                isinstance(package[key], str) and package[key]
+                for key in ("name", "downloadLocation")
+            )
+        ):
+            raise ValueError(f"{service}: invalid or duplicate SPDX package identifier")
+        ids.add(identifier)
+    return {package["name"].lower() for package in packages}
+
+
+def main(argv=None, *, today=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path)
     parser.add_argument("--private-ci", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     policy = json.loads(POLICY.read_text()) if args.private_ci else None
-    today = datetime.now(UTC).date()
+    today = today or datetime.now(UTC).date()
     keys = reviewed_keys(policy, today) if policy is not None else set()
     accepted = []
     blocked = []
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
-        if not sbom["spdxVersion"].startswith("SPDX-") or not sbom["packages"]:
-            raise ValueError(f"{service}: missing SPDX package inventory")
-        names = {package["name"].lower() for package in sbom["packages"]}
+        names = validate_sbom(service, sbom)
         expected = {"django", "asgiref", "gunicorn", "psycopg", "sqlparse", "libpq5"}
         if service == "app" and not expected <= names:
             raise ValueError("app: missing expected runtime packages in SPDX inventory")
