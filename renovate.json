@@ -103,6 +103,64 @@
         "major"
       ],
       "groupName": "uv toolchain version"
+    },
+    {
+      "description": "Keep PostgreSQL versions consistent across the CI service and Compose",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "postgres",
+        "library/postgres",
+        "docker.io/library/postgres"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "groupName": "PostgreSQL image version"
+    },
+    {
+      "description": "Refresh PostgreSQL image digests together across CI and Compose",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "postgres",
+        "library/postgres",
+        "docker.io/library/postgres"
+      ],
+      "matchUpdateTypes": [
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "PostgreSQL image digest"
+    },
+    {
+      "description": "Coordinate Python patch releases in setup-python and the Docker base image",
+      "matchDatasources": [
+        "docker",
+        "github-releases"
+      ],
+      "matchPackageNames": [
+        "python",
+        "library/python",
+        "docker.io/library/python",
+        "actions/python-versions"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "groupName": "Python runtime patch"
     }
-  ]
+  ],
+  "pep621": {
+    "lockFileMaintenance": {
+      "enabled": true,
+      "schedule": [
+        "before 4am on monday"
+      ]
+    }
+  }
 }
