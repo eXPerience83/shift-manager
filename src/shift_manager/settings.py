@@ -1,4 +1,4 @@
-"""Private health-only Django settings; no public authentication surface yet."""
+"""Private-test Django settings for the application shell and health endpoints."""
 
 import os
 
@@ -51,3 +51,10 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "no-referrer"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [os.path.join(os.path.dirname(__file__), "pwa")],
+    },
+]

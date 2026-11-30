@@ -5,4 +5,4 @@ line-length = 100
 select = ["E4", "E7", "E9", "F", "I", "B", "UP", "S", "DJ"]
 
 [lint.per-file-ignores]
-"tests/test_django_health.py" = ["S101"] # pytest assertions, not application guards
+"tests/test_*.py" = ["S101"] # pytest assertions, not application guards
