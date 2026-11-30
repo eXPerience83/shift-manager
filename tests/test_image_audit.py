@@ -14,6 +14,8 @@ from scripts.check_image_audit import (
     classify,
     classify_licenses,
     main,
+    official_platform_inventory,
+    platform_proposal,
     reviewed_keys,
     validate_sbom,
 )
@@ -221,6 +223,8 @@ class ImageAuditTests(unittest.TestCase):
                 with redirect_stdout(io.StringIO()) as output:
                     main([directory, "--private-ci"], today=date(2026, 12, 1))
                 self.assertIn("Strict release status: BLOCKED", output.getvalue())
+                proposal = json.loads((root / "platform-inventory-proposal.json").read_text())
+                self.assertEqual(proposal["status"], "UNREVIEWED_CANDIDATE")
                 with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as failure:
                     main([directory], today=date(2026, 12, 1))
                 self.assertEqual(failure.exception.code, 1)
@@ -402,3 +406,38 @@ class ImageAuditTests(unittest.TestCase):
         deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertFalse(deferred)
         self.assertTrue(blocked)
+
+    def test_platform_proposal_is_evidence_not_approval(self):
+        purl = "pkg:deb/debian/fixture@1"
+        key = ("fixture", "1", purl)
+        reviewed = {
+            "packages": [{"services": ["app"], "name": "fixture", "version": "1", "purl": purl}]
+        }
+        original = copy.deepcopy(reviewed)
+        report = {
+            "Results": [
+                {
+                    "Class": "os-pkgs",
+                    "Type": "debian",
+                    "Packages": [
+                        {
+                            "Name": "fixture",
+                            "Version": "1",
+                            "Identifier": {"PURL": purl},
+                            "Repository": {"Class": "official"},
+                        }
+                    ],
+                }
+            ]
+        }
+        current = official_platform_inventory(report, {key, ("fixture", "1", "pkg:pypi/fixture@1")})
+        self.assertEqual(current, {key})
+        proposal = platform_proposal({"app": current, "db": current}, reviewed)
+        self.assertEqual(proposal["status"], "UNREVIEWED_CANDIDATE")
+        self.assertEqual(proposal["packages"][0]["services"], ["app", "db"])
+        self.assertEqual(proposal["added"][0]["services"], ["db"])
+        self.assertFalse(proposal["removed"])
+        self.assertEqual(reviewed, original)
+        report["Results"][0]["Packages"][0]["Repository"]["Class"] = "third-party"
+        self.assertFalse(official_platform_inventory(report, {key}))
+        self.assertEqual(platform_proposal({"app": set()}, reviewed)["removed"], reviewed["packages"])

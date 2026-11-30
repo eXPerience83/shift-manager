@@ -146,6 +146,49 @@ def license_inventory(report):
     return index, identities
 
 
+def official_platform_inventory(report, inventory):
+    """Select official Debian identities from the actual scanner inventory."""
+    official = {
+        (package["Name"].lower(), package["Identifier"]["PURL"])
+        for result in report["Results"]
+        if result.get("Class") == "os-pkgs" and result.get("Type") == "debian"
+        for package in result.get("Packages", [])
+        if package.get("Repository", {}).get("Class") == "official"
+        and package["Identifier"]["PURL"].startswith("pkg:deb/debian/")
+    }
+    return {key for key in inventory if (key[0], key[2]) in official}
+
+
+def platform_proposal(current, reviewed):
+    """Generate evidence for review, never modify or approve the policy."""
+    previous = {
+        (service, item["name"], item["version"], item["purl"])
+        for item in reviewed.get("packages", [])
+        for service in item["services"]
+    }
+    actual = {
+        (service, *key)
+        for service, identities in current.items()
+        for key in identities
+    }
+
+    def grouped(rows):
+        packages = collections.defaultdict(list)
+        for service, name, version, purl in sorted(rows):
+            packages[(name, version, purl)].append(service)
+        return [
+            {"services": services, "name": name, "version": version, "purl": purl}
+            for (name, version, purl), services in sorted(packages.items())
+        ]
+
+    return {
+        "status": "UNREVIEWED_CANDIDATE",
+        "packages": grouped(actual),
+        "added": grouped(actual - previous),
+        "removed": grouped(previous - actual),
+    }
+
+
 def classify_licenses(service, report, sbom, policy, *, private_ci=False):
     """Check detected terms and inventory; unknown evidence is not permission."""
     allowed = set(policy["allowed_expressions"])
@@ -178,17 +221,7 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
                 raise ValueError(f"{service}: missing or ambiguous license package: {name}")
             detected[candidates[0]].append((license_name, category))
 
-    # Distribution review of the upstream platform is separate from application
-    # dependency admission. Match actual package-manager inventory, not names
-    # or SPDX purpose labels alone. PURL includes Debian epoch/revision.
-    platform = {
-        (package["Name"].lower(), package["Identifier"]["PURL"])
-        for result in report["Results"]
-        if result.get("Class") == "os-pkgs" and result.get("Type") == "debian"
-        for package in result.get("Packages", [])
-        if package.get("Repository", {}).get("Class") == "official"
-        and package["Identifier"]["PURL"].startswith("pkg:deb/debian/")
-    }
+    platform = official_platform_inventory(report, inventory)
     reviewed = policy.get("reviewed_platform", {})
     if reviewed and (not reviewed["reference"] or not reviewed["rationale"]):
         raise ValueError("Missing platform inventory review evidence")
@@ -241,9 +274,8 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
         identity = (service, name, version or "missing-version")
         if (
             private_ci
-            and (name.lower(), purl) in platform
+            and package_key in platform
             and package_key in approved_platform
-            and package_key in inventory
         ):
             deferred.append((*identity, "platform distribution review pending"))
             continue
@@ -317,10 +349,13 @@ def main(argv=None, *, today=None):
     blocked = []
     license_deferred = []
     license_blocked = []
+    current_platform = {}
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
         names = validate_sbom(service, sbom)
+        _, inventory = license_inventory(report)
+        current_platform[service] = official_platform_inventory(report, inventory)
         expected = {"django", "asgiref", "gunicorn", "psycopg", "sqlparse", "libpq5"}
         if service == "app" and not expected <= names:
             raise ValueError("app: missing expected runtime packages in SPDX inventory")
@@ -334,6 +369,11 @@ def main(argv=None, *, today=None):
         )
         license_deferred.extend(license_pending)
         license_blocked.extend(license_failures)
+    proposal = platform_proposal(current_platform, license_policy.get("reviewed_platform", {}))
+    (args.reports / "platform-inventory-proposal.json").write_text(
+        json.dumps(proposal, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"Platform inventory changes: {len(proposal['added'])} added; {len(proposal['removed'])} removed")
     for key in accepted:
         print("DEFERRED PRIVATE CI ONLY:", *key)
     for key in blocked:
