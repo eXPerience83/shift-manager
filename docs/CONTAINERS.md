@@ -15,7 +15,7 @@ Fill the empty values with cryptographically random values (for example, separat
 
 ```sh
 docker compose config --quiet
-docker compose build --pull app
+docker compose build --pull app db
 docker compose up -d --wait db
 docker compose run --rm --no-deps app python -m django migrate --noinput
 docker compose up -d --wait app
@@ -28,3 +28,7 @@ Use a private SSH tunnel if accessing a remote test host. The app is bound to ho
 PostgreSQL 19 stores PGDATA in /var/lib/postgresql/19/docker, so the named volume mounts /var/lib/postgresql (not the pre-18 path). The first-init SQL creates an application database owner without superuser, database creation or role creation privileges; the CI uses synthetic passwords only. The initial volume retains database roles and passwords, so changing .env alone does not rotate them; manage rotation explicitly. Migrations run as the application DB owner for this private baseline; separate migration and least-privilege runtime roles before production. Health readiness checks connectivity, not schema version; migrations must precede app startup. Use a fresh dedicated volume for this pre-deployment major update. The official image detects older PG_VERSION directories and refuses initialization when the target major is absent; never reuse, reinterpret or delete retained 18 data to bypass that guard. A retained installation requires a separately reviewed backup/restore or pg_upgrade procedure. Never remove a retained volume as routine cleanup. Stop with `docker compose down` (keeps data); CI removes only its disposable uniquely named project and volume. Backups/restores, public TLS and production security, OS license/SBOM and vulnerability scan gates remain separate.
 
 References: https://docs.docker.com/compose/compose-file/05-services/ ; https://github.com/docker-library/postgres ; https://docs.astral.sh/uv/guides/integration/docker/ .
+
+For #33 remediation the database is a locally built derivative of the exact official PostgreSQL 19.0 image, not a different server. The official entrypoint and volume layout are inherited unchanged. Both images use the same signed Debian snapshot; the database additionally installs the fixed libzstd1 and zstd, and replaces the upstream gosu binary with the original 1.20 source rebuilt with Go 1.27.4 in a separate pinned build stage. No compiler enters the runtime. Verify fresh initialization, runtime role, privilege drop, persistence and actual image scans before acceptance. The ordinary Django CI service retains the official PostgreSQL image and the container smoke job exercises the derivative. This is a private-test candidate, not release authorization.
+
+Initial delivery policy: build images from a reviewed checkout on the authorized deployment host, not a public image registry. Before company use, confirm the applicable authorization and legal-entity boundary, privacy/security acceptance and applicable obligations. The CI-generated platform inventory/delta is review evidence, not distribution clearance. See THIRD_PARTY.md and IMAGE_AUDIT.md.

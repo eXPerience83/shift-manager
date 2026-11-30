@@ -1,0 +1,1367 @@
+{
+  "scope": "Private CI admission for project dependencies and reviewed upstream platform; distribution obligations remain separate",
+  "allowed_expressions": [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Apache-2.0",
+    "Apache-2.0 OR BSD-2-Clause",
+    "ISC",
+    "0BSD",
+    "PSF-2.0",
+    "PostgreSQL"
+  ],
+  "private_exceptions": [
+    {
+      "service": "app",
+      "purl": "pkg:pypi/psycopg@3.3.9",
+      "license": "LGPL-3.0-only",
+      "reference": "docs/dependency-licenses.json",
+      "rationale": "Previously reviewed unmodified pure-Python driver, private test only; LGPL distribution obligations unresolved.",
+      "version": "3.3.9"
+    }
+  ],
+  "reviewed_gosu": {
+    "source": "https://github.com/tianon/gosu/tree/29b939aa5bd4dc588af765b8248f6e39150d2565",
+    "rationale": "Reviewed source and dependency licenses; notices retained by docker/postgres.Dockerfile. Private test only; scanner has no license metadata for these compiled modules.",
+    "modules": [
+      {
+        "name": "github.com/tianon/gosu",
+        "version": "v0.0.0-20261025094355-29b939aa5bd4",
+        "purl": "pkg:golang/github.com/tianon/gosu@v0.0.0-20261025094355-29b939aa5bd4",
+        "license": "Apache-2.0",
+        "reference": "https://github.com/tianon/gosu/blob/29b939aa5bd4dc588af765b8248f6e39150d2565/LICENSE"
+      },
+      {
+        "name": "github.com/moby/sys/user",
+        "version": "v0.4.1",
+        "purl": "pkg:golang/github.com/moby/sys/user@v0.4.1",
+        "license": "Apache-2.0",
+        "reference": "https://github.com/moby/sys/blob/user/v0.4.1/LICENSE"
+      },
+      {
+        "name": "golang.org/x/sys",
+        "version": "v0.1.0",
+        "purl": "pkg:golang/golang.org/x/sys@v0.1.0",
+        "license": "BSD-3-Clause",
+        "reference": "https://github.com/golang/sys/blob/v0.1.0/LICENSE"
+      },
+      {
+        "name": "stdlib",
+        "version": "v1.27.4",
+        "purl": "pkg:golang/stdlib@v1.27.4",
+        "license": "BSD-3-Clause",
+        "reference": "https://github.com/golang/go/blob/go1.27.4/LICENSE"
+      }
+    ]
+  },
+  "reviewed_platform": {
+    "reference": "docs/IMAGE_AUDIT.md#durable-baseline-evidence",
+    "rationale": "Maintainer-approved existing digest-pinned upstream platform inventory for private synthetic CI; not per-package legal clearance. Exact name, full version (including epoch/revision), PURL and service. New or changed entries require review; strict distribution gate unchanged.",
+    "packages": [
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "adduser",
+        "version": "3.152",
+        "purl": "pkg:deb/debian/adduser@3.152?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "apt",
+        "version": "3.0.4",
+        "purl": "pkg:deb/debian/apt@3.0.4?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "base-files",
+        "version": "13.8+deb13u8",
+        "purl": "pkg:deb/debian/base-files@13.8%2Bdeb13u8?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "base-passwd",
+        "version": "3.6.7",
+        "purl": "pkg:deb/debian/base-passwd@3.6.7?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "bash",
+        "version": "5.2.37-2+b10",
+        "purl": "pkg:deb/debian/bash@5.2.37-2%2Bb10?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "bsdutils",
+        "version": "1:2.41.5-0+deb13u1",
+        "purl": "pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "coreutils",
+        "version": "9.7-3",
+        "purl": "pkg:deb/debian/coreutils@9.7-3?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "dash",
+        "version": "0.5.12-12",
+        "purl": "pkg:deb/debian/dash@0.5.12-12?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "debconf",
+        "version": "1.5.91",
+        "purl": "pkg:deb/debian/debconf@1.5.91?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "debian-archive-keyring",
+        "version": "2025.1",
+        "purl": "pkg:deb/debian/debian-archive-keyring@2025.1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "debianutils",
+        "version": "5.23.2",
+        "purl": "pkg:deb/debian/debianutils@5.23.2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "diffutils",
+        "version": "1:3.10-4",
+        "purl": "pkg:deb/debian/diffutils@3.10-4?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "dpkg",
+        "version": "1.22.22",
+        "purl": "pkg:deb/debian/dpkg@1.22.22?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "findutils",
+        "version": "4.10.0-3",
+        "purl": "pkg:deb/debian/findutils@4.10.0-3?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "gcc-14-base",
+        "version": "14.2.0-19",
+        "purl": "pkg:deb/debian/gcc-14-base@14.2.0-19?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "grep",
+        "version": "3.11-4",
+        "purl": "pkg:deb/debian/grep@3.11-4?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "gzip",
+        "version": "1.13-1+deb13u1",
+        "purl": "pkg:deb/debian/gzip@1.13-1%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "hostname",
+        "version": "3.25",
+        "purl": "pkg:deb/debian/hostname@3.25?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "init-system-helpers",
+        "version": "1.69~deb13u1",
+        "purl": "pkg:deb/debian/init-system-helpers@1.69~deb13u1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libacl1",
+        "version": "2.3.2-2+b1",
+        "purl": "pkg:deb/debian/libacl1@2.3.2-2%2Bb1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libapt-pkg7.0",
+        "version": "3.0.4",
+        "purl": "pkg:deb/debian/libapt-pkg7.0@3.0.4?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libattr1",
+        "version": "1:2.5.2-3",
+        "purl": "pkg:deb/debian/libattr1@2.5.2-3?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libaudit-common",
+        "version": "1:4.0.2-2+deb13u1",
+        "purl": "pkg:deb/debian/libaudit-common@4.0.2-2%2Bdeb13u1?arch=all&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libaudit1",
+        "version": "1:4.0.2-2+deb13u1",
+        "purl": "pkg:deb/debian/libaudit1@4.0.2-2%2Bdeb13u1?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libblkid1",
+        "version": "2.41.5-0+deb13u1",
+        "purl": "pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libbsd0",
+        "version": "0.12.2-2",
+        "purl": "pkg:deb/debian/libbsd0@0.12.2-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libbz2-1.0",
+        "version": "1.0.8-6",
+        "purl": "pkg:deb/debian/libbz2-1.0@1.0.8-6?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libc-bin",
+        "version": "2.41-12+deb13u5",
+        "purl": "pkg:deb/debian/libc-bin@2.41-12%2Bdeb13u5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libc6",
+        "version": "2.41-12+deb13u5",
+        "purl": "pkg:deb/debian/libc6@2.41-12%2Bdeb13u5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libcap-ng0",
+        "version": "0.8.5-4+b1",
+        "purl": "pkg:deb/debian/libcap-ng0@0.8.5-4%2Bb1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libcap2",
+        "version": "1:2.75-10+deb13u1+b3",
+        "purl": "pkg:deb/debian/libcap2@2.75-10%2Bdeb13u1%2Bb3?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libcom-err2",
+        "version": "1.47.2-3+b12",
+        "purl": "pkg:deb/debian/libcom-err2@1.47.2-3%2Bb12?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libcrypt1",
+        "version": "1:4.4.38-1",
+        "purl": "pkg:deb/debian/libcrypt1@4.4.38-1?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libdb5.3t64",
+        "version": "5.3.28+dfsg2-9",
+        "purl": "pkg:deb/debian/libdb5.3t64@5.3.28%2Bdfsg2-9?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libdebconfclient0",
+        "version": "0.280",
+        "purl": "pkg:deb/debian/libdebconfclient0@0.280?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libffi8",
+        "version": "3.4.8-2",
+        "purl": "pkg:deb/debian/libffi8@3.4.8-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libgcc-s1",
+        "version": "14.2.0-19",
+        "purl": "pkg:deb/debian/libgcc-s1@14.2.0-19?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libgdbm6t64",
+        "version": "1.24-2",
+        "purl": "pkg:deb/debian/libgdbm6t64@1.24-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libgmp10",
+        "version": "2:6.3.0+dfsg-3",
+        "purl": "pkg:deb/debian/libgmp10@6.3.0%2Bdfsg-3?arch=amd64&distro=debian-13.8&epoch=2"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libgssapi-krb5-2",
+        "version": "1.21.3-5+deb13u2",
+        "purl": "pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libhogweed6t64",
+        "version": "3.10.1-1",
+        "purl": "pkg:deb/debian/libhogweed6t64@3.10.1-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libk5crypto3",
+        "version": "1.21.3-5+deb13u2",
+        "purl": "pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libkeyutils1",
+        "version": "1.6.3-6",
+        "purl": "pkg:deb/debian/libkeyutils1@1.6.3-6?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libkrb5-3",
+        "version": "1.21.3-5+deb13u2",
+        "purl": "pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libkrb5support0",
+        "version": "1.21.3-5+deb13u2",
+        "purl": "pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "liblastlog2-2",
+        "version": "2.41.5-0+deb13u1",
+        "purl": "pkg:deb/debian/liblastlog2-2@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libldap2",
+        "version": "2.6.10+dfsg-1",
+        "purl": "pkg:deb/debian/libldap2@2.6.10%2Bdfsg-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "liblz4-1",
+        "version": "1.10.0-4",
+        "purl": "pkg:deb/debian/liblz4-1@1.10.0-4?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "liblzma5",
+        "version": "5.8.1-1+deb13u2",
+        "purl": "pkg:deb/debian/liblzma5@5.8.1-1%2Bdeb13u2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libmd0",
+        "version": "1.1.0-2+b1",
+        "purl": "pkg:deb/debian/libmd0@1.1.0-2%2Bb1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libmount1",
+        "version": "2.41.5-0+deb13u1",
+        "purl": "pkg:deb/debian/libmount1@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libncursesw6",
+        "version": "6.5+20250216-2",
+        "purl": "pkg:deb/debian/libncursesw6@6.5%2B20250216-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libnettle8t64",
+        "version": "3.10.1-1",
+        "purl": "pkg:deb/debian/libnettle8t64@3.10.1-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libpam-modules",
+        "version": "1.7.0-5",
+        "purl": "pkg:deb/debian/libpam-modules@1.7.0-5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libpam-modules-bin",
+        "version": "1.7.0-5",
+        "purl": "pkg:deb/debian/libpam-modules-bin@1.7.0-5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libpam-runtime",
+        "version": "1.7.0-5",
+        "purl": "pkg:deb/debian/libpam-runtime@1.7.0-5?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libpam0g",
+        "version": "1.7.0-5",
+        "purl": "pkg:deb/debian/libpam0g@1.7.0-5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libpcre2-8-0",
+        "version": "10.46-1~deb13u3",
+        "purl": "pkg:deb/debian/libpcre2-8-0@10.46-1~deb13u3?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libreadline8t64",
+        "version": "8.2-6",
+        "purl": "pkg:deb/debian/libreadline8t64@8.2-6?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libsasl2-2",
+        "version": "2.1.28+dfsg1-9",
+        "purl": "pkg:deb/debian/libsasl2-2@2.1.28%2Bdfsg1-9?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libsasl2-modules-db",
+        "version": "2.1.28+dfsg1-9",
+        "purl": "pkg:deb/debian/libsasl2-modules-db@2.1.28%2Bdfsg1-9?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libseccomp2",
+        "version": "2.6.0-2",
+        "purl": "pkg:deb/debian/libseccomp2@2.6.0-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libselinux1",
+        "version": "3.8.1-1",
+        "purl": "pkg:deb/debian/libselinux1@3.8.1-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libsemanage-common",
+        "version": "3.8.1-1",
+        "purl": "pkg:deb/debian/libsemanage-common@3.8.1-1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libsemanage2",
+        "version": "3.8.1-1",
+        "purl": "pkg:deb/debian/libsemanage2@3.8.1-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libsepol2",
+        "version": "3.8.1-1",
+        "purl": "pkg:deb/debian/libsepol2@3.8.1-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libsmartcols1",
+        "version": "2.41.5-0+deb13u1",
+        "purl": "pkg:deb/debian/libsmartcols1@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "purl": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libssl3t64",
+        "version": "3.5.9-1~deb13u1",
+        "purl": "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libstdc++6",
+        "version": "14.2.0-19",
+        "purl": "pkg:deb/debian/libstdc%2B%2B6@14.2.0-19?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libsystemd0",
+        "version": "257.13-1~deb13u1",
+        "purl": "pkg:deb/debian/libsystemd0@257.13-1~deb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libtinfo6",
+        "version": "6.5+20250216-2",
+        "purl": "pkg:deb/debian/libtinfo6@6.5%2B20250216-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libudev1",
+        "version": "257.13-1~deb13u1",
+        "purl": "pkg:deb/debian/libudev1@257.13-1~deb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libuuid1",
+        "version": "2.41.5-0+deb13u1",
+        "purl": "pkg:deb/debian/libuuid1@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libxxhash0",
+        "version": "0.8.3-2",
+        "purl": "pkg:deb/debian/libxxhash0@0.8.3-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "libzstd1",
+        "version": "1.5.7+dfsg-1+deb13u1",
+        "purl": "pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "login",
+        "version": "1:4.16.0-2+really2.41.5-0+deb13u1",
+        "purl": "pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "login.defs",
+        "version": "1:4.17.4-2",
+        "purl": "pkg:deb/debian/login.defs@4.17.4-2?arch=all&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "mawk",
+        "version": "1.3.4.20250131-1",
+        "purl": "pkg:deb/debian/mawk@1.3.4.20250131-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "mount",
+        "version": "2.41.5-0+deb13u1",
+        "purl": "pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "ncurses-base",
+        "version": "6.5+20250216-2",
+        "purl": "pkg:deb/debian/ncurses-base@6.5%2B20250216-2?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "ncurses-bin",
+        "version": "6.5+20250216-2",
+        "purl": "pkg:deb/debian/ncurses-bin@6.5%2B20250216-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "netbase",
+        "version": "6.5",
+        "purl": "pkg:deb/debian/netbase@6.5?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "openssl",
+        "version": "3.5.9-1~deb13u1",
+        "purl": "pkg:deb/debian/openssl@3.5.9-1~deb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "openssl-provider-legacy",
+        "version": "3.5.9-1~deb13u1",
+        "purl": "pkg:deb/debian/openssl-provider-legacy@3.5.9-1~deb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "passwd",
+        "version": "1:4.17.4-2",
+        "purl": "pkg:deb/debian/passwd@4.17.4-2?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "purl": "pkg:deb/debian/perl-base@5.40.1-6%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "readline-common",
+        "version": "8.2-6",
+        "purl": "pkg:deb/debian/readline-common@8.2-6?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "sed",
+        "version": "4.9-2+deb13u1",
+        "purl": "pkg:deb/debian/sed@4.9-2%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "sqv",
+        "version": "1.3.0-3+b2",
+        "purl": "pkg:deb/debian/sqv@1.3.0-3%2Bb2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "sysvinit-utils",
+        "version": "3.14-4",
+        "purl": "pkg:deb/debian/sysvinit-utils@3.14-4?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "tar",
+        "version": "1.35+dfsg-3.1",
+        "purl": "pkg:deb/debian/tar@1.35%2Bdfsg-3.1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "tzdata",
+        "version": "2026f-0+deb13u1",
+        "purl": "pkg:deb/debian/tzdata@2026f-0%2Bdeb13u1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "util-linux",
+        "version": "2.41.5-0+deb13u1",
+        "purl": "pkg:deb/debian/util-linux@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app",
+          "db"
+        ],
+        "name": "zlib1g",
+        "version": "1:1.3.dfsg+really1.3.1-1+deb13u1",
+        "purl": "pkg:deb/debian/zlib1g@1.3.dfsg%2Breally1.3.1-1%2Bdeb13u1?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "app"
+        ],
+        "name": "ca-certificates",
+        "version": "20250419+deb13u1",
+        "purl": "pkg:deb/debian/ca-certificates@20250419%2Bdeb13u1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app"
+        ],
+        "name": "libmpdec4",
+        "version": "4.0.1-5",
+        "purl": "pkg:deb/debian/libmpdec4@4.0.1-5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "app"
+        ],
+        "name": "libpq5",
+        "version": "17.12-0+deb13u1",
+        "purl": "pkg:deb/debian/libpq5@17.12-0%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "dirmngr",
+        "version": "2.4.7-21+deb13u1+b5",
+        "purl": "pkg:deb/debian/dirmngr@2.4.7-21%2Bdeb13u1%2Bb5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "gnupg",
+        "version": "2.4.7-21+deb13u1",
+        "purl": "pkg:deb/debian/gnupg@2.4.7-21%2Bdeb13u1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "gnupg-l10n",
+        "version": "2.4.7-21+deb13u1",
+        "purl": "pkg:deb/debian/gnupg-l10n@2.4.7-21%2Bdeb13u1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "gpg",
+        "version": "2.4.7-21+deb13u1+b5",
+        "purl": "pkg:deb/debian/gpg@2.4.7-21%2Bdeb13u1%2Bb5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "gpg-agent",
+        "version": "2.4.7-21+deb13u1+b5",
+        "purl": "pkg:deb/debian/gpg-agent@2.4.7-21%2Bdeb13u1%2Bb5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "gpgconf",
+        "version": "2.4.7-21+deb13u1+b5",
+        "purl": "pkg:deb/debian/gpgconf@2.4.7-21%2Bdeb13u1%2Bb5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "gpgsm",
+        "version": "2.4.7-21+deb13u1+b5",
+        "purl": "pkg:deb/debian/gpgsm@2.4.7-21%2Bdeb13u1%2Bb5?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "less",
+        "version": "668-1",
+        "purl": "pkg:deb/debian/less@668-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libapparmor1",
+        "version": "4.1.0-1",
+        "purl": "pkg:deb/debian/libapparmor1@4.1.0-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libassuan9",
+        "version": "3.0.2-2",
+        "purl": "pkg:deb/debian/libassuan9@3.0.2-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libc-l10n",
+        "version": "2.41-12+deb13u5",
+        "purl": "pkg:deb/debian/libc-l10n@2.41-12%2Bdeb13u5?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libedit2",
+        "version": "3.1-20250104-1",
+        "purl": "pkg:deb/debian/libedit2@3.1-20250104-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libgcrypt20",
+        "version": "1.11.0-7+deb13u1",
+        "purl": "pkg:deb/debian/libgcrypt20@1.11.0-7%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libgdbm-compat4t64",
+        "version": "1.24-2",
+        "purl": "pkg:deb/debian/libgdbm-compat4t64@1.24-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libgnutls30t64",
+        "version": "3.8.9-3+deb13u4",
+        "purl": "pkg:deb/debian/libgnutls30t64@3.8.9-3%2Bdeb13u4?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libgpg-error0",
+        "version": "1.51-4",
+        "purl": "pkg:deb/debian/libgpg-error0@1.51-4?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libicu76",
+        "version": "76.1-4",
+        "purl": "pkg:deb/debian/libicu76@76.1-4?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libidn2-0",
+        "version": "2.3.8-2",
+        "purl": "pkg:deb/debian/libidn2-0@2.3.8-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libjson-perl",
+        "version": "4.10000-1",
+        "purl": "pkg:deb/debian/libjson-perl@4.10000-1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libksba8",
+        "version": "1.6.7-2+b1",
+        "purl": "pkg:deb/debian/libksba8@1.6.7-2%2Bb1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libllvm19",
+        "version": "1:19.1.7-3+b1",
+        "purl": "pkg:deb/debian/libllvm19@19.1.7-3%2Bb1?arch=amd64&distro=debian-13.8&epoch=1"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libnpth0t64",
+        "version": "1.8-3",
+        "purl": "pkg:deb/debian/libnpth0t64@1.8-3?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libnss-wrapper",
+        "version": "1.1.16-1",
+        "purl": "pkg:deb/debian/libnss-wrapper@1.1.16-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libnuma1",
+        "version": "2.0.19-1",
+        "purl": "pkg:deb/debian/libnuma1@2.0.19-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libp11-kit0",
+        "version": "0.25.5-3",
+        "purl": "pkg:deb/debian/libp11-kit0@0.25.5-3?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libperl5.40",
+        "version": "5.40.1-6+deb13u1",
+        "purl": "pkg:deb/debian/libperl5.40@5.40.1-6%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libpq5",
+        "version": "19.0-2.pgdg13+1",
+        "purl": "pkg:deb/debian/libpq5@19.0-2.pgdg13%2B1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libproc2-0",
+        "version": "2:4.0.4-9",
+        "purl": "pkg:deb/debian/libproc2-0@4.0.4-9?arch=amd64&distro=debian-13.8&epoch=2"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libsystemd-shared",
+        "version": "257.13-1~deb13u1",
+        "purl": "pkg:deb/debian/libsystemd-shared@257.13-1~deb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libtasn1-6",
+        "version": "4.20.0-2+deb13u1",
+        "purl": "pkg:deb/debian/libtasn1-6@4.20.0-2%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libtext-charwidth-perl",
+        "version": "0.04-11+b4",
+        "purl": "pkg:deb/debian/libtext-charwidth-perl@0.04-11%2Bb4?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libtext-wrapi18n-perl",
+        "version": "0.06-10",
+        "purl": "pkg:deb/debian/libtext-wrapi18n-perl@0.06-10?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libunistring5",
+        "version": "1.3-2",
+        "purl": "pkg:deb/debian/libunistring5@1.3-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "liburing2",
+        "version": "2.9-1",
+        "purl": "pkg:deb/debian/liburing2@2.9-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libxml2",
+        "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3",
+        "purl": "pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libxslt1.1",
+        "version": "1.1.35-1.2+deb13u3",
+        "purl": "pkg:deb/debian/libxslt1.1@1.1.35-1.2%2Bdeb13u3?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "libz3-4",
+        "version": "4.13.3-1",
+        "purl": "pkg:deb/debian/libz3-4@4.13.3-1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "locales",
+        "version": "2.41-12+deb13u5",
+        "purl": "pkg:deb/debian/locales@2.41-12%2Bdeb13u5?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "perl",
+        "version": "5.40.1-6+deb13u1",
+        "purl": "pkg:deb/debian/perl@5.40.1-6%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "perl-modules-5.40",
+        "version": "5.40.1-6+deb13u1",
+        "purl": "pkg:deb/debian/perl-modules-5.40@5.40.1-6%2Bdeb13u1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "pinentry-curses",
+        "version": "1.3.1-2",
+        "purl": "pkg:deb/debian/pinentry-curses@1.3.1-2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "postgresql-19",
+        "version": "19.0-2.pgdg13+1",
+        "purl": "pkg:deb/debian/postgresql-19@19.0-2.pgdg13%2B1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "postgresql-19-jit",
+        "version": "19.0-2.pgdg13+1",
+        "purl": "pkg:deb/debian/postgresql-19-jit@19.0-2.pgdg13%2B1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "postgresql-client-19",
+        "version": "19.0-2.pgdg13+1",
+        "purl": "pkg:deb/debian/postgresql-client-19@19.0-2.pgdg13%2B1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "postgresql-client-common",
+        "version": "297.pgdg13+1",
+        "purl": "pkg:deb/debian/postgresql-client-common@297.pgdg13%2B1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "postgresql-common",
+        "version": "297.pgdg13+1",
+        "purl": "pkg:deb/debian/postgresql-common@297.pgdg13%2B1?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "procps",
+        "version": "2:4.0.4-9",
+        "purl": "pkg:deb/debian/procps@4.0.4-9?arch=amd64&distro=debian-13.8&epoch=2"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "sensible-utils",
+        "version": "0.0.25",
+        "purl": "pkg:deb/debian/sensible-utils@0.0.25?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "ssl-cert",
+        "version": "1.1.3",
+        "purl": "pkg:deb/debian/ssl-cert@1.1.3?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "systemd",
+        "version": "257.13-1~deb13u1",
+        "purl": "pkg:deb/debian/systemd@257.13-1~deb13u1?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "ucf",
+        "version": "3.0052",
+        "purl": "pkg:deb/debian/ucf@3.0052?arch=all&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "xz-utils",
+        "version": "5.8.1-1+deb13u2",
+        "purl": "pkg:deb/debian/xz-utils@5.8.1-1%2Bdeb13u2?arch=amd64&distro=debian-13.8"
+      },
+      {
+        "services": [
+          "db"
+        ],
+        "name": "zstd",
+        "version": "1.5.7+dfsg-1+deb13u1",
+        "purl": "pkg:deb/debian/zstd@1.5.7%2Bdfsg-1%2Bdeb13u1?arch=amd64&distro=debian-13.8"
+      }
+    ]
+  }
+}

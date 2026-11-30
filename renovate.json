@@ -40,6 +40,19 @@
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "astral-sh/uv",
       "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Maintain digest-pinned Trivy scanner used only in container CI",
+      "managerFilePatterns": [
+        "/^scripts\\/audit_container_images\\.sh$/"
+      ],
+      "matchStrings": [
+        "ghcr\\.io/aquasecurity/trivy:(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "ghcr.io/aquasecurity/trivy",
+      "versioningTemplate": "docker"
     }
   ],
   "packageRules": [
