@@ -1,0 +1,123 @@
+"""Authorization, ordering and concurrency checks against PostgreSQL."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import close_old_connections, connection, connections
+
+from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.queue.models import Interaction
+from shift_manager.queue.service import (
+    QueueConflict,
+    complete_service,
+    enqueue,
+    entries_for,
+    start_service,
+)
+
+
+@pytest.fixture
+def stores():
+    alpha = Organization.objects.create(name="Fictional Stores A")
+    beta = Organization.objects.create(name="Fictional Stores B")
+    first = Location.objects.create(organization=alpha, name="North")
+    second = Location.objects.create(organization=alpha, name="South")
+    outside = Location.objects.create(organization=beta, name="North")
+    return first, second, outside
+
+
+def staff(username, store, role=LocationGrant.Role.AGENT):
+    user = User.objects.create_user(username=username)
+    LocationGrant.objects.create(user=user, location=store, role=role)
+    return user
+
+
+@pytest.mark.django_db
+def test_fifo_manual_immediate_and_completion(stores):
+    store, _, _ = stores
+    agent = staff("synthetic-agent", store)
+    peer = staff("synthetic-peer", store)
+    desk = staff("synthetic-desk", store, LocationGrant.Role.LOCATION_ADMIN)
+    first = enqueue(desk, store.pk)
+    second = enqueue(agent, store.pk, category="general")
+    assert [first.number, second.number] == [1, 2]
+
+    with pytest.raises(ValidationError):
+        enqueue(agent, store.pk, category="unsupported")
+    with pytest.raises(QueueConflict):
+        start_service(agent, store.pk, immediate=True)
+
+    chosen = start_service(agent, store.pk, entry_id=second.pk)
+    assert chosen.out_of_order
+    assert chosen.started_at >= second.arrived_at
+    with pytest.raises(QueueConflict):
+        complete_service(peer, store.pk, entry_id=second.pk)
+    finished = complete_service(agent, store.pk, entry_id=second.pk)
+    assert finished.completed_at >= finished.started_at
+    with pytest.raises(QueueConflict):
+        complete_service(agent, store.pk, entry_id=second.pk)
+
+    fifo = start_service(peer, store.pk)
+    assert fifo.entry == first
+    assert not fifo.out_of_order
+
+    walk_in = start_service(agent, store.pk, immediate=True)
+    assert walk_in.entry.number == 3
+    assert walk_in.entry.category == ""
+    assert not walk_in.out_of_order
+    assert list(entries_for(desk, store.pk)) == [first, second, walk_in.entry]
+
+
+@pytest.mark.django_db
+def test_cross_store_and_cross_organization_operations_are_denied(stores):
+    store, sibling, outside = stores
+    actor = staff("synthetic-agent", store)
+    coordinator = staff("synthetic-coordinator", store, LocationGrant.Role.COORDINATOR)
+    assert list(entries_for(coordinator, store.pk)) == []
+    with pytest.raises(PermissionDenied):
+        enqueue(coordinator, store.pk)
+    with pytest.raises(PermissionDenied):
+        start_service(coordinator, store.pk)
+    for inaccessible in (sibling, outside):
+        remote_agent = staff(f"synthetic-agent-{inaccessible.pk}", inaccessible)
+        remote_entry = enqueue(remote_agent, inaccessible.pk)
+        with pytest.raises(PermissionDenied):
+            entries_for(actor, inaccessible.pk)
+        with pytest.raises(PermissionDenied):
+            enqueue(actor, inaccessible.pk)
+        with pytest.raises(PermissionDenied):
+            start_service(actor, inaccessible.pk, entry_id=remote_entry.pk)
+        with pytest.raises(PermissionDenied):
+            complete_service(actor, inaccessible.pk, entry_id=remote_entry.pk)
+        with pytest.raises(QueueConflict):
+            start_service(actor, store.pk, entry_id=remote_entry.pk)
+        with pytest.raises(QueueConflict):
+            complete_service(actor, store.pk, entry_id=remote_entry.pk)
+        assert not Interaction.objects.filter(entry=remote_entry).exists()
+        assert enqueue(remote_agent, inaccessible.pk).number == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_postgresql_connections_cannot_claim_the_same_ticket(stores):
+    assert connection.vendor == "postgresql"
+    store, _, _ = stores
+    agents = [staff(f"synthetic-competitor-{number}", store) for number in range(2)]
+    entry = enqueue(agents[0], store.pk)
+    ready = Barrier(2, timeout=10)
+
+    def claim(agent):
+        close_old_connections()
+        try:
+            ready.wait()
+            return start_service(agent, store.pk, entry_id=entry.pk).pk
+        except QueueConflict:
+            return None
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(claim, agents))
+    assert results.count(None) == 1
+    assert Interaction.objects.get(entry=entry).pk in results

@@ -1,0 +1,88 @@
+"""Authorized queue operations. Serialize writes per store, never across stores."""
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.db.models import Max
+from django.utils import timezone
+
+from shift_manager.accounts.models import Location, LocationGrant
+from shift_manager.accounts.permissions import locations_for
+from shift_manager.queue.models import Interaction, QueueEntry
+
+Role = LocationGrant.Role
+QUEUE_READ_ROLES = (Role.AGENT, Role.LOCATION_ADMIN, Role.COORDINATOR)
+QUEUE_CREATE_ROLES = (Role.AGENT, Role.LOCATION_ADMIN)
+
+
+class QueueConflict(Exception):
+    """The requested transition no longer applies to the queue."""
+
+
+def _location(user, location_id, *, roles, lock=False):
+    allowed = locations_for(user, roles=roles).values("pk")
+    locations = Location.objects.filter(pk__in=allowed)
+    if lock:
+        locations = locations.select_for_update()
+    try:
+        return locations.get(pk=location_id)
+    except Location.DoesNotExist as error:
+        raise PermissionDenied from error
+
+
+def entries_for(user, location_id):
+    location = _location(user, location_id, roles=QUEUE_READ_ROLES)
+    return (
+        QueueEntry.objects.filter(location=location)
+        .select_related("interaction")
+        .order_by("number")
+    )
+
+
+def _new_entry(user, location, category):
+    if category not in ("", *QueueEntry.Category.values):
+        raise ValidationError("Select a valid category.")
+    latest = QueueEntry.objects.filter(location=location).aggregate(number=Max("number"))["number"]
+    return QueueEntry.objects.create(
+        location=location, number=(latest or 0) + 1, category=category, created_by=user
+    )
+
+
+@transaction.atomic
+def enqueue(user, location_id, *, category=""):
+    location = _location(user, location_id, roles=QUEUE_CREATE_ROLES, lock=True)
+    return _new_entry(user, location, category)
+
+
+@transaction.atomic
+def start_service(user, location_id, *, entry_id=None, immediate=False, category=""):
+    location = _location(user, location_id, roles=[Role.AGENT], lock=True)
+    waiting = QueueEntry.objects.filter(location=location, interaction__isnull=True).order_by(
+        "number"
+    )
+    first = waiting.first()
+    if immediate:
+        if first is not None or entry_id is not None:
+            raise QueueConflict("Serve a waiting ticket first.")
+        entry = _new_entry(user, location, category)
+    elif entry_id is not None:
+        entry = waiting.filter(pk=entry_id).first()
+    else:
+        entry = first
+    if entry is None:
+        raise QueueConflict("That ticket is no longer waiting.")
+    return Interaction.objects.create(
+        entry=entry, agent=user, out_of_order=first is not None and first.pk != entry.pk
+    )
+
+
+@transaction.atomic
+def complete_service(user, location_id, *, entry_id):
+    location = _location(user, location_id, roles=[Role.AGENT], lock=True)
+    interaction = Interaction.objects.filter(
+        entry__location=location, entry_id=entry_id, agent=user, completed_at__isnull=True
+    ).first()
+    if interaction is None:
+        raise QueueConflict("That ticket has no active service assigned to you.")
+    interaction.completed_at = max(timezone.now(), interaction.started_at)
+    interaction.save(update_fields=["completed_at"])
+    return interaction
