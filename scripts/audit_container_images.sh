@@ -14,7 +14,9 @@ docker run --rm --cap-drop ALL --security-opt no-new-privileges \
   "$scanner" image --cache-dir /cache --download-db-only --disable-telemetry --skip-version-check
 
 scan() {
+  # Keep MIT-0 findings visible and classify the SPDX license as permissive.
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+    --env TRIVY_LICENSE_PERMISSIVE=MIT-0 \
     --user "$(id -u):$(id -g)" --read-only --mount "type=bind,source=$root/tmp,target=/tmp" \
     --mount "type=bind,source=$root/cache,target=/cache" \
     --mount "type=bind,source=$root/images,target=/images,readonly" \
