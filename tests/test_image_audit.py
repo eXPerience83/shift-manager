@@ -330,7 +330,9 @@ class ImageAuditTests(unittest.TestCase):
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
 
-        # A same-name Python package cannot borrow OS license coverage.
+        # Even a permissive OS finding cannot supply missing Python coverage.
+        finding = report["Results"][1]["Licenses"][0]
+        finding.update(Name="MIT", Category="notice")
         python_package = self.sbom(["fixture"])["packages"][0]
         python_package["SPDXID"] = "SPDXRef-python-fixture"
         sbom["packages"].append(python_package)
@@ -340,7 +342,11 @@ class ImageAuditTests(unittest.TestCase):
                 "Type": "python-pkg",
                 "Target": "Python",
                 "Packages": [
-                    {"Name": "fixture", "Version": "1", "Identifier": {"PURL": "pkg:pypi/fixture@1"}}
+                    {
+                        "Name": "fixture",
+                        "Version": "1",
+                        "Identifier": {"PURL": "pkg:pypi/fixture@1"},
+                    }
                 ],
             }
         )
@@ -350,6 +356,7 @@ class ImageAuditTests(unittest.TestCase):
         self.assertIn("missing package identity or detected license coverage", blocked[0])
         sbom["packages"].pop()
         report["Results"].pop()
+        finding.update(Name="unknown", Category="unknown")
         inventory["Repository"]["Class"] = "third-party"
         deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertFalse(deferred)
