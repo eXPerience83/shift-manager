@@ -281,9 +281,7 @@ class ImageAuditTests(unittest.TestCase):
                 {"Class": "os-pkgs", "Type": "debian", "Packages": [inventory]},
                 {
                     "Class": "license",
-                    "Licenses": [
-                        {"PkgName": "fixture", "Name": "unknown", "Category": "unknown"}
-                    ],
+                    "Licenses": [{"PkgName": "fixture", "Name": "unknown", "Category": "unknown"}],
                 },
             ]
         }
@@ -308,9 +306,7 @@ class ImageAuditTests(unittest.TestCase):
             "allowed_expressions": ["MIT"],
             "private_exceptions": [],
             "reviewed_gosu": {
-                "modules": [
-                    {"name": "fixture", "version": "1", "purl": purl, "license": "MIT"}
-                ]
+                "modules": [{"name": "fixture", "version": "1", "purl": purl, "license": "MIT"}]
             },
         }
         report = {

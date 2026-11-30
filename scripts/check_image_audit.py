@@ -226,7 +226,9 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
                         for license_name, category in rows
                     )
                 ):
-                    deferred.append((*identity, "reviewed gosu module; distribution review pending"))
+                    deferred.append(
+                        (*identity, "reviewed gosu module; distribution review pending")
+                    )
                     continue
         if not purl.startswith("pkg:") or not isinstance(version, str) or not version or not rows:
             blocked.append((*identity, "missing package identity or detected license coverage"))
