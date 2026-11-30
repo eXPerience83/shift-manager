@@ -440,4 +440,6 @@ class ImageAuditTests(unittest.TestCase):
         self.assertEqual(reviewed, original)
         report["Results"][0]["Packages"][0]["Repository"]["Class"] = "third-party"
         self.assertFalse(official_platform_inventory(report, {key}))
-        self.assertEqual(platform_proposal({"app": set()}, reviewed)["removed"], reviewed["packages"])
+        self.assertEqual(
+            platform_proposal({"app": set()}, reviewed)["removed"], reviewed["packages"]
+        )

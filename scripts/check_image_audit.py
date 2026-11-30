@@ -166,11 +166,7 @@ def platform_proposal(current, reviewed):
         for item in reviewed.get("packages", [])
         for service in item["services"]
     }
-    actual = {
-        (service, *key)
-        for service, identities in current.items()
-        for key in identities
-    }
+    actual = {(service, *key) for service, identities in current.items() for key in identities}
 
     def grouped(rows):
         packages = collections.defaultdict(list)
@@ -272,11 +268,7 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
             raise ValueError(f"{service}: duplicate SBOM package identity: {name}")
         seen.add(package_key)
         identity = (service, name, version or "missing-version")
-        if (
-            private_ci
-            and package_key in platform
-            and package_key in approved_platform
-        ):
+        if private_ci and package_key in platform and package_key in approved_platform:
             deferred.append((*identity, "platform distribution review pending"))
             continue
         if private_ci and gosu_verified:
@@ -373,7 +365,9 @@ def main(argv=None, *, today=None):
     (args.reports / "platform-inventory-proposal.json").write_text(
         json.dumps(proposal, indent=2) + "\n", encoding="utf-8"
     )
-    print(f"Platform inventory changes: {len(proposal['added'])} added; {len(proposal['removed'])} removed")
+    print(
+        f"Platform inventory changes: {len(proposal['added'])} added; {len(proposal['removed'])} removed"
+    )
     for key in accepted:
         print("DEFERRED PRIVATE CI ONLY:", *key)
     for key in blocked:
