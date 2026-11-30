@@ -1,8 +1,16 @@
 FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq5 \
+# Fixed archive inputs; update the timestamp and libpq pin together after review.
+# Expiry checking is disabled only for these intentionally historical signed archives.
+RUN printf '%s\n' \
+      'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian/20261129T220000Z/ trixie main' \
+      'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian/20261129T220000Z/ trixie-updates main' \
+      'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20261129T220000Z/ trixie-security main' \
+      > /tmp/shift-snapshot.list \
+    && apt-get -o Dir::Etc::sourcelist=/tmp/shift-snapshot.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any update \
+    && apt-get -o Dir::Etc::sourcelist=/tmp/shift-snapshot.list -o Dir::Etc::sourceparts=- install -y --no-install-recommends libpq5=17.12-0+deb13u1 \
+    && rm -f /tmp/shift-snapshot.list \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
