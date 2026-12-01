@@ -1,32 +1,231 @@
-# Isolated test deployment runbook (draft)
+# Private IONOS pilot runbook
 
-Container builds, migrations and health are exercised in GitHub Actions. This runbook covers a future private Ubuntu 26.04 amd64 rehearsal and a separate IONOS installation decision. See #14 for current CI and approval evidence.
+`IONOS_PILOT_VALIDATED` is acceptance of the temporary synthetic laboratory on the contracted VPS. #14 tracks evidence and #9 tracks off-CI admission. Panel delivery and SSH authorization are pending. Keep all actual addresses, keys, certificate material, credentials and provider identifiers in the operator's private record.
 
-## Host preparation
+## 1. Console, access and Ubuntu
 
-Use a dedicated Linux test VPS, Docker Engine and Compose v2. Keep provider access, SSH key, DNS records, actual hostname and credentials outside this public repository. Use an operator account with only necessary privileges; Docker socket access is root-equivalent. Verify SSH key login in a second session before restricting password/root login; retain a recovery console. Patch the OS, review firewall and IPv4/IPv6 rules, limit SSH to trusted access, and expose only approved HTTPS ingress (HTTP if necessary for certificate issuance/redirect). Docker-published ports may bypass host firewall rules; verify actual external reachability. No public PostgreSQL or Docker API.
+The maintainer operates the IONOS panel. Keep its browser console and original administrator session available. Check the installed image in the panel. IONOS offers an Ubuntu 26.04 + Docker image, but an order specifying Ubuntu does not establish that Docker was installed. Do not reinstall an existing host just to obtain Docker. Start with the asset's existing approved console login.
 
-From the reviewed checkout on the proposed host, as the intended operator:
+On the authorized Remote Dev computer, generate a dedicated key in persistent, access-controlled storage if available, or inherited `TMPDIR` for the temporary session. Transmit only the public key and its fingerprint to the maintainer via the approved private channel. Never export the private key.
 
-```sh
-bash scripts/check-test-host.sh
+```bash
+umask 077
+keydir=$(mktemp -d "${TMPDIR:?}/shift-ionos-ssh.XXXXXX")
+ssh-keygen -t ed25519 -a 64 -f "$keydir/id_ed25519" -C shift-ionos-lab
+ssh-keygen -lf "$keydir/id_ed25519.pub"
+cat "$keydir/id_ed25519.pub"
 ```
 
-This read-only script records OS, architecture, memory, current filesystem free space and local Docker/Compose availability. It does not install anything, change firewall or inspect a remote Docker daemon. It assumes a standard local socket; rootless or other configurations require separate review. Review capacity and actual Docker data filesystem separately. Do not interpret success as a deployment or security pass.
+As administrator in the console, verify the OS, existing access method and host fingerprint. Run updates with the recovery console available, and schedule a reboot if the updated OS requests one. Recheck console and SSH after the reboot.
 
-## Runtime handoff checklist
+```bash
+. /etc/os-release
+printf '%s %s\n' "$ID" "$VERSION_ID"
+uname -m
+getent passwd pilot-ops || true
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+sudo apt update
+sudo apt upgrade
+test ! -e /run/reboot-required || cat /run/reboot-required
+```
 
-- Review the exact source commit, genuine dependency lock and license/SBOM evidence, approved scanner and applicable CI. Verify actual pinned images and their provenance. Build both images on the authorized host. Measure build peaks during the rehearsal and select a VPS with sufficient headroom before proceeding.
-- Define a test-only configuration contract: unique environment/project name, explicit host/origin allowlists, DEBUG off for networked use, private database network, PostgreSQL named volume, dedicated secrets outside Git, HTTPS and trusted proxy settings. Confirm PostgreSQL volume path against the selected image version. Use a reviewed TLS reverse proxy; no choice committed yet. Bind app to private network or loopback only.
-- Generate test secrets locally using a vetted cryptographic generator. Restrict configuration/backup access. Never reuse production credentials, data or integrations. Use the configuration and local build commands in [CONTAINERS.md](CONTAINERS.md).
-- Before starting: validate resolved Compose configuration without disclosing secrets, check available storage, record exact commit and image identities. Start database, verify readiness, execute migrations explicitly, start application, verify liveness/readiness and HTTPS from an independent client. Do not expose an administrative endpoint before the authentication/access boundary is reviewed; an early health-only milestone can remain behind SSH tunnel/private access.
-- Record deployment evidence (redacted), CPU/memory/disk and response times at idle and under representative synthetic concurrency. Measure rather than promising production capacity. Test restart/persistence, encrypted backup and restore in an isolated environment. Retain previous known-good revision/configuration and image digests; review schema compatibility before rollback, never blindly downgrade or delete a volume.
+On a fresh host, create the dedicated operator without sudo or Docker access. Confirm the username is unused first. Run this in the console with the temporary public key supplied privately. The key permits an interactive shell and optional loopback HTTPS forwarding. Limit the key to 14 days or the shorter agreed window.
+
+```bash
+sudo adduser --disabled-password --gecos '' pilot-ops
+sudo install -d -m 700 -o pilot-ops -g pilot-ops /home/pilot-ops/.ssh
+read -r -p 'Paste temporary SSH public key: ' pilot_pubkey
+printf '%s\n' "$pilot_pubkey" | ssh-keygen -lf /dev/stdin
+expiry=$(date -u -d '+14 days' +%Y%m%d%H%M%SZ)
+printf 'restrict,pty,port-forwarding,permitopen="127.0.0.1:8443",expiry-time="%s" %s\n' \
+  "$expiry" "$pilot_pubkey" | sudo tee /home/pilot-ops/.ssh/authorized_keys >/dev/null
+sudo chown pilot-ops:pilot-ops /home/pilot-ops/.ssh/authorized_keys
+sudo chmod 600 /home/pilot-ops/.ssh/authorized_keys
+unset pilot_pubkey
+```
+
+Add an account-specific OpenSSH snippet. Check effective settings with `sshd -T -C` using the privately authorized source address. Reload only after syntax validation. Keep the existing administrator/console session open throughout.
+
+```bash
+sudo tee /etc/ssh/sshd_config.d/20-shift-pilot.conf >/dev/null <<'SSH_CONFIG'
+Match User pilot-ops
+    AuthenticationMethods publickey
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    AllowTcpForwarding local
+    PermitOpen 127.0.0.1:8443
+    AllowAgentForwarding no
+    X11Forwarding no
+Match all
+SSH_CONFIG
+sudo sshd -t
+sudo systemctl reload ssh
+```
+
+On first connection compare the displayed server fingerprint against the console value before accepting it. Use a dedicated known-hosts file. Then verify strict checking in a second session. Restrict global root/password SSH only after a separate permanent maintainer account has been verified with its own key and sudo, and console access is confirmed. On a key-only lab, use a global drop-in with `PermitRootLogin no`, `PasswordAuthentication no` and `KbdInteractiveAuthentication no`, then `sshd -t`, review the effective configuration, reload and retest. Recover via the panel console by correcting the drop-in, validating and reloading again. Do not rely on a remote session as the only recovery path.
+
+```bash
+read -r -p 'Authorized lab SSH host: ' lab_ssh_host
+ssh -i "$keydir/id_ed25519" -o IdentitiesOnly=yes \
+  -o UserKnownHostsFile="$keydir/known_hosts" -o StrictHostKeyChecking=ask \
+  "pilot-ops@$lab_ssh_host" 'id'
+ssh -i "$keydir/id_ed25519" -o IdentitiesOnly=yes \
+  -o UserKnownHostsFile="$keydir/known_hosts" -o StrictHostKeyChecking=yes \
+  "pilot-ops@$lab_ssh_host" 'id'
+```
+
+Docker socket access and membership in the `docker` group are effectively root access, even if sudo is absent. Default to the maintainer executing Docker and OS commands when privileged operation is needed. If the maintainer separately approves delegating Docker to `pilot-ops`, record the duration and use `sudo usermod -aG docker pilot-ops` and a new SSH login. Confirm effective privileges with `id` and remove membership and terminate its sessions at the end. Do not expose the Docker API over TCP.
+
+[Ubuntu OpenSSH](https://documentation.ubuntu.com/server/how-to/security/openssh-server/) · [OpenSSH key options](https://man.openbsd.org/sshd.8) · [Docker privilege warning](https://docs.docker.com/engine/install/linux-postinstall/)
+
+## 2. Docker and ingress
+
+Inspect first with `command -v docker`, `sudo docker version`, `sudo docker compose version`, `sudo docker info --format '{{.DockerRootDir}}'` and `dpkg-query -W docker-ce docker.io docker-compose-plugin containerd.io 2>/dev/null`. Use a maintained Engine and Compose v2 with loopback-publish fixes (Engine 28 or newer). If absent, install using the official signed Docker APT repository for Ubuntu 26.04. Resolve conflicting packages only after reviewing the actual image and installed workloads. Do not mix package sources when upgrading an existing Engine.
+
+```bash
+sudo apt install ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+. /etc/os-release
+sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<DOCKER_APT
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: ${UBUNTU_CODENAME:-$VERSION_CODENAME}
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+DOCKER_APT
+sudo apt update
+sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl is-active docker
+sudo docker version
+sudo docker compose version
+```
+
+The maintainer sets the IONOS external firewall to deny unneeded ingress. Allow TCP 22 only from the approved administrator and Remote Dev egress addresses. Open TCP 443 only to the approved device egress CIDRs and only during the HTTPS test. Apply equivalent IPv4 and IPv6 rules, or leave IPv6 without ingress if unused. Keep 80, 8000, 5432, 2375 and 2376 closed externally. Confirm rules and the assigned interfaces in the panel. Enforce the same inbound allowlist in Ubuntu with UFW if it is the active host firewall. Review existing rules and verify `IPV6=yes` before using it. In the console, replace each example source with the approved CIDR, apply per-family allow rules before enabling, and test a second SSH session.
+
+```bash
+sudo ufw status verbose
+sudo ufw default deny incoming
+sudo ufw allow from 192.0.2.10/32 to any port 22 proto tcp
+sudo ufw allow from 192.0.2.20/32 to any port 443 proto tcp
+sudo ufw enable
+sudo ufw status numbered
+sudo ss -ltn
+```
+
+Keep PostgreSQL unpublished and Docker's backend publication on IPv4 loopback only. Docker's forwarding can bypass UFW for published ports. Retain Docker firewall rules, inspect actual Compose port bindings, and verify egress/ingress from the authorized client over each assigned IP family. IONOS documents DDoS filtering at layers 3/4 for VPS, which does not replace the allowlist or application rate limits. Use source-restricted key-only SSH and the existing password/MFA throttles. No extra security daemon is required at baseline.
+
+[Docker Ubuntu installation](https://docs.docker.com/engine/install/ubuntu/) · [Published ports](https://docs.docker.com/engine/network/port-publishing/) · [Docker and UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/) · [IONOS firewall](https://www.ionos.es/ayuda/server-cloud-infrastructure/erste-schritte-migrierte-cloud-server-und-vps/vps-primeros-pasos/) · [IONOS DDoS](https://www.ionos.es/ayuda/infraestructuras-servidores-cloud/acordeon-de-servidor-cloud/informacion-general/proteccion-contra-ataques-ddos-de-ionos/) · [IONOS image choices](https://www.ionos.es/ayuda/server-cloud-infrastructure/images-vps/reinstalar-imagen-vps/)
+
+## 3. HTTPS for Android and desktop
+
+Use Ubuntu's maintained Nginx package with the existing [permissioned Unix socket configuration](CONTAINERS.md#staff-accounts-and-second-factors). Bind the proxy to loopback during setup. For physical Android without a tunnel, bind only the approved VPS address on TCP 443 and apply the external and host allowlists before enabling it. An approved test CA and an IP SAN certificate make a domain optional. Generate the dedicated short-lived CA key on the maintainer workstation and keep it there. Copy only the leaf certificate and the leaf private key to the server through the approved private channel. Install only the CA certificate on disposable test clients. Confirm its fingerprint independently, and check a successful browser TLS load with no warning. Remove the CA from test clients afterwards. If a device policy rejects private CA trust, use an existing approved hostname and a trusted certificate or record the device test as blocked. No domain purchase or DNS change is needed for the IP SAN route.
+
+On the maintainer workstation, with the approved IPv4 literal entered privately:
+
+```bash
+umask 077
+read -r -p 'Approved lab IPv4 address: ' lab_address
+openssl req -x509 -newkey rsa:3072 -sha256 -days 14 \
+  -keyout lab-ca.key -out lab-ca.pem -subj '/CN=Shift Lab Temporary CA' \
+  -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
+  -addext 'keyUsage=critical,keyCertSign,cRLSign'
+openssl req -new -newkey rsa:2048 -noenc -keyout lab-tls.key -out lab-tls.csr \
+  -subj '/CN=Shift Lab'
+printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:%s\n' \
+  "$lab_address" > lab-tls.ext
+openssl x509 -req -in lab-tls.csr -CA lab-ca.pem -CAkey lab-ca.key -CAcreateserial \
+  -out lab-tls.pem -days 7 -sha256 -extfile lab-tls.ext
+openssl verify -CAfile lab-ca.pem -verify_ip "$lab_address" lab-tls.pem
+openssl x509 -in lab-ca.pem -noout -fingerprint -sha256
+```
+
+The Python application accepts the HTTPS scheme through its Unix socket only. On the fresh host, install Nginx from Ubuntu. Inspect any existing GID 10001 before assigning it. Only use the existing group if it is dedicated to this socket. On a new installation disable the default HTTP site after checking it is the stock symlink. Stage the leaf PEM and key through the maintainer's private channel, under root-only key permissions.
+
+```bash
+sudo apt install git nginx openssl gnupg
+getent group 10001 || sudo groupadd --gid 10001 shift-pilot-socket
+# After confirming GID 10001 is dedicated and the worker user is www-data:
+sudo usermod -aG "$(getent group 10001 | cut -d: -f1)" www-data
+sudo install -d -m 2750 -o 10001 -g 10001 /var/lib/shift-lab-socket
+sudo install -d -m 0700 /etc/nginx/shift-lab
+# From the maintainer's privately transferred files:
+sudo install -o root -g root -m 0644 lab-tls.pem /etc/nginx/shift-lab/leaf.pem
+sudo install -o root -g root -m 0600 lab-tls.key /etc/nginx/shift-lab/leaf.key
+```
+
+Set `SHIFT_MANAGER_PROXY_SOCKET_DIR=/var/lib/shift-lab-socket` and include `localhost,127.0.0.1,LAB_IPV4` in the protected `SHIFT_MANAGER_ALLOWED_HOSTS` value. Install this file at `/etc/nginx/sites-available/shift-lab` after replacing the three uppercase placeholders privately. Start with `listen 127.0.0.1:8443 ssl;` and `allow 127.0.0.1;` for the tunnel. To test real devices, switch to the assigned IPv4 listener and device allowlist only after both firewalls are in place. Add further approved CIDRs as explicit `allow` lines.
+
+```nginx
+limit_req_zone $binary_remote_addr zone=shift_lab:1m rate=20r/s;
+upstream shift_lab_upstream {
+    server unix:/var/lib/shift-lab-socket/app.sock;
+}
+server {
+    listen LAB_IPV4:443 ssl;
+    server_name LAB_IPV4;
+    ssl_certificate /etc/nginx/shift-lab/leaf.pem;
+    ssl_certificate_key /etc/nginx/shift-lab/leaf.key;
+    allow DEVICE_CIDR;
+    deny all;
+    access_log off;
+    location / {
+        limit_req zone=shift_lab burst=100 nodelay;
+        limit_req_status 429;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://shift_lab_upstream;
+    }
+}
+```
+
+```bash
+# On the fresh host, after confirming this is the stock symlink:
+sudo unlink /etc/nginx/sites-enabled/default
+sudo ln -s /etc/nginx/sites-available/shift-lab /etc/nginx/sites-enabled/shift-lab
+sudo nginx -t
+# Restart once to pick up the worker's new supplementary group.
+sudo systemctl restart nginx
+sudo ss -ltn
+```
+
+For the setup tunnel run `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443` with the same identity and strict host verification as above. The browser URL must still match a certificate SAN. Use an approved test hostname resolved to local loopback with a matching DNS SAN, or use the allowlisted IP SAN path for the acceptance tests. Verify the HTTPS chain, secure CSRF cookie and no-store, then confirm normal and forged-scheme HTTP sign-in requests to `127.0.0.1:8000` both return 403. Validate socket ownership and exact loopback publication. Keep the existing authentication limits and record any 429 responses separately in the measured test. Use bounded Ubuntu log rotation for error logs and keep credentials out of evidence.
+
+[NGINX proxy syntax](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) · [NGINX request limiting](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html)
+
+## 4. Build, audit and only then start
+
+After authorized SSH, run the existing `scripts/check-test-host.sh` as the intended Docker operator. Confirm Ubuntu 26.04 amd64, DRAM, swap, Docker filesystem capacity, time synchronization and networking. Share only redacted outputs. Use the clean exact reviewed commit and private env file. Follow [CONTAINERS.md](CONTAINERS.md) for the secrets contract, but stop before its startup commands until the next gate has passed. In a private shell, generate independent values with `openssl rand -hex 32` for the Django secret and each DB password and `openssl rand -base64 32 | tr '+/' '-_'` for the Fernet key. Store them in the mode-0600 env file outside the checkout and preserve the MFA key separately from the retained data backup.
+
+```bash
+umask 077
+# From the approved checkout. Set the private env path and a dedicated project name.
+compose_lab() {
+  docker compose --env-file "$lab_env" -p "$lab_project" \
+    -f compose.yaml -f compose.private-https.yaml "$@"
+}
+test -z "$(git status --porcelain)"
+git rev-parse HEAD
+compose_lab config --quiet
+time compose_lab build db
+time compose_lab build app
+app_id=$(docker image inspect --format '{{.Id}}' "${lab_project}-app")
+db_id=$(docker image inspect --format '{{.Id}}' "${lab_project}-db")
+audit_root=$(mktemp -d)
+RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images "$app_id" "$db_id"
+```
+
+The strict scanner can return a blocking result and still produce complete reports in `$audit_root/shift-container-audit/reports`. A failed or partial scan blocks startup. The existing `--private-ci` option applies only to synthetic CI. Record the SHA, local image IDs, scanner/DB versions, SPDX and exact findings outside the public infrastructure record. Obtain the maintainer's explicit scoped approval in #9 for any residuals before starting either affected service. Use `--no-build` on startup and immediately recheck both IDs against the approved scan.
+
+Once approved: `compose_lab up -d --no-build --wait db`, `compose_lab run --rm --no-deps app python -m django migrate --noinput`, then `compose_lab up -d --no-build --wait app`. Confirm liveness, DB readiness, proxy HTTPS, mounts and actual container image IDs. Seed only fictional accounts and stores per CONTAINERS.md. Exercise restart with the same volume before encrypted recovery. Keep backup and recovery time separate from startup time.
 
 ## Recovery rehearsal
 
 Container CI encrypts a synthetic custom-format backup using GnuPG before restoring it into a fresh, separately named Compose project and volume. GnuPG runs independently of the images. The workflow verifies the migration state without applying migrations and checks the restored synthetic record. Its temporary passphrase, archive and decrypted staging file stay on the disposable runner.
 
-For the private VM use a unique restore project, separate credentials and a new volume. Keep the retained archive encrypted. Store an operator-generated high-entropy passphrase outside Git and separately from the archive and database. Verify the archive identity against the operator's separately retained checksum. The following commands assume the source project is running the approved candidate. Set `source_project`, `source_env`, `restore_project`, `restore_env`, `passphrase_file` and `backup_file` privately. Prepare the restore environment file with its own database passwords and Django session secret, and the separately held MFA encryption key needed by the restored seeds. Clear conflicting Compose variable exports before running the commands. Ensure `restore_project` names a new project with no existing containers or volumes.
+For the IONOS lab use a unique restore project, separate credentials and a new volume. Keep the retained archive encrypted. Store an operator-generated high-entropy passphrase outside Git and separately from the archive and database. Verify the archive identity against the operator's separately retained checksum. The following commands assume the source project is running the approved candidate. Set `source_project`, `source_env`, `restore_project`, `restore_env`, `passphrase_file` and `backup_file` privately. Prepare the restore environment file with its own database passwords and Django session secret, and the separately held MFA encryption key needed by the restored seeds. Clear conflicting Compose variable exports before running the commands. Ensure `restore_project` names a new project with no existing containers or volumes.
 
 ```bash
 set -euo pipefail
@@ -76,7 +275,7 @@ When using the Playwright load mode with a private test CA, configure both the b
 
 Record the build wall time and peak host RAM in a clean checkout. Use `docker stats --no-stream` for app and database CPU and resident memory at idle and during the test, and `docker system df` and `df -h` for images, volumes and host free space before and after the build. Include temporary image and backup storage in sizing. Record the PostgreSQL restore wall time separately.
 
-Test the operator walkthrough on a small synthetic setup first. Then test transactions across 34 fictional operating locations. Record fixture count, concurrent users, completed operations, p95 response latency and errors for each run. Include simultaneous claims at one location and separate activity at other locations. Record expected conflict responses separately from server errors. A sizing recommendation requires the absence of duplicate assignment, cross-site disclosure, OOM or data loss and measured headroom for both serving and building locally. Offer and cost checks belong in the dated final #14 report.
+Test the operator walkthrough on a small synthetic setup first. Then test transactions across 34 fictional operating locations. Record fixture count, concurrent users, completed operations, p95 response latency and errors for each run. Include simultaneous claims at one location and separate activity at other locations. Record expected conflict responses separately from server errors. An S+ sufficiency decision requires the absence of duplicate assignment, cross-site disclosure, OOM or data loss and measured headroom for both serving and building locally. Offer and cost checks belong in the dated final #14 report.
 
 ## Browser acceptance
 
@@ -88,7 +287,6 @@ Use only fictional organizations, locations, accounts and customer records. Prov
 | UI shell | desktop/mobile widths, keyboard navigation, light/dark/system, PWA installation on supported real browsers; no sensitive browser cache |
 | Authentication | valid/invalid login, MFA, expiry, logout, revocation; no access without authentication; role-specific and cross-organization denial |
 | Queue | synthetic entries including no customer data, FIFO/manual selection, two concurrent claims, transfer/cancel rules once approved |
-| Reporting and privacy | scope, complete authorized exports, denial of unapproved fields, spreadsheet safety, retention/blocking/restore tests |
 
 Use a trusted development environment with Codex and Playwright MCP for interactive smoke checks, if already available. Verify the matched Chromium version, security status and access to the authorized test origin; keep browser automation on synthetic data and avoid untrusted websites. Do not expose agent terminals or add container-engine sockets to agent containers. Actual Docker build and PostgreSQL tests belong in CI or an authorized separate host. Prefer reproducible project-owned browser tests with reviewed Playwright and matched browser versions when justified, plus manual checks on real Android and desktop. MCP smoke checks do not replace automated regression coverage. See #16 for local diagnostics acceptance. Report actual results, not a screenshot as proof of authorization or concurrency. Agents must use available, authorized browser capability; do not assume a chat can control a browser or bypass MFA.
 
@@ -102,18 +300,13 @@ For the cache update, first load an approved older revision in the same rehearsa
 
 Host preflight, reviewed #5 baseline and applicable security/license gates, exact revision, private boundary or approved HTTPS access, synthetic-only data, and explicit operator approval. No production until #13 privacy/legal and production acceptance gates are met.
 
-## IONOS sizing and cost inputs
+## Contracted capacity and lifecycle
 
-Use Ubuntu 26.04 LTS amd64 with Docker Engine and Compose v2. IONOS documents an Ubuntu 26.04 + Docker image in its VPS panel. Verify the selected region and image in the actual order summary before any purchase. Record the OS image and installed tool versions at host preflight. Compare the smallest VPS against the actual application and image build measurements, including peak build RAM, disk for both images and temporary archives, recovery workspace, and margin during 34-store load. A capacity result for the currently approved lab is required before selecting a plan.
+The reported lab resources are 1 vCore, 2 GB RAM and 60 GB NVMe on Linux S+ in the EU. Reported costs are €5/month ex VAT (€6.05 incl VAT), €10 setup ex VAT and €18.15 initially, monthly contract, with a 30-day guarantee subject to its terms. Measure sufficiency on this host. Build services sequentially and sample host memory/swap and CPU with `vmstat 2` and Docker filesystem headroom with `df` and `docker system df`. Use a separate terminal for measurements so container output remains concise. Preserve current Gunicorn and PostgreSQL defaults for the baseline. If the sequential build OOMs or leaves too little headroom, inspect host/kernel and BuildKit evidence, measure disk, and consider a bounded temporary 1–2 GB swap file only with host approval. Avoid sizing runtime by swap throughput. If local builds are still unsafe, stop and request a private build/transfer decision with fresh admission of the exact resulting images. No upload, resize, or purchase is implied.
 
-| IONOS Spain advertised reference, checked 2026-12-01 | vCPU / RAM / NVMe | First 3 months | Listed regular price | Setup |
-| --- | --- | --- | --- | --- |
-| VPS S+ | 1 / 2 GB / 60 GB | €2/month | €5/month | €10 |
-| VPS M+ | 2 / 4 GB / 120 GB | €4/month | €12/month | €10 |
+Run 2-store and 34-store profiles in separate projects. The existing load mode uses one authenticated session and can submit simultaneous requests across stores. Record that as one user with concurrent requests. Also run a small representative multi-user exercise with distinct temporary accounts from separate sessions, staggered normal actions and an intentional same-ticket claim race. Record achieved concurrency, p95, 4xx conflicts separately from unexpected responses, CPU, RAM, swap and disk high-water marks; verify no duplicate assignment, cross-scope visibility, loss, or OOM. Record any S+ limitation before proposing changes.
 
-These figures exclude VAT and optional costs. The displayed promotion plus setup totals €16 for S+ and €22 for M+ over the first three months, before tax. Verify renewal, commitment, region, tax, backup storage and any certificate or domain expense in the final offer. The public tariff pages show different configurations and promotion values by entry page. IONOS also documents restrictions on changing VPS+ plans, so verify migration options separately. No purchase or plan selection follows from these figures.
-
-[IONOS VPS tariffs](https://www.ionos.es/servidores/vps?ar=1) · [Ubuntu 26.04 + Docker image](https://www.ionos.es/ayuda/server-cloud-infrastructure/images-vps/reinstalar-imagen-vps/) · [Plan change restrictions](https://www.ionos.es/ayuda/infraestructuras-servidores-cloud/informacion-general-vps/informacion-importante-sobre-el-cambio-de-tu-pack-de-vps-a-una-gama-superior/)
+For an update take a verified encrypted backup, retain current approved images and env, and build/scan the new candidate before a separate approval. Compare migrations before applying. Roll back the previous images against the current volume only where tested compatible; otherwise restore to a fresh volume using the backup and record the recovery point. Bound Docker logs with the local driver or a reviewed per-service size/rotation setting before prolonged testing. Review OS journal retention and keep only redacted evidence. At teardown stop the named project without deleting its volumes until the verified backup and disposal are approved. Remove only project-owned images, volumes and staging files after that review. Revoke test accounts and sessions, remove the temporary SSH key, remove Docker group membership and terminate its sessions. Remove temporary firewall access and client CA trust. If a clean reinstall becomes necessary, verify authorized backup/disposal and console access first, then the maintainer selects the intended Ubuntu image in IONOS and verifies the new host fingerprint before reusing any connection.
 
 ## Pilot acceptance record
 
@@ -124,4 +317,4 @@ Record these result groups together in #14 for the exact integrated candidate SH
 | Artifact admission | Commit, independent review, checks, both local image IDs, scanner version and database date, SBOM, and the owner decision in #9 for any residual risk on this exact environment. |
 | Clean rehearsal | Ubuntu and Docker versions, isolated ingress, HTTPS and socket permissions, migration state, recovery from independent encrypted backup, compatible rollback and observed durations. |
 | Browser use | Chromium flow under true HTTPS, installed Android and desktop launch, theme and keyboard behavior, worker update, offline logout and authenticated cache separation. |
-| Capacity and cost | Synthetic workload shape, same-store claim conflict, 34-store p95/errors, memory/disk/CPU peaks during build and serving, measured headroom, dated offers and rationale for the smallest viable VPS. |
+| Capacity and cost | Synthetic workload shape, same-store claim conflict, 34-store p95/errors, memory/disk/CPU peaks during build and serving, measured headroom, contracted cost and rationale for S+ sufficiency. |
