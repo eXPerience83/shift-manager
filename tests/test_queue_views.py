@@ -60,3 +60,18 @@ def test_queue_reads_and_transitions_are_guarded(signed_agent):
     grant.delete()
     assert client.get(path, secure=True).status_code == 403
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 403
+
+
+@pytest.mark.django_db
+def test_queue_mutation_rejects_missing_csrf_token(signed_agent):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"),
+        name="Synthetic North",
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    client.handler.enforce_csrf_checks = True
+    path = f"/queue/{store.pk}/"
+    assert client.get(path, secure=True).status_code == 200
+    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 403
+    assert not store.queueentry_set.exists()

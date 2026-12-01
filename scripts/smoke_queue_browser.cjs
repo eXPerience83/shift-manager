@@ -11,6 +11,14 @@ function required(name) {
   return value;
 }
 
+async function assertCredentialOrigin(page, expected, path) {
+  const current = new URL(page.url());
+  assert.equal(current.origin, expected);
+  assert.equal(current.pathname, path);
+  const target = await page.locator("main form").evaluate((form) => form.action);
+  assert.equal(new URL(target).origin, expected);
+}
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -24,6 +32,7 @@ async function smoke() {
     const page = await context.newPage();
     await page.goto(url.origin);
     await page.getByRole("link", { name: "Staff sign-in" }).click();
+    await assertCredentialOrigin(page, url.origin, "/sign-in/");
     await page.getByLabel("Username").fill(username);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Continue" }).click();
@@ -36,6 +45,7 @@ async function smoke() {
       ["-c", "import sys, pyotp; print(pyotp.TOTP(sys.stdin.read().strip()).now())"],
       { input: seed, encoding: "utf8" },
     ).trim();
+    await assertCredentialOrigin(page, url.origin, "/sign-in/verify/");
     await page.getByLabel("Code", { exact: true }).fill(code);
     await page.getByRole("button", { name: "Verify" }).click();
     await page.getByRole("link", { name: "Open the queue" }).click();
@@ -51,7 +61,9 @@ async function smoke() {
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.waitForFunction(async () => Boolean(
+      (await navigator.serviceWorker.getRegistration())?.active
+    ), null, { timeout: 10000 });
     await page.reload();
     assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)));
     await page.goto(url.origin);
