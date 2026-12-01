@@ -1,0 +1,10 @@
+rules:
+  - id: shift-manager-insecure-django-default
+    languages: [python]
+    severity: ERROR
+    message: Keep insecure defaults out of deployed Django settings.
+    pattern-either:
+      - pattern: DEBUG = True
+      - pattern: ALLOWED_HOSTS = ["*"]
+      - pattern: SESSION_COOKIE_SECURE = False
+      - pattern: CSRF_COOKIE_SECURE = False

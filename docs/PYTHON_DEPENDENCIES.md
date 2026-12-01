@@ -32,3 +32,20 @@ Cryptography wheels bundle OpenSSL. Review the exact built image and preserve Op
 - [Cryptography 50.0.2](https://pypi.org/project/cryptography/50.0.2/)
 - [CFFI 2.1.1](https://pypi.org/project/cffi/2.1.1/)
 - [pycparser 3.12](https://pypi.org/project/pycparser/3.12/)
+
+## Local static analysis
+
+CI uses upstream Opengrep v2.1.0 under LGPL-2.1. The Linux x86_64
+release binary is verified by SHA-256 and runs independently of the
+application in an offline, read-only container. Reports stay in CI.
+The runtime images contain neither the engine nor the test fixtures.
+
+Opengrep v2.1.0 and Semgrep CE v1.187.0 each detected all four insecure
+Django settings in the synthetic fixture and emitted zero findings on its
+safe counterpart and the project's settings. Ruff emitted no findings on
+the comparison fixture. Opengrep runs as a standalone binary and avoids a
+separate Python environment. Only the original checked-in rule is loaded.
+No hosted account, registry rules, paid engine, CodeQL or SARIF upload is required.
+[Opengrep v2.1.0](https://github.com/opengrep/opengrep/releases/tag/v2.1.0)
+· [Opengrep license](https://github.com/opengrep/opengrep/blob/v2.1.0/LICENSE)
+· [Semgrep CE comparison version](https://github.com/semgrep/semgrep/releases/tag/v1.187.0)
