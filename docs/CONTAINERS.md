@@ -66,3 +66,17 @@ server {
 With the socket enabled, verify that both a normal HTTP request and an HTTP request with a forged scheme to the loopback TCP backend return 403 for `/sign-in/`. Verify the HTTPS proxy returns 200 with a secure CSRF cookie and no-store. Also verify the backend's loopback-only publication and the proxy group's access from the authorized host. Record private paths, group IDs and addresses outside this repository.
 
 Create staff users through `python -m django create_staff <username>` and run `python -m django enroll_factor <username>` in an approved private terminal. Enrolling replaces the old factor and recovery codes and revokes existing sessions on their next request. Send the seed and one-time recovery codes through the approved private handoff. Keep passwords, seeds and recovery codes out of commands, shell history, screenshots and logs. Run `python -m django purge_auth_state` daily to remove expired sessions and stale sign-in counters. Enrollment and reset events record only the staff identity, action and time.
+
+### Prepare fictional operator roles
+
+After the approved candidate has migrated the dedicated `shift_test` database, create separate synthetic accounts for the agent, coordinator and local administrator. Use the private operator terminal and the staff provisioning and MFA commands above. Keep the enrollment and recovery material out of this repository and its CI artifacts.
+
+With a fresh organization inventory, seed the browser smoke profile.
+
+```bash
+docker compose run --rm --no-deps app python -m django seed_pilot \
+  --confirm-synthetic --locations 2 --agent synthetic-agent \
+  --coordinator synthetic-coordinator --location-admin synthetic-location-admin
+```
+
+The agent receives explicit access to each fictional operating location. The coordinator can view those same locations and the local administrator is restricted to the first location. A separate control organization is created without grants. Use a second dedicated database and project for the 34-location capacity profile so the measurements and fixture history remain distinguishable.
