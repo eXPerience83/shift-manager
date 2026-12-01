@@ -38,4 +38,31 @@ Initial delivery policy: build images from a reviewed checkout on the authorized
 
 The health-only smoke tests can omit `SHIFT_MANAGER_MFA_KEY`. For staff sign-in, provision a separate Fernet key with the installed runtime's `Fernet.generate_key()` in the operator's private environment. Store it separately from the database backup and Django secret. Preserve it for an authorized restore. Reset staff factors and revoke sessions if that key is lost. Set up HTTPS before submitting credentials. When using a trusted reverse proxy, verify that Gunicorn accepts the HTTPS scheme indication only from that proxy and that the proxy overwrites the forwarded scheme. Direct HTTP sign-in is denied.
 
+For the private rehearsal, bind the host HTTPS reverse proxy to a loopback port and reach it through the approved tunnel or equivalent private access. Use a certificate trusted by the test clients with the actual private hostname in its SAN. Keep the application TCP backend on loopback. Set `SHIFT_MANAGER_ALLOWED_HOSTS` to include the certificate hostname and `localhost` for the container health check.
+
+Create a dedicated host socket directory outside the checkout, owned by the host-mapped UID and GID for container user and group 10001, with mode `2750`. Grant the proxy worker membership in that dedicated host group and keep its membership limited to the approved proxy and operators. Gunicorn assigns its runtime UID/GID to the socket. Set `SHIFT_MANAGER_PROXY_SOCKET_DIR` to that directory. Use `docker compose -f compose.yaml -f compose.private-https.yaml config --quiet` and the same files for build and startup. The container creates `app.sock` with no access for other users. Verify the actual socket owner and permissions with `stat`. The external proxy connects to that Unix socket and preserves the incoming `Host`, sets `X-Forwarded-Proto` to `https` on its TLS listener and replaces any client-supplied value. Gunicorn accepts that header through the Unix socket only. Its TCP listener ignores forwarded schemes from every peer, including the Docker gateway.
+
+For the Ubuntu rehearsal, a host Nginx server block can use this shape. Replace every placeholder privately and validate with `nginx -t` before an approved reload. The socket directory remains accessible to the Nginx worker group only. Enable the private origin in the browser through the approved tunnel and trust its certificate before running the browser smoke.
+
+```nginx
+upstream shift_manager_socket {
+    server unix:/PRIVATE/SOCKET/DIRECTORY/app.sock;
+}
+
+server {
+    listen 127.0.0.1:8443 ssl;
+    server_name PRIVATE_TEST_HOSTNAME;
+    ssl_certificate /PRIVATE/CERTIFICATE/CHAIN.pem;
+    ssl_certificate_key /PRIVATE/CERTIFICATE/KEY.pem;
+
+    location / {
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://shift_manager_socket;
+    }
+}
+```
+
+With the socket enabled, verify that both a normal HTTP request and an HTTP request with a forged scheme to the loopback TCP backend return 403 for `/sign-in/`. Verify the HTTPS proxy returns 200 with a secure CSRF cookie and no-store. Also verify the backend's loopback-only publication and the proxy group's access from the authorized host. Record private paths, group IDs and addresses outside this repository.
+
 Create staff users through `python -m django create_staff <username>` and run `python -m django enroll_factor <username>` in an approved private terminal. Enrolling replaces the old factor and recovery codes and revokes existing sessions on their next request. Send the seed and one-time recovery codes through the approved private handoff. Keep passwords, seeds and recovery codes out of commands, shell history, screenshots and logs. Run `python -m django purge_auth_state` daily to remove expired sessions and stale sign-in counters. Enrollment and reset events record only the staff identity, action and time.
