@@ -26,6 +26,8 @@ def test_seed_requires_confirmation_and_preserves_a_negative_control():
         call_command(
             "seed_pilot",
             agent=staff.username,
+            coordinator=coordinator.username,
+            location_admin=admin.username,
             locations=2,
             confirm_synthetic=True,
             stdout=StringIO(),
