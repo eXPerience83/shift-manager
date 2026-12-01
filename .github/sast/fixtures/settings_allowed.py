@@ -1,0 +1,4 @@
+DEBUG = False
+ALLOWED_HOSTS = ["localhost"]
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
