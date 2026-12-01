@@ -70,7 +70,14 @@ async function measureStores(page, context, origin, rounds, concurrency) {
     await active.dispose();
     const finished = await request(target, { action: "finish", entry });
     assert.equal(finished.status(), 302);
+    const redirect = finished.headers()["location"];
+    assert(redirect);
+    assert.equal(new URL(redirect, target).href, target);
     await finished.dispose();
+    const after = await request(target);
+    assert.equal(after.status(), 200);
+    assert.match(await after.text(), /No active tickets\./);
+    await after.dispose();
     completed += 1;
   }
   const start = performance.now();
