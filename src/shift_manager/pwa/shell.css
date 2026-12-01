@@ -82,3 +82,30 @@ main { width: min(72rem, calc(100% - 2rem)); margin: 2rem auto; }
 }
 h1 { margin: 0; font-size: clamp(1.8rem, 5vw, 3rem); line-height: 1.1; }
 p { color: var(--secondary); max-width: 62ch; }
+
+.queue-actions, .ticket-list li, .location-list a {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.queue-actions form { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.ticket-list, .location-list { list-style: none; padding: 0; }
+.ticket-list li, .location-list a {
+  border-block-start: 1px solid var(--line);
+  padding-block: .75rem;
+  justify-content: space-between;
+}
+.ticket-list span { display: inline-block; margin-inline-start: .5rem; color: var(--secondary); }
+.location-list span { color: var(--secondary); }
+form :is(input, select, button) { font: inherit; max-width: 100%; }
+form :is(input:not([type="checkbox"]), select, button) {
+  min-height: 44px;
+  padding-inline: .75rem;
+  border: 1px solid var(--line);
+  border-radius: .375rem;
+  background: var(--panel);
+  color: var(--ink);
+}
+form button { color: var(--panel); background: var(--ink); cursor: pointer; }

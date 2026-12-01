@@ -36,5 +36,5 @@ def test_manifest_icons_and_public_asset_allowlist():
         size = int.from_bytes(png[16:20])
         assert icon["sizes"] == f"{size}x{size}"
 
-    assert client.get("/assets/v1/shell.html").status_code == 404
-    assert client.get("/assets/v1/worker.js").status_code == 404
+    assert client.get("/assets/v2/shell.html").status_code == 404
+    assert client.get("/assets/v2/worker.js").status_code == 404
