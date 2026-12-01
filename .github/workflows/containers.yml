@@ -54,7 +54,7 @@ jobs:
           assert os.getuid() == 10001
           assert shutil.which("uv") is None
           assert {d.metadata["Name"].lower() for d in md.distributions()} == {
-              "asgiref", "django", "gunicorn", "psycopg", "sqlparse"
+              "asgiref", "cffi", "cryptography", "django", "gunicorn", "psycopg", "pycparser", "pyotp", "sqlparse"
           }
           with connection.cursor() as cursor:
               cursor.execute("SELECT current_user, rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = current_user")

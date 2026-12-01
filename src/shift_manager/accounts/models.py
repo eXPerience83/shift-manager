@@ -52,3 +52,42 @@ class LocationGrant(models.Model):
 
     def __str__(self):
         return f"{self.role} grant for user {self.user_id} at location {self.location_id}"
+
+
+class Factor(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    encrypted_seed = models.CharField(max_length=256)
+    generation = models.UUIDField(editable=False)
+    last_step = models.BigIntegerField(default=-1)
+    limit_window = models.PositiveBigIntegerField(default=0)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    enrolled_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Factor for user {self.user_id}"
+
+
+class RecoveryCode(models.Model):
+    factor = models.ForeignKey(Factor, on_delete=models.CASCADE)
+    digest = models.CharField(max_length=64, unique=True)
+
+    def __str__(self):
+        return f"Recovery code {self.pk}"
+
+
+class LoginWindow(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    minute = models.PositiveBigIntegerField(default=0, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+    def __str__(self):
+        return "Sign-in rate limit"
+
+
+class FactorEvent(models.Model):
+    user = models.ForeignKey(User, on_delete=models.PROTECT)
+    action = models.CharField(max_length=8, choices=[("enrolled", "Enrolled"), ("reset", "Reset")])
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Factor {self.action} for user {self.user_id}"

@@ -223,9 +223,20 @@ class ImageAuditTests(unittest.TestCase):
             license_path.write_text(
                 json.dumps({"allowed_expressions": ["MIT"], "private_exceptions": []})
             )
+            python_path = root / "python-license-policy.json"
+            python_path.write_text(
+                json.dumps(
+                    {
+                        "packages": [
+                            {"name": "django", "version": "1", "scope": "runtime", "metadata": {}}
+                        ]
+                    }
+                )
+            )
             with (
                 patch("scripts.check_image_audit.POLICY", policy_path),
                 patch("scripts.check_image_audit.LICENSE_POLICY", license_path),
+                patch("scripts.check_image_audit.PYTHON_LICENSE_POLICY", python_path),
             ):
                 with redirect_stdout(io.StringIO()) as output:
                     main([directory, "--private-ci"], today=date(2026, 12, 1))
@@ -235,6 +246,15 @@ class ImageAuditTests(unittest.TestCase):
                 with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as failure:
                     main([directory], today=date(2026, 12, 1))
                 self.assertEqual(failure.exception.code, 1)
+
+                app_sbom_path = root / "app.spdx.json"
+                app_sbom = json.loads(app_sbom_path.read_text())
+                app_sbom["packages"] = [
+                    package for package in app_sbom["packages"] if package["name"] != "django"
+                ]
+                app_sbom_path.write_text(json.dumps(app_sbom))
+                with self.assertRaisesRegex(ValueError, "Python runtime package coverage: django"):
+                    main([directory, "--private-ci"], today=date(2026, 12, 1))
 
     def test_license_unknown_or_unapproved_blocks(self):
         sbom = self.sbom(["fixture"])

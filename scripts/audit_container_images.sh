@@ -6,6 +6,8 @@ readonly scanner="ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f
 readonly root="${RUNNER_TEMP:?}/shift-container-audit"
 mkdir -p "$root/images" "$root/cache" "$root/reports" "$root/tmp"
 trap 'rm -rf -- "$root/images" "$root/cache" "$root/tmp"' EXIT
+# License categories in Trivy 0.76 are config-file-only.
+printf '%s\n' 'license:' '  permissive:' '    - MIT-0' > "$root/trivy.yaml"
 
 docker pull "$scanner"
 docker run --rm --cap-drop ALL --security-opt no-new-privileges \
@@ -14,11 +16,13 @@ docker run --rm --cap-drop ALL --security-opt no-new-privileges \
   "$scanner" image --cache-dir /cache --download-db-only --disable-telemetry --skip-version-check
 
 scan() {
+  # Keep MIT-0 findings visible and classify the SPDX license as permissive.
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+    --mount "type=bind,source=$root/trivy.yaml,target=/trivy.yaml,readonly" \
     --user "$(id -u):$(id -g)" --read-only --mount "type=bind,source=$root/tmp,target=/tmp" \
     --mount "type=bind,source=$root/cache,target=/cache" \
     --mount "type=bind,source=$root/images,target=/images,readonly" \
-    "$scanner" image --cache-dir /cache --skip-db-update --skip-java-db-update \
+    "$scanner" --config /trivy.yaml image --cache-dir /cache --skip-db-update --skip-java-db-update \
     --skip-check-update --offline-scan --disable-telemetry --skip-version-check "$@"
 }
 

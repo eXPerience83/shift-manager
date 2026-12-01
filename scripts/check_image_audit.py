@@ -9,6 +9,7 @@ from pathlib import Path
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 POLICY = DOCS / "private-ci-vulnerabilities.json"
 LICENSE_POLICY = DOCS / "image-license-policy.json"
+PYTHON_LICENSE_POLICY = DOCS / "dependency-licenses.json"
 
 
 def reviewed_keys(policy, today):
@@ -144,6 +145,25 @@ def license_inventory(report):
             index[(target, name, package.get("FilePath", ""))].append(identity)
             identities.add(identity)
     return index, identities
+
+
+def verify_app_inventory(sbom, inventory, python_policy):
+    """Require the reviewed Linux runtime graph in both scanner outputs."""
+    expected = {
+        (item["name"], item["version"], f"pkg:pypi/{item['name']}@{item['version']}")
+        for item in python_policy["packages"]
+        if item["scope"] == "runtime" and item["metadata"] is not None
+    }
+    installed = {
+        (package["name"].lower(), package.get("versionInfo"), ref["referenceLocator"])
+        for package in sbom["packages"]
+        for ref in package.get("externalRefs", [])
+        if ref.get("referenceType") == "purl"
+    }
+    missing = expected - (installed & inventory)
+    if not expected or missing:
+        detail = ", ".join(name for name, _, _ in sorted(missing)) or "empty reviewed graph"
+        raise ValueError(f"app: missing expected Python runtime package coverage: {detail}")
 
 
 def official_platform_inventory(report, inventory):
@@ -364,9 +384,10 @@ def main(argv=None, *, today=None):
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
         current_platform[service] = official_platform_inventory(report, inventory)
-        expected = {"django", "asgiref", "gunicorn", "psycopg", "sqlparse", "libpq5"}
-        if service == "app" and not expected <= names:
-            raise ValueError("app: missing expected runtime packages in SPDX inventory")
+        if service == "app":
+            if "libpq5" not in names:
+                raise ValueError("app: missing expected libpq5 in SPDX inventory")
+            verify_app_inventory(sbom, inventory, json.loads(PYTHON_LICENSE_POLICY.read_text()))
         counts, deferred, failures = classify(service, report, policy, keys)
         print(f"{service}: {len(sbom['packages'])} SPDX package entries")
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")

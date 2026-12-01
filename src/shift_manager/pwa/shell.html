@@ -30,7 +30,15 @@
     {% block content %}
     <section class="panel" aria-labelledby="heading">
       <h1 id="heading">Shift Manager</h1>
-      <p>The shift queue will be available when staff sign-in is enabled.</p>
+      {% if user.is_authenticated %}
+      <p>You are signed in.</p>
+      <form method="post" action="{% url 'sign-out' %}">
+        {% csrf_token %}
+        <button type="submit">Sign out</button>
+      </form>
+      {% else %}
+      <p><a href="{% url 'sign-in' %}">Staff sign-in</a></p>
+      {% endif %}
     </section>
     {% endblock %}
   </main>

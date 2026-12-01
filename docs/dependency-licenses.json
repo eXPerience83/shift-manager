@@ -5,7 +5,9 @@
     "BSD-2-Clause",
     "BSD-3-Clause",
     "Apache-2.0",
-    "Apache-2.0 OR BSD-2-Clause"
+    "Apache-2.0 OR BSD-2-Clause",
+    "MIT-0",
+    "Apache-2.0 OR BSD-3-Clause"
   ],
   "packages": [
     {
@@ -24,12 +26,44 @@
       }
     },
     {
+      "name": "cffi",
+      "version": "2.1.1",
+      "scope": "runtime",
+      "license": "MIT-0",
+      "source": "https://pypi.org/project/cffi/2.1.1/",
+      "metadata": {
+        "expression": "MIT-0",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE"
+        ]
+      }
+    },
+    {
       "name": "colorama",
       "version": "0.4.6",
       "scope": "dev",
       "license": "BSD-3-Clause",
       "source": "https://pypi.org/project/colorama/0.4.6/",
       "metadata": null
+    },
+    {
+      "name": "cryptography",
+      "version": "50.0.2",
+      "scope": "runtime",
+      "license": "Apache-2.0 OR BSD-3-Clause",
+      "source": "https://pypi.org/project/cryptography/50.0.2/",
+      "metadata": {
+        "expression": "Apache-2.0 OR BSD-3-Clause",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE",
+          "LICENSE.APACHE",
+          "LICENSE.BSD"
+        ]
+      }
     },
     {
       "name": "django",
@@ -129,6 +163,21 @@
       "exception": "Development and private test use of unmodified pure-Python driver only. Distribution blocked until LGPL-3.0 obligations are verified (#9)."
     },
     {
+      "name": "pycparser",
+      "version": "3.12",
+      "scope": "runtime",
+      "license": "BSD-3-Clause",
+      "source": "https://pypi.org/project/pycparser/3.12/",
+      "metadata": {
+        "expression": "BSD-3-Clause",
+        "license": null,
+        "classifiers": [],
+        "files": [
+          "LICENSE"
+        ]
+      }
+    },
+    {
       "name": "pygments",
       "version": "2.21.0",
       "scope": "dev",
@@ -140,6 +189,21 @@
         "classifiers": [],
         "files": [
           "AUTHORS",
+          "LICENSE"
+        ]
+      }
+    },
+    {
+      "name": "pyotp",
+      "version": "2.12.2",
+      "scope": "runtime",
+      "license": "MIT",
+      "source": "https://pypi.org/project/pyotp/2.12.2/",
+      "metadata": {
+        "expression": "MIT",
+        "license": null,
+        "classifiers": [],
+        "files": [
           "LICENSE"
         ]
       }
