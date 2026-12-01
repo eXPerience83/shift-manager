@@ -198,3 +198,27 @@ def test_absolute_expiration_with_recent_activity(staff):
     session[VERIFIED] = {**session[VERIFIED], "start": now - ABSOLUTE_SECONDS, "seen": now}
     session.save()
     assert b"You are signed in" not in client.get("/", secure=True).content
+
+
+@pytest.mark.django_db
+def test_https_sign_in_accepts_same_origin_referrer_and_denies_another_origin(staff):
+    user, credential, _, _ = staff
+    client = Client(enforce_csrf_checks=True)
+    page = client.get("/sign-in/", secure=True)
+    assert page.headers["Referrer-Policy"] == "same-origin"
+    payload = {"username": user.username, "password": credential}
+    token = page.cookies["csrftoken"].value
+    denied = client.post(
+        "/sign-in/",
+        payload,
+        secure=True,
+        headers={"X-CSRFToken": token, "Origin": "https://other.example.invalid"},
+    )
+    assert denied.status_code == 403
+    allowed = client.post(
+        "/sign-in/",
+        payload,
+        secure=True,
+        headers={"X-CSRFToken": token, "Referer": "https://testserver/sign-in/"},
+    )
+    assert allowed.url == "/sign-in/verify/"
