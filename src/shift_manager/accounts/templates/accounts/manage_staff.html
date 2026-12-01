@@ -1,0 +1,30 @@
+{% extends "shell.html" %}
+{% block content %}
+<section class="panel" aria-labelledby="heading">
+  <a href="{% url 'location-queue' store.pk %}">Back to queue</a>
+  <h1 id="heading">Agents at {{ store.name }}</h1>
+  <p>To change the roster, sign in again if your last verification was more than five minutes ago.</p>
+  <ul class="ticket-list">
+    {% for grant in grants %}
+      <li>
+        <span>{{ grant.user.username }}</span>
+        {% if grant.user_id != user.pk %}
+          <form method="post" action="{% url 'revoke-agent' store.pk grant.pk %}">
+            {% csrf_token %}
+            <button type="submit" aria-label="Remove {{ grant.user.username }} from this location">Remove access</button>
+          </form>
+        {% endif %}
+      </li>
+    {% empty %}
+      <li>No agents are assigned.</li>
+    {% endfor %}
+  </ul>
+  <h2>Create a new agent</h2>
+  <p>Ask the operator to provision the second factor before the agent signs in.</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Create agent</button>
+  </form>
+</section>
+{% endblock %}
