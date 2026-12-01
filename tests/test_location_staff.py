@@ -15,6 +15,7 @@ from shift_manager.accounts.models import (
     User,
 )
 from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.service import complete_service, enqueue, start_service
 
 
 @pytest.fixture
@@ -72,6 +73,11 @@ def test_admin_creates_and_revokes_only_local_agent_roles(local_admin):
 
     for blocked in (admin_role, external_grant):
         assert client.post(f"{path}{blocked.pk}/revoke/", secure=True).status_code == 404
+    entry = enqueue(agent, own.pk)
+    start_service(agent, own.pk, entry_id=entry.pk)
+    assert client.post(f"{path}{grant.pk}/revoke/", secure=True).status_code == 409
+    assert LocationGrant.objects.filter(pk=grant.pk).exists()
+    complete_service(agent, own.pk, entry_id=entry.pk)
     assert client.post(f"{path}{grant.pk}/revoke/", secure=True).status_code == 302
     assert not LocationGrant.objects.filter(pk=grant.pk).exists()
     assert User.objects.filter(pk=agent.pk).exists()

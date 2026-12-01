@@ -3,7 +3,7 @@
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
@@ -11,6 +11,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from shift_manager.accounts.models import Location, LocationGrant, LocationGrantEvent, User
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.models import Interaction
 
 
 class AgentForm(UserCreationForm):
@@ -73,6 +74,12 @@ def revoke_agent(request, location_id, grant_id):
     )
     if grant.user_id == request.user.pk:
         raise Http404
+    if Interaction.objects.filter(
+        entry__location=store, agent_id=grant.user_id, completed_at__isnull=True
+    ).exists():
+        return HttpResponse(
+            "Complete the agent's active tickets before removing access.", status=409
+        )
     LocationGrantEvent.objects.create(
         location=store,
         actor=request.user,
