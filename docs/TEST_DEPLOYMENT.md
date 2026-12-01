@@ -93,3 +93,27 @@ Use a trusted development environment with Codex and Playwright MCP for interact
 ## First rollout gate
 
 Host preflight, reviewed #5 baseline and applicable security/license gates, exact revision, private boundary or approved HTTPS access, synthetic-only data, and explicit operator approval. No production until #13 privacy/legal and production acceptance gates are met.
+
+## IONOS sizing and cost inputs
+
+Use Ubuntu 26.04 LTS amd64 with Docker Engine and Compose v2. IONOS documents an Ubuntu 26.04 + Docker image in its VPS panel. Verify the selected region and image in the actual order summary before any purchase. Record the OS image and installed tool versions at host preflight. Compare the smallest VPS against the actual application and image build measurements, including peak build RAM, disk for both images and temporary archives, recovery workspace, and margin during 34-store load. A capacity result for the currently approved lab is required before selecting a plan.
+
+| IONOS Spain advertised reference, checked 2026-12-01 | vCPU / RAM / NVMe | First 3 months | Listed regular price | Setup |
+| --- | --- | --- | --- | --- |
+| VPS S+ | 1 / 2 GB / 60 GB | €2/month | €5/month | €10 |
+| VPS M+ | 2 / 4 GB / 120 GB | €4/month | €12/month | €10 |
+
+These figures exclude VAT and optional costs. The displayed promotion plus setup totals €16 for S+ and €22 for M+ over the first three months, before tax. Verify renewal, commitment, region, tax, backup storage and any certificate or domain expense in the final offer. The public tariff pages show different configurations and promotion values by entry page. IONOS also documents restrictions on changing VPS+ plans, so verify migration options separately. No purchase or plan selection follows from these figures.
+
+[IONOS VPS tariffs](https://www.ionos.es/servidores/vps?ar=1) · [Ubuntu 26.04 + Docker image](https://www.ionos.es/ayuda/server-cloud-infrastructure/images-vps/reinstalar-imagen-vps/) · [Plan change restrictions](https://www.ionos.es/ayuda/infraestructuras-servidores-cloud/informacion-general-vps/informacion-importante-sobre-el-cambio-de-tu-pack-de-vps-a-una-gama-superior/)
+
+## Pilot acceptance record
+
+Record these result groups together in #14 for the exact integrated candidate SHA. Keep infrastructure details, certificate material and credentials in the authorized private record.
+
+| Gate | Evidence to record |
+| --- | --- |
+| Artifact admission | Commit, independent review, checks, both local image IDs, scanner version and database date, SBOM, and the owner decision in #9 for any residual risk on this exact environment. |
+| Clean rehearsal | Ubuntu and Docker versions, isolated ingress, HTTPS and socket permissions, migration state, recovery from independent encrypted backup, compatible rollback and observed durations. |
+| Browser use | Chromium flow under true HTTPS, installed Android and desktop launch, theme and keyboard behavior, worker update, offline logout and authenticated cache separation. |
+| Capacity and cost | Synthetic workload shape, same-store claim conflict, 34-store p95/errors, memory/disk/CPU peaks during build and serving, measured headroom, dated offers and rationale for the smallest viable VPS. |
