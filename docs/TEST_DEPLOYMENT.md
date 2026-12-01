@@ -226,6 +226,8 @@ compose_lab() {
 test -z "$(git status --porcelain)"
 test "$(git rev-parse HEAD)" = "$candidate_sha"
 compose_lab config --quiet
+config_digest=$(compose_lab config | sha256sum)
+printf 'Resolved Compose SHA-256: %s\n' "${config_digest%% *}"
 time compose_lab build db
 time compose_lab build app
 app_id=$(docker image inspect --format '{{.Id}}' "${lab_project}-app")
@@ -236,10 +238,14 @@ RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images 
 
 The strict scanner can return a blocking result and still produce complete reports in `$audit_root/shift-container-audit/reports`. Only treat a fully evaluated policy result with its final summary, exact source and image IDs, scanner/DB versions, both vulnerability JSON files and both SPDX reports as decision evidence. A failed, stale or partial scan blocks startup. The existing `--private-ci` option applies only to synthetic CI. Keep identifiers and host details in the private record. Obtain the maintainer's explicit scoped approval in #9 for any residuals before starting either affected service.
 
-In a separate shell step after approval, use the same `compose_lab` function and set `approved_app_id` and `approved_db_id` from the approval record. Keep the dedicated project exclusive during startup. The first command only creates containers. Verify that both are stopped and use the exact approved IDs before starting them. Check the app tag again directly before the one-off migration. An unexpected result stops the sequence.
+In a separate shell step after approval, use the same `compose_lab` function and set `approved_candidate_sha`, `approved_config_sha256`, `approved_app_id` and `approved_db_id` from the private approval record. The resolved Compose hash covers the effective settings without printing the secret values. Keep the dedicated project exclusive and its configuration unchanged during startup. Verify the approved checkout and effective settings before creating containers. Verify that both containers are stopped and use the exact approved IDs before starting them. Check the app tag again directly before the one-off migration. An unexpected result stops the sequence.
 
 ```bash
 set -euo pipefail
+test -z "$(git status --porcelain)"
+test "$(git rev-parse HEAD)" = "$approved_candidate_sha"
+config_digest=$(compose_lab config | sha256sum)
+test "${config_digest%% *}" = "$approved_config_sha256"
 compose_lab up --no-start --no-build --pull never
 app_container=$(compose_lab ps --all -q app)
 db_container=$(compose_lab ps --all -q db)
