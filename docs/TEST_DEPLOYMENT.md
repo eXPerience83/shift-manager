@@ -26,12 +26,15 @@ This read-only script records OS, architecture, memory, current filesystem free 
 
 Container CI encrypts a synthetic custom-format backup using GnuPG before restoring it into a fresh, separately named Compose project and volume. GnuPG runs independently of the images. The workflow verifies the migration state without applying migrations and checks the restored synthetic record. Its temporary passphrase, archive and decrypted staging file stay on the disposable runner.
 
-For the private VM use a unique restore project, separate credentials and a new volume. Keep the retained archive encrypted. Store an operator-generated high-entropy passphrase outside Git and separately from the archive and database. Verify the archive identity against the operator's separately retained checksum. The following commands assume the source and restore projects were already initialized for the approved candidate, and `passphrase_file`, `backup_file` and `restore_project` are set privately. Use the same reviewed Compose files for both projects.
+For the private VM use a unique restore project, separate credentials and a new volume. Keep the retained archive encrypted. Store an operator-generated high-entropy passphrase outside Git and separately from the archive and database. Verify the archive identity against the operator's separately retained checksum. The following commands assume the source project is running the approved candidate. Set `source_project`, `source_env`, `restore_project`, `restore_env`, `passphrase_file` and `backup_file` privately. Prepare the restore environment file with its own database passwords and Django session secret, and the separately held MFA encryption key needed by the restored seeds. Clear conflicting Compose variable exports before running the commands. Ensure `restore_project` names a new project with no existing containers or volumes.
 
 ```bash
 set -euo pipefail
 umask 077
-docker compose exec -T db sh -ec '
+source_compose() {
+  docker compose --env-file "$source_env" -f compose.yaml -p "$source_project" "$@"
+}
+source_compose exec -T db sh -ec '
   PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_dump -h 127.0.0.1 \
     -U shift_app -d "$POSTGRES_DB" --format=custom --no-owner --no-acl
 ' | gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 \
@@ -39,20 +42,30 @@ docker compose exec -T db sh -ec '
 sha256sum -- "$backup_file"
 ```
 
-Record the successful dump and encryption. Before restore, verify the recorded checksum and the target project name, volume, candidate image and database owner. Decrypt into a permission-restricted scratch directory and check that decryption succeeds before sending any bytes to PostgreSQL.
+Record the successful dump and encryption. Before restore, verify the recorded checksum and the fresh target project and volume. Reuse the exact running image IDs through project-local aliases and start only PostgreSQL. Its first startup initializes the new database and owner with the restore environment. Run the following in the same shell as the source helper. The restore application runs temporarily and publishes no ports.
 
 ```bash
 set -euo pipefail
 umask 077
+restore_compose() {
+  docker compose --env-file "$restore_env" -f compose.yaml -p "$restore_project" "$@"
+}
+restore_compose config --quiet
+for service in db app; do
+  container="$(source_compose ps -q "$service")"
+  candidate="$(docker inspect --format '{{.Image}}' "$container")"
+  docker image tag "$candidate" "${restore_project}-${service}"
+done
+restore_compose up -d --no-build --wait --wait-timeout 90 db
 restore_dir="$(mktemp -d)"
 trap 'rm -rf -- "$restore_dir"' EXIT
 gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --output "$restore_dir/db.dump" \
   --decrypt "$backup_file" 3< "$passphrase_file"
-docker compose -p "$restore_project" exec -T db sh -ec '
+restore_compose exec -T db sh -ec '
   PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_restore -h 127.0.0.1 \
     -U shift_app -d "$POSTGRES_DB" --single-transaction --exit-on-error --no-owner --no-acl
 ' < "$restore_dir/db.dump"
-docker compose -p "$restore_project" run --rm --no-deps app python -m django migrate --check
+restore_compose run --rm --no-deps app python -m django migrate --check
 ```
 
 Use a temporary app container to check synthetic counts and scoped operations on the restored database. Record restore duration and evidence. Keep the original database volume intact. Roll back an app image against its current database only when their schema compatibility was tested. If a rollback requires a backup, restore to a fresh volume, verify the expected data-loss window and confirm the switch with the operator.

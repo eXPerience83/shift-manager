@@ -79,21 +79,22 @@ jobs:
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
       - name: Restore encrypted synthetic backup into a separate project
         run: |
+          set -euo pipefail
           umask 077
           recovery="$(mktemp -d "${RUNNER_TEMP}/shift-backup.XXXXXX")"
           export GNUPGHOME="$recovery/gnupg"
-          install -d -m 700 "$GNUPGHOME"
-          gpg --version | sed -n '1p'
-          openssl rand -hex 32 > "$recovery/passphrase"
           restore_project="${COMPOSE_PROJECT_NAME}-restore"
           cleanup() {
             local status=$?
             docker compose -p "$restore_project" down --volumes --remove-orphans || status=1
-            gpgconf --kill gpg-agent || status=1
+            if test -d "$GNUPGHOME"; then gpgconf --kill gpg-agent || status=1; fi
             rm -rf -- "$recovery" || status=1
             exit "$status"
           }
           trap cleanup EXIT
+          install -d -m 700 "$GNUPGHOME"
+          gpg --version | sed -n '1p'
+          openssl rand -hex 32 > "$recovery/passphrase"
           for service in db app; do
             container="$(docker compose ps -q "$service")"
             image="$(docker inspect --format '{{.Image}}' "$container")"
