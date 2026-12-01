@@ -65,7 +65,6 @@ No dates or stable release numbers are committed yet.
 
 ## Current execution checkpoint
 
-- #33 merged as `0488f15e37a8836f9aa1e17a0e382fb7719bec79`. Independent review caught a missing gosu coverage check. The fix passed the omission regression, original artifact replay and [hosted container audit](https://github.com/eXPerience83/shift-manager/actions/runs/46539072375).
-- #35 remains separate. Update to the current base and verify its validator run before considering integration.
-- #37 PWA shell passed initial hosted checks and independent review. Local Playwright Chromium verified 320/1280 px layouts, keyboard entry, themes, exact four-asset cache, browser installability and offline fallback. Actual device installation, update and authenticated logout checks are still pending. Reassess the CI image policy against this functional change as part of reviewing the refreshed PR.
-- #38 introduces scoped location roles and has PostgreSQL acceptance in CI. Next functional work is #8 MFA/session setup and #6 transactional queue. Use owning issues for per-PR evidence. Start off-CI review with the critical libxml2 DB finding and keep license grouping in #9.
+- Functional pilot integrated through #42, #47 and #49, with hosted PostgreSQL tests and a local HTTPS browser smoke. The latter used a temporary SQLite fixture. #44 supplies separate fictional agent, coordinator and local administrator identities.
+- #43 runs the original Django rule with pinned offline Opengrep. #33 and #41 retain the OCI evidence and exact synthetic-CI security scope. Track off-CI review and the grouped residuals in #9.
+- #14 holds the live progress and remaining acceptance. #46 configures the socket boundary for the private HTTPS proxy. Complete encrypted recovery, rollback, physical install and measured 34-store load on the authorized VM before selecting a VPS.
