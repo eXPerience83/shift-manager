@@ -15,6 +15,8 @@ from shift_manager.accounts.permissions import locations_for
 @pytest.mark.django_db
 def test_seed_requires_confirmation_and_preserves_a_negative_control():
     staff = User.objects.create_user(username="synthetic-operator")
+    coordinator = User.objects.create_user(username="synthetic-coordinator")
+    admin = User.objects.create_user(username="synthetic-admin")
     with pytest.raises(CommandError, match="confirm synthetic seeding"):
         call_command("seed_pilot", agent=staff.username, locations=2, stdout=StringIO())
     assert not Organization.objects.exists()
@@ -45,3 +47,8 @@ def test_seed_requires_confirmation_and_preserves_a_negative_control():
         "Synthetic Store 01",
         "Synthetic Store 02",
     ]
+    assert locations_for(coordinator, roles=[LocationGrant.Role.COORDINATOR]).count() == 2
+    assert (
+        locations_for(admin, roles=[LocationGrant.Role.LOCATION_ADMIN]).get().name
+        == "Synthetic Store 01"
+    )

@@ -12,6 +12,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--agent", required=True, help="Existing synthetic staff username.")
+        parser.add_argument("--coordinator", help="Existing synthetic coordinator username.")
+        parser.add_argument(
+            "--location-admin", help="Existing synthetic first-store admin username."
+        )
         parser.add_argument("--locations", type=int, default=2, choices=range(1, 35))
         parser.add_argument("--confirm-synthetic", action="store_true")
 
@@ -24,7 +28,12 @@ class Command(BaseCommand):
                 "Use the dedicated shift_test database and confirm synthetic seeding."
             )
         try:
-            self._seed(options["agent"], options["locations"])
+            self._seed(
+                options["agent"],
+                options["coordinator"],
+                options["location_admin"],
+                options["locations"],
+            )
         except IntegrityError as error:
             raise CommandError(
                 "Pilot seeding was rolled back after a database conflict."
@@ -34,31 +43,52 @@ class Command(BaseCommand):
         )
 
     @transaction.atomic
-    def _seed(self, username, count):
+    def _seed(self, agent_name, coordinator_name, admin_name, count):
+        if not 1 <= count <= 34:
+            raise CommandError("Choose between 1 and 34 locations.")
         if Organization.objects.exists():
             raise CommandError("The pilot command requires an empty organization inventory.")
-        agent = (
-            User.objects.filter(
-                username=username,
+        names = [name for name in (agent_name, coordinator_name, admin_name) if name is not None]
+        if len(set(names)) != len(names):
+            raise CommandError("Use a distinct synthetic identity for each test role.")
+        accounts = {
+            user.username: user
+            for user in User.objects.filter(
+                username__in=names,
                 username__startswith="synthetic-",
                 is_active=True,
                 is_staff=False,
                 is_superuser=False,
             )
             .select_for_update()
-            .first()
-        )
-        if agent is None:
-            raise CommandError("Create an active, unprivileged synthetic staff identity first.")
+            .order_by("pk")
+        }
+        if accounts.keys() != set(names):
+            raise CommandError("Create active, unprivileged synthetic staff identities first.")
 
         organization = Organization.objects.create(name="Fictional Stores A")
         locations = Location.objects.bulk_create(
             Location(organization=organization, name=f"Synthetic Store {number:02}")
             for number in range(1, count + 1)
         )
-        LocationGrant.objects.bulk_create(
-            LocationGrant(user=agent, location=location, role=LocationGrant.Role.AGENT)
+        role = LocationGrant.Role
+        grants = [
+            LocationGrant(user=accounts[agent_name], location=location, role=role.AGENT)
             for location in locations
-        )
+        ]
+        if coordinator_name:
+            grants.extend(
+                LocationGrant(
+                    user=accounts[coordinator_name], location=location, role=role.COORDINATOR
+                )
+                for location in locations
+            )
+        if admin_name:
+            grants.append(
+                LocationGrant(
+                    user=accounts[admin_name], location=locations[0], role=role.LOCATION_ADMIN
+                )
+            )
+        LocationGrant.objects.bulk_create(grants)
         other = Organization.objects.create(name="Fictional Stores B")
         Location.objects.create(organization=other, name="Synthetic Control")
