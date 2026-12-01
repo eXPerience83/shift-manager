@@ -24,9 +24,13 @@ def _location(user, location_id, *, roles, lock=False):
     if lock:
         locations = locations.select_for_update()
     try:
-        return locations.get(pk=location_id)
+        location = locations.get(pk=location_id)
     except Location.DoesNotExist as error:
         raise PermissionDenied from error
+    # The lock statement may have waited while a grant was revoked.
+    if lock and not locations_for(user, roles=roles).filter(pk=location_id).exists():
+        raise PermissionDenied
+    return location
 
 
 def entries_for(user, location_id):

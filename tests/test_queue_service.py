@@ -2,12 +2,14 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import close_old_connections, connection, connections
 
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.permissions import locations_for
 from shift_manager.queue.models import Interaction
 from shift_manager.queue.service import (
     QueueConflict,
@@ -121,3 +123,20 @@ def test_two_postgresql_connections_cannot_claim_the_same_ticket(stores):
         results = list(pool.map(claim, agents))
     assert results.count(None) == 1
     assert Interaction.objects.get(entry=entry).pk in results
+
+
+@pytest.mark.django_db
+def test_queue_write_rechecks_grant_after_location_lock(stores):
+    store, _, _ = stores
+    actor = staff("synthetic-agent", store)
+    entry = enqueue(actor, store.pk)
+    allowed_before_lock = locations_for(actor, roles=[LocationGrant.Role.AGENT])
+    with (
+        patch(
+            "shift_manager.queue.service.locations_for",
+            side_effect=[allowed_before_lock, Location.objects.none()],
+        ),
+        pytest.raises(PermissionDenied),
+    ):
+        start_service(actor, store.pk, entry_id=entry.pk)
+    assert not Interaction.objects.filter(entry=entry).exists()

@@ -24,11 +24,15 @@ def _admin_location(request, location_id, *, mutation=False):
         marker = request.session.get(VERIFIED)
         if not marker or not 0 <= session_time() - marker["start"] < 300:
             raise PermissionDenied("Sign out and sign back in to manage staff.")
-    allowed = locations_for(request.user, roles=[LocationGrant.Role.LOCATION_ADMIN])
+    roles = [LocationGrant.Role.LOCATION_ADMIN]
+    allowed = locations_for(request.user, roles=roles)
     locations = Location.objects.filter(pk__in=allowed.values("pk"))
     if mutation:
         locations = locations.select_for_update()
-    return get_object_or_404(locations, pk=location_id)
+    location = get_object_or_404(locations, pk=location_id)
+    if mutation and not locations_for(request.user, roles=roles).filter(pk=location_id).exists():
+        raise Http404
+    return location
 
 
 @never_cache
