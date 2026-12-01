@@ -1,0 +1,47 @@
+"""Keep pilot seeding explicitly scoped to fictional data."""
+
+from io import StringIO
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.permissions import locations_for
+
+
+@pytest.mark.django_db
+def test_seed_requires_confirmation_and_preserves_a_negative_control():
+    staff = User.objects.create_user(username="synthetic-operator")
+    with pytest.raises(CommandError, match="confirm synthetic seeding"):
+        call_command("seed_pilot", agent=staff.username, locations=2, stdout=StringIO())
+    assert not Organization.objects.exists()
+    # Substitute only the command's guard, leaving the connection on pytest's database.
+    pilot_settings = SimpleNamespace(DATABASES={"default": {"NAME": "shift_test"}})
+    with patch("shift_manager.queue.management.commands.seed_pilot.settings", pilot_settings):
+        call_command(
+            "seed_pilot",
+            agent=staff.username,
+            locations=2,
+            confirm_synthetic=True,
+            stdout=StringIO(),
+        )
+        with pytest.raises(CommandError, match="empty organization inventory"):
+            call_command(
+                "seed_pilot",
+                agent=staff.username,
+                locations=2,
+                confirm_synthetic=True,
+                stdout=StringIO(),
+            )
+    assert Location.objects.count() == 3
+    assert list(
+        locations_for(staff, roles=[LocationGrant.Role.AGENT])
+        .order_by("name")
+        .values_list("name", flat=True)
+    ) == [
+        "Synthetic Store 01",
+        "Synthetic Store 02",
+    ]
