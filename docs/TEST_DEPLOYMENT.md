@@ -29,18 +29,17 @@ sudo apt upgrade
 test ! -e /run/reboot-required || cat /run/reboot-required
 ```
 
-On a fresh host, create the dedicated operator without sudo or Docker access. Confirm the username is unused first. Run this in the console with the temporary public key supplied privately. The key permits an interactive shell and optional loopback HTTPS forwarding. Limit the key to 14 days or the shorter agreed window.
+On a fresh host, create the dedicated operator without sudo or Docker access. Confirm the username is unused first. Run this in the console with the temporary public key supplied privately. Store it in a root-managed file so the operator cannot extend its validity or add a second key. The key permits an interactive shell and optional loopback HTTPS forwarding. Limit the key to 14 days or the shorter agreed window.
 
 ```bash
 sudo adduser --disabled-password --gecos '' pilot-ops
-sudo install -d -m 700 -o pilot-ops -g pilot-ops /home/pilot-ops/.ssh
+sudo install -d -m 0755 -o root -g root /etc/ssh/shift-pilot-keys
+sudo install -m 0644 -o root -g root /dev/null /etc/ssh/shift-pilot-keys/pilot-ops
 read -r -p 'Paste temporary SSH public key: ' pilot_pubkey
 printf '%s\n' "$pilot_pubkey" | ssh-keygen -lf /dev/stdin
 expiry=$(date -u -d '+14 days' +%Y%m%d%H%M%SZ)
 printf 'restrict,pty,port-forwarding,permitopen="127.0.0.1:8443",expiry-time="%s" %s\n' \
-  "$expiry" "$pilot_pubkey" | sudo tee /home/pilot-ops/.ssh/authorized_keys >/dev/null
-sudo chown pilot-ops:pilot-ops /home/pilot-ops/.ssh/authorized_keys
-sudo chmod 600 /home/pilot-ops/.ssh/authorized_keys
+  "$expiry" "$pilot_pubkey" | sudo tee /etc/ssh/shift-pilot-keys/pilot-ops >/dev/null
 unset pilot_pubkey
 ```
 
@@ -50,6 +49,7 @@ Add an account-specific OpenSSH snippet. Check effective settings with `sshd -T 
 sudo tee /etc/ssh/sshd_config.d/20-shift-pilot.conf >/dev/null <<'SSH_CONFIG'
 Match User pilot-ops
     AuthenticationMethods publickey
+    AuthorizedKeysFile /etc/ssh/shift-pilot-keys/%u
     PasswordAuthentication no
     KbdInteractiveAuthentication no
     AllowTcpForwarding local
@@ -62,7 +62,7 @@ SSH_CONFIG
 sudo sshd -t
 read -r -p 'Authorized Remote Dev source IP: ' ssh_source
 sudo sshd -T -C "user=pilot-ops,host=localhost,addr=$ssh_source" |
-  grep -E '^(authenticationmethods|passwordauthentication|kbdinteractiveauthentication|allowtcpforwarding|allowstreamlocalforwarding|permitopen) '
+  grep -E '^(authenticationmethods|authorizedkeysfile|passwordauthentication|kbdinteractiveauthentication|allowtcpforwarding|allowstreamlocalforwarding|permitopen) '
 # Inspect the effective settings above before reloading:
 sudo systemctl reload ssh
 ```
@@ -342,7 +342,7 @@ The reported lab resources are 1 vCore, 2 GB RAM and 60 GB NVMe on Linux S+ in t
 
 Run 2-store and 34-store profiles in separate projects. The existing load mode uses one authenticated session and can submit simultaneous requests across stores. Record that as one user with concurrent requests. Also run a small representative multi-user exercise with distinct temporary accounts from separate sessions, staggered normal actions and an intentional same-ticket claim race. Record achieved concurrency, p95, 4xx conflicts separately from unexpected responses, CPU, RAM, swap and disk high-water marks; verify no duplicate assignment, cross-scope visibility, loss, or OOM. Record any S+ limitation before proposing changes.
 
-For an update take a verified encrypted backup, retain current approved images and env, and build/scan the new candidate before a separate approval. Compare migrations before applying. Roll back the previous images against the current volume only where tested compatible; otherwise restore to a fresh volume using the backup and record the recovery point. The private HTTPS Compose overlay bounds app and DB logs using the local driver at 5 MB per file and three files per service container. It disables automatic restart. Perform any restart test manually during the approved window and stop the project at expiry. Review OS journal retention and keep only redacted evidence. At teardown stop the named project without deleting its volumes until the verified backup and disposal are approved. Remove only project-owned images, volumes and staging files after that review. Revoke test accounts and sessions, remove the temporary SSH key, remove Docker group membership and terminate its sessions. Remove temporary firewall access and client CA trust. If a clean reinstall becomes necessary, verify authorized backup/disposal and console access first, then the maintainer selects the intended Ubuntu image in IONOS and verifies the new host fingerprint before reusing any connection.
+For an update take a verified encrypted backup, retain current approved images and env, and build/scan the new candidate before a separate approval. Compare migrations before applying. Roll back the previous images against the current volume only where tested compatible; otherwise restore to a fresh volume using the backup and record the recovery point. The private HTTPS Compose overlay bounds app and DB logs using the local driver at 5 MB per file and three files per service container. It disables automatic restart. Perform any restart test manually during the approved window and stop the project at expiry. Review OS journal retention and keep only redacted evidence. At teardown stop the named project without deleting its volumes until the verified backup and disposal are approved. Remove only project-owned images, volumes and staging files after that review. Revoke test accounts and sessions, remove the root-managed `/etc/ssh/shift-pilot-keys/pilot-ops` file, remove any Docker group membership and terminate the account’s active sessions. Key expiry applies to new logins only. Remove temporary firewall access and client CA trust. If a clean reinstall becomes necessary, verify authorized backup/disposal and console access first, then the maintainer selects the intended Ubuntu image in IONOS and verifies the new host fingerprint before reusing any connection.
 
 ## Pilot acceptance record
 
