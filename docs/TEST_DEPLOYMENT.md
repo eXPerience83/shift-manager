@@ -72,6 +72,8 @@ Use a temporary app container to check synthetic counts and scoped operations on
 
 ## Capture rehearsal measurements
 
+When using the Playwright load mode with a private test CA, configure both the browser and the Node.js request client to trust that CA. Use the approved host CA store or point `NODE_EXTRA_CA_CERTS` to the verified CA PEM before the Node process starts. Keep certificate verification enabled.
+
 Record the build wall time and peak host RAM in a clean checkout. Use `docker stats --no-stream` for app and database CPU and resident memory at idle and during the test, and `docker system df` and `df -h` for images, volumes and host free space before and after the build. Include temporary image and backup storage in sizing. Record the PostgreSQL restore wall time separately.
 
 Test the operator walkthrough on a small synthetic setup first. Then test transactions across 34 fictional operating locations. Record fixture count, concurrent users, completed operations, p95 response latency and errors for each run. Include simultaneous claims at one location and separate activity at other locations. Record expected conflict responses separately from server errors. A sizing recommendation requires the absence of duplicate assignment, cross-site disclosure, OOM or data loss and measured headroom for both serving and building locally. Offer and cost checks belong in the dated final #14 report.
