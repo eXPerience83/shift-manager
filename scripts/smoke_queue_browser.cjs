@@ -19,6 +19,78 @@ async function assertCredentialOrigin(page, expected, path) {
   assert.equal(new URL(target).origin, expected);
 }
 
+async function measureStores(page, context, origin, rounds, concurrency) {
+  const links = await page.locator(".location-list a").evaluateAll((anchors) =>
+    anchors.map((anchor) => anchor.href)
+  );
+  assert.equal(links.length, concurrency, "Seed the requested number of synthetic locations.");
+  for (const link of links) {
+    const target = new URL(link);
+    assert.equal(target.origin, origin);
+    assert.match(target.pathname, /^\/queue\/\d+\/$/);
+  }
+  const cookie = (await context.cookies(origin)).find((item) => item.name === "csrftoken");
+  assert(cookie, "Signed-in session has no CSRF cookie.");
+  const times = [];
+  let conflicts = 0;
+  let completed = 0;
+  async function request(target, form) {
+    const start = performance.now();
+    const response = form
+      ? await context.request.post(target, {
+        form, maxRedirects: 0, headers: { Origin: origin, "X-CSRFToken": cookie.value },
+      })
+      : await context.request.get(target, { maxRedirects: 0 });
+    times.push(performance.now() - start);
+    return response;
+  }
+  async function runStore(target, race) {
+    const initial = await request(target);
+    assert.equal(initial.status(), 200);
+    assert.match(await initial.text(), /No active tickets\./);
+    await initial.dispose();
+    const added = await request(target, { action: "enqueue" });
+    assert.equal(added.status(), 302);
+    await added.dispose();
+    const claims = await Promise.all(
+      Array.from({ length: race ? 2 : 1 }, () => request(target, { action: "start" }))
+    );
+    assert.deepEqual(claims.map((response) => response.status()).sort(), race ? [302, 409] : [302]);
+    if (race) conflicts += 1;
+    await Promise.all(claims.map((response) => response.dispose()));
+    const active = await request(target);
+    assert.equal(active.status(), 200);
+    const entry = await page.evaluate((html) => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const finish = doc.querySelectorAll('button[value="finish"]');
+      if (finish.length !== 1) return null;
+      return finish[0].form.querySelector('input[name="entry"]').value;
+    }, await active.text());
+    assert.match(entry || "", /^\d+$/);
+    await active.dispose();
+    const finished = await request(target, { action: "finish", entry });
+    assert.equal(finished.status(), 302);
+    await finished.dispose();
+    completed += 1;
+  }
+  const start = performance.now();
+  for (let round = 0; round < rounds; round += 1) {
+    const results = await Promise.allSettled(links.map((target, i) => runStore(target, i === 0)));
+    assert(results.every((result) => result.status === "fulfilled"), "Synthetic load transaction failed.");
+  }
+  const wallMs = performance.now() - start;
+  times.sort((a, b) => a - b);
+  console.log(JSON.stringify({
+    locations: concurrency,
+    rounds,
+    completed,
+    requests: times.length,
+    expectedClaimConflicts: conflicts,
+    wallMs: Math.round(wallMs),
+    p95Ms: Math.round(times[Math.ceil(times.length * 0.95) - 1]),
+  }));
+}
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -26,6 +98,10 @@ async function smoke() {
   const password = required("SHIFT_SMOKE_PASSWORD");
   const seed = required("SHIFT_SMOKE_TOTP_SEED");
   const location = required("SHIFT_SMOKE_LOCATION");
+  const rounds = Number(process.env.SHIFT_SMOKE_LOAD_ROUNDS || 0);
+  const stores = Number(process.env.SHIFT_SMOKE_LOAD_STORES || 2);
+  assert(Number.isInteger(rounds) && rounds >= 0 && rounds <= 25, "Invalid synthetic load rounds.");
+  assert(Number.isInteger(stores) && stores >= 1 && stores <= 34, "Invalid synthetic location count.");
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
@@ -49,6 +125,7 @@ async function smoke() {
     await page.getByLabel("Code", { exact: true }).fill(code);
     await page.getByRole("button", { name: "Verify" }).click();
     await page.getByRole("link", { name: "Open the queue" }).click();
+    if (rounds) await measureStores(page, context, url.origin, rounds, stores);
     await page.getByRole("link", { name: location }).click();
     const queueUrl = page.url();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
