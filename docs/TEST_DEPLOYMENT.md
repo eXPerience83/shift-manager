@@ -34,7 +34,7 @@ umask 077
 docker compose exec -T db sh -ec '
   PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_dump -h 127.0.0.1 \
     -U shift_app -d "$POSTGRES_DB" --format=custom --no-owner --no-acl
-' | gpg --batch --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 \
+' | gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 \
   --symmetric --output "$backup_file" 3< "$passphrase_file"
 sha256sum -- "$backup_file"
 ```
@@ -46,7 +46,7 @@ set -euo pipefail
 umask 077
 restore_dir="$(mktemp -d)"
 trap 'rm -rf -- "$restore_dir"' EXIT
-gpg --batch --pinentry-mode loopback --passphrase-fd 3 --output "$restore_dir/db.dump" \
+gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --output "$restore_dir/db.dump" \
   --decrypt "$backup_file" 3< "$passphrase_file"
 docker compose -p "$restore_project" exec -T db sh -ec '
   PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_restore -h 127.0.0.1 \

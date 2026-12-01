@@ -102,9 +102,9 @@ jobs:
           docker compose exec -T db sh -ec '
             PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_dump -h 127.0.0.1 \
               -U shift_app -d "$POSTGRES_DB" --format=custom --no-owner --no-acl
-          ' | gpg --batch --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 \
+          ' | gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 \
             --symmetric --output "$recovery/backup.gpg" 3< "$recovery/passphrase"
-          gpg --batch --pinentry-mode loopback --passphrase-fd 3 --output "$recovery/restore.dump" \
+          gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --output "$recovery/restore.dump" \
             --decrypt "$recovery/backup.gpg" 3< "$recovery/passphrase"
           test -s "$recovery/restore.dump"
           docker compose -p "$restore_project" up -d --no-build --wait --wait-timeout 90 db
