@@ -12,6 +12,7 @@ function required(name) {
 }
 
 async function assertCredentialOrigin(page, expected, path) {
+  await page.waitForURL(new URL(path, expected).href, { timeout: 10000 });
   const current = new URL(page.url());
   assert.equal(current.origin, expected);
   assert.equal(current.pathname, path);
@@ -117,7 +118,7 @@ async function smoke() {
     await page.getByRole("link", { name: "Staff sign-in" }).click();
     await assertCredentialOrigin(page, url.origin, "/sign-in/");
     await page.getByLabel("Username").fill(username);
-    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByLabel(/^Password:?$/).fill(password);
     await page.getByRole("button", { name: "Continue" }).click();
 
     // Start near the beginning of a TOTP period to leave time for submission.
@@ -129,7 +130,7 @@ async function smoke() {
       { input: seed, encoding: "utf8" },
     ).trim();
     await assertCredentialOrigin(page, url.origin, "/sign-in/verify/");
-    await page.getByLabel("Code", { exact: true }).fill(code);
+    await page.getByLabel(/^Code:?$/).fill(code);
     await page.getByRole("button", { name: "Verify" }).click();
     await page.getByRole("link", { name: "Open the queue" }).click();
     if (rounds) await measureStores(page, context, url.origin, rounds, stores);
