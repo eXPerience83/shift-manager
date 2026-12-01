@@ -283,13 +283,21 @@ source_compose exec -T db sh -ec '
 sha256sum -- "$backup_file"
 ```
 
-Record the successful dump and encryption. Before restore, verify the recorded checksum and the fresh target project and volume. Reuse the exact running image IDs through project-local aliases and start only PostgreSQL. Its first startup initializes the new database and owner with the restore environment. Run the following in the same shell as the source helper. The restore application runs temporarily and publishes no ports.
+Record the successful dump and encryption. Before restore, verify the recorded checksum and the fresh target project and volume. Reuse the exact running image IDs through project-local aliases and start only PostgreSQL. Its first startup initializes the new database and owner with the restore environment. Run the following in the same shell as the source helper. The restore database requires a manual start, including after a VPS reboot. The restore application runs temporarily and publishes no ports.
 
 ```bash
 set -euo pipefail
 umask 077
+restore_dir="$(mktemp -d)"
+trap 'rm -rf -- "$restore_dir"' EXIT
+cat > "$restore_dir/compose.restore.yaml" <<'RESTORE_COMPOSE'
+services:
+  db:
+    restart: "no"
+RESTORE_COMPOSE
 restore_compose() {
-  docker compose --env-file "$restore_env" -f compose.yaml -p "$restore_project" "$@"
+  docker compose --env-file "$restore_env" -p "$restore_project" \
+    -f compose.yaml -f "$restore_dir/compose.restore.yaml" "$@"
 }
 restore_compose config --quiet
 for service in db app; do
@@ -298,8 +306,6 @@ for service in db app; do
   docker image tag "$candidate" "${restore_project}-${service}"
 done
 restore_compose up -d --no-build --wait --wait-timeout 90 db
-restore_dir="$(mktemp -d)"
-trap 'rm -rf -- "$restore_dir"' EXIT
 gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --output "$restore_dir/db.dump" \
   --decrypt "$backup_file" 3< "$passphrase_file"
 restore_compose exec -T db sh -ec '
