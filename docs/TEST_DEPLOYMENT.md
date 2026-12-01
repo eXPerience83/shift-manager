@@ -53,6 +53,7 @@ Match User pilot-ops
     PasswordAuthentication no
     KbdInteractiveAuthentication no
     AllowTcpForwarding local
+    AllowStreamLocalForwarding no
     PermitOpen 127.0.0.1:8443
     AllowAgentForwarding no
     X11Forwarding no
@@ -61,7 +62,7 @@ SSH_CONFIG
 sudo sshd -t
 read -r -p 'Authorized Remote Dev source IP: ' ssh_source
 sudo sshd -T -C "user=pilot-ops,host=localhost,addr=$ssh_source" |
-  grep -E '^(authenticationmethods|passwordauthentication|kbdinteractiveauthentication|allowtcpforwarding|permitopen) '
+  grep -E '^(authenticationmethods|passwordauthentication|kbdinteractiveauthentication|allowtcpforwarding|allowstreamlocalforwarding|permitopen) '
 # Inspect the effective settings above before reloading:
 sudo systemctl reload ssh
 ```
@@ -195,7 +196,7 @@ sudo systemctl restart nginx
 sudo ss -ltn
 ```
 
-For the setup tunnel run `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443` with the same identity and strict host verification as above. The browser URL must still match a certificate SAN. Use an approved test hostname resolved to local loopback with a matching DNS SAN, or use the allowlisted IP SAN path for the acceptance tests. Verify the HTTPS chain, secure CSRF cookie and no-store, then confirm normal and forged-scheme HTTP sign-in requests to `127.0.0.1:8000` both return 403. Validate socket ownership and exact loopback publication. Keep the existing authentication limits and record any 429 responses separately in the measured test. Use bounded Ubuntu log rotation for error logs and keep credentials out of evidence.
+For the setup tunnel run `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443` with the same identity and strict host verification as above. For a CLI probe with an IP SAN, preserve the URL and direct only the connection to the tunnel using `curl --cacert lab-ca.pem --connect-to "$lab_address:443:127.0.0.1:8443" "https://$lab_address/sign-in/"`. Use the allowlisted IP SAN origin for physical browser tests. Verify the HTTPS chain, secure CSRF cookie and no-store, then confirm normal and forged-scheme HTTP sign-in requests to `127.0.0.1:8000` both return 403. Validate socket ownership and exact loopback publication. Keep the existing authentication limits and record any 429 responses separately in the measured test. Use bounded Ubuntu log rotation for error logs and keep credentials out of evidence.
 
 [NGINX proxy syntax](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) · [NGINX request limiting](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html)
 
@@ -204,6 +205,7 @@ For the setup tunnel run `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443` with the same
 After authorized SSH, use the public repository URL below and the exact approved SHA provided in #14. Run the existing `scripts/check-test-host.sh` as the intended Docker operator.
 
 ```bash
+set -euo pipefail
 read -r -p 'Approved candidate SHA: ' candidate_sha
 git clone --branch main --single-branch https://github.com/eXPerience83/shift-manager.git
 cd shift-manager
@@ -212,6 +214,7 @@ bash scripts/check-test-host.sh
 ``` Confirm Ubuntu 26.04 amd64, DRAM, swap, Docker filesystem capacity, time synchronization and networking. Share only redacted outputs. Use the clean exact reviewed commit and private env file. Follow [CONTAINERS.md](CONTAINERS.md) for the secrets contract, but stop before its startup commands until the next gate has passed. In a private shell, generate independent values with `openssl rand -hex 32` for the Django secret and each DB password and `openssl rand -base64 32 | tr '+/' '-_'` for the Fernet key. Store them in the mode-0600 env file outside the checkout and preserve the MFA key separately from the retained data backup.
 
 ```bash
+set -euo pipefail
 umask 077
 # From the approved checkout. Set the private env path and a dedicated project name.
 compose_lab() {
@@ -219,7 +222,7 @@ compose_lab() {
     -f compose.yaml -f compose.private-https.yaml "$@"
 }
 test -z "$(git status --porcelain)"
-git rev-parse HEAD
+test "$(git rev-parse HEAD)" = "$candidate_sha"
 compose_lab config --quiet
 time compose_lab build db
 time compose_lab build app
@@ -229,9 +232,28 @@ audit_root=$(mktemp -d)
 RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images "$app_id" "$db_id"
 ```
 
-The strict scanner can return a blocking result and still produce complete reports in `$audit_root/shift-container-audit/reports`. A failed or partial scan blocks startup. The existing `--private-ci` option applies only to synthetic CI. Record the SHA, local image IDs, scanner/DB versions, SPDX and exact findings outside the public infrastructure record. Obtain the maintainer's explicit scoped approval in #9 for any residuals before starting either affected service. Use `--no-build` on startup and immediately recheck both IDs against the approved scan.
+The strict scanner can return a blocking result and still produce complete reports in `$audit_root/shift-container-audit/reports`. Only treat a fully evaluated policy result with its final summary, exact source and image IDs, scanner/DB versions, both vulnerability JSON files and both SPDX reports as decision evidence. A failed, stale or partial scan blocks startup. The existing `--private-ci` option applies only to synthetic CI. Keep identifiers and host details in the private record. Obtain the maintainer's explicit scoped approval in #9 for any residuals before starting either affected service.
 
-Once approved: `compose_lab up -d --no-build --pull never --wait db`, `compose_lab run --rm --no-deps --pull never app python -m django migrate --noinput`, then `compose_lab up -d --no-build --pull never --wait app`. Confirm liveness, DB readiness, proxy HTTPS, mounts and actual container image IDs. Seed only fictional accounts and stores per CONTAINERS.md. Exercise restart with the same volume before encrypted recovery. Keep backup and recovery time separate from startup time.
+In a separate shell step after approval, use the same `compose_lab` function and set `approved_app_id` and `approved_db_id` from the approval record. Keep the dedicated project exclusive during startup. The first command only creates containers. Verify that both are stopped and use the exact approved IDs before starting them. Check the app tag again directly before the one-off migration. An unexpected result stops the sequence.
+
+```bash
+set -euo pipefail
+compose_lab up --no-start --no-build --pull never
+app_container=$(compose_lab ps --all -q app)
+db_container=$(compose_lab ps --all -q db)
+test "$(docker inspect --format '{{.State.Status}}:{{.Image}}' "$app_container")" = "created:$approved_app_id"
+test "$(docker inspect --format '{{.State.Status}}:{{.Image}}' "$db_container")" = "created:$approved_db_id"
+compose_lab start --wait --wait-timeout 90 db
+test "$(docker image inspect --format '{{.Id}}' "${lab_project}-app")" = "$approved_app_id"
+compose_lab run --rm --no-deps --pull never app python -m django migrate --noinput
+compose_lab start --wait --wait-timeout 90 app
+curl -fsS http://127.0.0.1:8000/health/live/
+curl -fsS http://127.0.0.1:8000/health/ready/
+```
+
+Confirm liveness, DB readiness, proxy HTTPS, mounts and actual container image IDs. Seed only fictional accounts and stores per CONTAINERS.md. Exercise restart with the same volume before encrypted recovery. Keep backup and recovery time separate from startup time.
+
+[Compose up without starting](https://docs.docker.com/reference/cli/docker/compose/up/) · [Compose start with health wait](https://docs.docker.com/reference/cli/docker/compose/start/)
 
 ## Recovery rehearsal
 
