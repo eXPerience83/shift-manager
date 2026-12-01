@@ -1,6 +1,7 @@
 # Optional layer for a host TLS proxy connected through the private Unix socket.
 services:
   app:
+    restart: "no"
     environment:
       SHIFT_MANAGER_USE_PROXY_SOCKET: "1"
     volumes:
@@ -9,3 +10,11 @@ services:
         target: /run/shift-manager-proxy
         bind:
           create_host_path: false
+    logging: &bounded-lab-logs
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "3"
+  db:
+    restart: "no"
+    logging: *bounded-lab-logs

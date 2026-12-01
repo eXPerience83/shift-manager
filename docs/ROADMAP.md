@@ -18,34 +18,29 @@ This is the single ordered development roadmap, not a release commitment or stat
 
 Foundation PRs #11, #4, #17 and #20 are merged; hosted Renovate discovery is evidenced by #19 and #18. Test deployment preparation may precede the executable runtime foundation, but actual deployment remains gated on it. Do not treat the order as permission to merge. Verify live base and exact-head checks every time. Avoid parallel conflicting writes; no stacked PRs required.
 
-## READY_FOR_IONOS execution milestone
+## IONOS_PILOT_VALIDATED
 
-The maintainer approved implementation for a private synthetic pilot and individual guarded squash merges under AGENTS.md. Stop when the candidate and runbook are ready for a separate decision to contract and install an IONOS VPS. No purchases, external deployments, image publication or production data are included.
+The earlier `READY_FOR_IONOS` plan prepared a private synthetic pilot and proposed an intermediate TrueNAS rehearsal. On 2026-12-01 the maintainer confirmed the purchase of an IONOS S+ and replaced that rehearsal with the contracted VPS as the sole temporary, isolated laboratory. The contract, host access, host setup, exact-image risk decision, and service startup remain distinct decisions. #14 owns the live status and [installation procedure](TEST_DEPLOYMENT.md). #9 owns residual-risk and license evidence.
 
-| Priority | Owning issues | Deliverable |
+| Sequence | Owning issues | Deliverable |
 | --- | --- | --- |
-| P0, concurrent | #1, #3, #5, #9, #10 | Reconcile baseline evidence, review #33 on its current head and handle the validator-only #35 separately. Evaluate residual OCI findings for each intended environment. Compare Opengrep and Semgrep CE with pinned, license-reviewed rules and synthetic positive and negative fixtures, then retain one engine. Keep CodeQL on hold. |
-| P1, concurrent | #7, #8, #6 | Django-rendered responsive shell, themes and installable PWA with private content excluded from caches. Password, TOTP and recovery, account lifecycle, roles and a tested organization/location boundary. Record the pilot's enabled transitions in #6 before writing business migrations. |
-| P2 | #6, #7, #8 | Operational queue for authorized locations. Create, claim FIFO or by eligible manual selection, serve immediately where appropriate, and complete without identifiers. Persist actor and times and prevent concurrent double claims in PostgreSQL. |
-| P2, concurrent prep | #14, #13, #9 | Update the runbook and build fixtures during development. After off-CI admission, rehearse local builds, migration, TLS, operation, backup, restore and rollback in an authorized private Ubuntu 26.04 amd64 VM on TrueNAS. |
-| P3 | #14 | Run regression and capacity tests against the integrated candidate. Record the VPS recommendation, dated costs, install and recovery steps and evidence of all criteria below. |
-
-Exports, reports, contact information, advanced queue transitions awaiting owner decisions, external bookings (#12), expanded diagnostics (#16) and production acceptance (#13) remain backlog. Use native Renovate as sole updater, a project-owned lock and existing CI. Preserve PolyForm and dependency admission. Classify license deltas in #9 by source, exact version, license and service; attach verifiable evidence and escalate incompatibilities. Image exceptions scoped to synthetic CI require a separate owner decision before use in the lab or VPS.
+| Integrated baseline | #1, #3, #5, #6, #7, #8, #9, #10 | Candidate, applicable CI, independent review, Django queue, scoped roles and MFA, responsive three-theme PWA, and pinned Opengrep. |
+| Prepare the laboratory | #14, #9 | Maintainer prepares console, firewall and temporary SSH. Verify OS, resources, Docker and prerequisites. Build locally in the authorized lab and scan exact local image IDs before running services. |
+| Authorize and validate | #9, #14 | Explicit decision for the reviewed images and environment, migrations, TLS, isolation, operator workflow, physical PWA tests, encrypted backup, isolated restore, compatible rollback and 34-store measurements. |
 
 ### Acceptance
 
-1. An operator can log in with MFA, select an authorized store, create, claim and complete a synthetic ticket on desktop and mobile, and log out. Playwright covers the workflow and denial cases. Record installation and launch on compatible Android and desktop, keyboard and contrast checks, and offline behavior without authenticated cache contents.
-2. PostgreSQL tests prove single assignment under concurrent claims and deny all cross-organization and unauthorized cross-store operations. Test delegation, session expiry/revocation and recovery. Public code, issues and artifacts contain synthetic data only.
-3. Record an integrated candidate commit, applicable CI and current independent review, exact image identities and current SPDX/scan evidence. Resolve or obtain explicit, environment-specific owner acceptance of residual risks. Verify intended private license use with the operator and document distribution-only obligations separately.
-4. An authorized private Ubuntu 26.04 amd64 VM passes installation from a clean host, explicit migration, health, observed network isolation, restart/persistence, encrypted backup, isolated restore and compatible rollback. Build locally in the rehearsal VM and specify the same local build on the future IONOS host.
-5. Measure build/runtime disk, memory, CPU, errors, p95 latency and restore time at pilot load and with 34 synthetic locations. Verify no double assignment, cross-store disclosure, OOM or data loss. Recommend the smallest offered VPS with measured headroom and report one-off and recurring costs.
-6. Record candidate, evidence, VPS requirements and dated offer, configuration, install procedure and rollback in #14. Contracting and installing on the authorized destination are subsequent operator decisions.
+1. An operator can log in with MFA, select an authorized store, create, claim and complete a synthetic ticket on desktop and mobile, and log out. Record Android and desktop installation and standalone launch, themes, keyboard and contrast checks, worker update, and offline behavior without authenticated cache contents.
+2. On PostgreSQL, prove single assignment under concurrent claims and deny cross-organization and unauthorized cross-store actions. Verify delegation, session expiry/revocation and recovery. Use only fictional identities and data.
+3. Record an integrated candidate, applicable CI and independent review, exact local app and DB identities, current SPDX and vulnerability reports, and explicit maintainer acceptance of any unresolved risk for this lab. Verify private-use rights and track distribution or production obligations separately.
+4. The authorized Ubuntu 26.04 IONOS VPS passes clean installation, explicit migration, health, observed network isolation, restart/persistence, encrypted backup, isolated restore and compatible rollback.
+5. Measure disk, memory, CPU, build and restore times, errors and p95 latency for a small pilot profile and 34 synthetic locations. Record actual concurrent users separately from locations and concurrent requests. Verify no double assignment, cross-store disclosure, OOM or data loss. Decide whether the contracted S+ has sufficient measured headroom.
+6. Record evidence, candidate, hosting cost, configuration, installation and recovery in #14. Close this milestone once all gates pass on IONOS. Production and any additional purchases require separate authorization.
 
-### Execution checkpoint
+### Historical checkpoint
 
-- 2026-12-01: main at `e777843f6dbb46d00cd5a42c04158698763c6cc8` provides the locked health-only baseline. #33 head `f2d4eac23ea73c44e6516aa7aaebc2169f6645fd` has four technical workflows green, exact-head independent review pending and no unresolved threads. See [run 46532010408](https://github.com/eXPerience83/shift-manager/actions/runs/46532010408). Reports show 125 HIGH/CRITICAL matches and CI-only exceptions expiring 2026-12-30 UTC. Neither TrueNAS nor VPS admission has been verified.
-- #35 changes only the validator image pin. Official 45.6.3 registry digest matches and four technical checks pass. Integrating it first would require refreshing #33's base and rerunning its applicable checks.
-- Next executable work: #7 shell and static-only PWA, then #8/#6 authentication and membership. In parallel prepare #9 license deltas and #14 lab runbook. Record later review, CI, lab access and physical Android evidence in the owning issues.
+- The synthetic CI scope was established in #33 and retained by #41. The earlier integrated candidate `12ace3a` passed [main CI and encrypted restore](https://github.com/eXPerience83/shift-manager/actions/runs/46594908600). [#9](https://github.com/eXPerience83/shift-manager/issues/9) retains the historical 125 HIGH/CRITICAL matches and the CI-only scope through 2026-12-30 UTC.
+- #35, #45 and #50 were subsequently merged. Verified main at the scope change is `e804f761f9daa2bf631c1a29f006470d6efd9497` with [container CI](https://github.com/eXPerience83/shift-manager/actions/runs/46611994983). The contracted VPS has not yet been made available for SSH. No IONOS installation, local image admission or device result is recorded.
 
 ## Cross-cutting maintenance
 
@@ -67,4 +62,4 @@ No dates or stable release numbers are committed yet.
 
 - Functional pilot integrated through #42, #47 and #49, with hosted PostgreSQL tests and a local HTTPS browser smoke. The latter used a temporary SQLite fixture. #44 supplies separate fictional agent, coordinator and local administrator identities.
 - #43 runs the original Django rule with pinned offline Opengrep. #33 and #41 retain the OCI evidence and exact synthetic-CI security scope. Track off-CI review and the grouped residuals in #9.
-- #14 holds the live progress and remaining acceptance. #46 configures the socket boundary for the private HTTPS proxy. Complete encrypted recovery, rollback, physical install and measured 34-store load on the authorized VM before selecting a VPS.
+- #14 holds the live progress and remaining acceptance. #46 configures the socket boundary for the private HTTPS proxy. Complete encrypted recovery, rollback, physical install and measured 34-store load on the authorized IONOS lab before assessing its capacity.

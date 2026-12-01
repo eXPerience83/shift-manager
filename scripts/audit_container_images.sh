@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
-# Scan only the actual smoke-tested images; never expose Docker socket or repository to Trivy.
+# Scan verified local image IDs, or the actual smoke-tested CI images.
 set -euo pipefail
+
+app_image=''
+db_image=''
+if [[ ${1:-} == --built-images ]]; then
+  if [[ $# != 3 || ! $2 =~ ^sha256:[0-9a-f]{64}$ || ! $3 =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    printf '%s\n' 'Usage: audit_container_images.sh --built-images APP_IMAGE_ID DB_IMAGE_ID' >&2
+    exit 2
+  fi
+  app_image=$2
+  db_image=$3
+  shift 3
+elif [[ $# != 0 && ( $# != 1 || $1 != --private-ci ) ]]; then
+  printf '%s\n' 'Expected --private-ci or --built-images APP_IMAGE_ID DB_IMAGE_ID.' >&2
+  exit 2
+fi
 
 readonly scanner="ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
 readonly root="${RUNNER_TEMP:?}/shift-container-audit"
@@ -31,15 +46,21 @@ printf '%s\n' "$scanner" > "$root/reports/scanner.txt"
 cp "$root/cache/db/metadata.json" "$root/reports/vulnerability-db.json"
 
 for service in app db; do
-  container="$(docker compose ps -q "$service")"
-  test -n "$container"
-  image="$(docker inspect --format '{{.Image}}' "$container")"
+  if [[ -n $app_image ]]; then
+    image=$app_image
+    [[ $service == db ]] && image=$db_image
+  else
+    container="$(docker compose ps -q "$service")"
+    test -n "$container"
+    image="$(docker inspect --format '{{.Image}}' "$container")"
+  fi
   docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' "$image" > "$root/reports/$service-image.txt"
   docker image save -o "$root/images/$service.tar" "$image"
   (cd "$root/images" && sha256sum "$service.tar") > "$root/reports/$service-tar.sha256"
   # Findings are collected in full before applying a separate blocking policy.
   scan --input "/images/$service.tar" --scanners vuln,license --format json --exit-code 0 > "$root/reports/$service-audit.json"
   scan --input "/images/$service.tar" --format spdx-json > "$root/reports/$service.spdx.json"
+  rm -- "$root/images/$service.tar"
 done
 
 python3 scripts/check_image_audit.py "$root/reports" "$@"
