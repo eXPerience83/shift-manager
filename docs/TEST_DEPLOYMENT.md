@@ -90,6 +90,12 @@ Use only fictional organizations, locations, accounts and customer records. Prov
 
 Use a trusted development environment with Codex and Playwright MCP for interactive smoke checks, if already available. Verify the matched Chromium version, security status and access to the authorized test origin; keep browser automation on synthetic data and avoid untrusted websites. Do not expose agent terminals or add container-engine sockets to agent containers. Actual Docker build and PostgreSQL tests belong in CI or an authorized separate host. Prefer reproducible project-owned browser tests with reviewed Playwright and matched browser versions when justified, plus manual checks on real Android and desktop. MCP smoke checks do not replace automated regression coverage. See #16 for local diagnostics acceptance. Report actual results, not a screenshot as proof of authorization or concurrency. Agents must use available, authorized browser capability; do not assume a chat can control a browser or bypass MFA.
 
+### Device acceptance
+
+Use the approved HTTPS origin and a separate disposable login per device. On Android Chrome and a compatible desktop browser, install from the browser's install control, launch from the OS icon, and record the browser version, OS and whether the app opens in standalone display mode. Verify the default system theme, both explicit themes, keyboard focus on desktop and the complete synthetic queue flow. Log out, revisit a previous queue URL online, then disconnect and reload it. Confirm the login redirect online and the generic offline response without private content. Record only outcomes and synthetic counts.
+
+For the cache update, first load an approved older revision in the same rehearsal origin and browser profile. During the authorized revision switch, retain the origin, reload and verify that the worker activates the candidate's asset version and removes the older application cache. Verify the resulting asset URLs against the fixed public list in the candidate worker. The update test can use a separate browser profile and an earlier static-only version. Check the effective deployed source and migration compatibility before any revision switch.
+
 ## First rollout gate
 
 Host preflight, reviewed #5 baseline and applicable security/license gates, exact revision, private boundary or approved HTTPS access, synthetic-only data, and explicit operator approval. No production until #13 privacy/legal and production acceptance gates are met.
