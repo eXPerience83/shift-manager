@@ -59,6 +59,10 @@ Match User pilot-ops
 Match all
 SSH_CONFIG
 sudo sshd -t
+read -r -p 'Authorized Remote Dev source IP: ' ssh_source
+sudo sshd -T -C "user=pilot-ops,host=localhost,addr=$ssh_source" |
+  grep -E '^(authenticationmethods|passwordauthentication|kbdinteractiveauthentication|allowtcpforwarding|permitopen) '
+# Inspect the effective settings above before reloading:
 sudo systemctl reload ssh
 ```
 
@@ -103,7 +107,7 @@ sudo docker version
 sudo docker compose version
 ```
 
-The maintainer sets the IONOS external firewall to deny unneeded ingress. Allow TCP 22 only from the approved administrator and Remote Dev egress addresses. Open TCP 443 only to the approved device egress CIDRs and only during the HTTPS test. Apply equivalent IPv4 and IPv6 rules, or leave IPv6 without ingress if unused. Keep 80, 8000, 5432, 2375 and 2376 closed externally. Confirm rules and the assigned interfaces in the panel. Enforce the same inbound allowlist in Ubuntu with UFW if it is the active host firewall. Review existing rules and verify `IPV6=yes` before using it. In the console, replace each example source with the approved CIDR, apply per-family allow rules before enabling, and test a second SSH session.
+The maintainer sets the IONOS external firewall to deny unneeded ingress. Allow TCP 22 only from the approved administrator and Remote Dev egress addresses. Open TCP 443 only to the approved device egress CIDRs and only when starting the approved HTTPS test. Apply equivalent IPv4 and IPv6 rules, or leave IPv6 without ingress if unused. Keep 80, 8000, 5432, 2375 and 2376 closed externally. Confirm rules and the assigned interfaces in the panel. Enforce the same inbound allowlist in Ubuntu with UFW if it is the active host firewall. Review existing rules and verify `IPV6=yes` before using it. In the console, replace each example source with the approved CIDR, apply per-family allow rules before enabling, and test a second SSH session.
 
 ```bash
 sudo ufw status verbose
@@ -197,7 +201,15 @@ For the setup tunnel run `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443` with the same
 
 ## 4. Build, audit and only then start
 
-After authorized SSH, run the existing `scripts/check-test-host.sh` as the intended Docker operator. Confirm Ubuntu 26.04 amd64, DRAM, swap, Docker filesystem capacity, time synchronization and networking. Share only redacted outputs. Use the clean exact reviewed commit and private env file. Follow [CONTAINERS.md](CONTAINERS.md) for the secrets contract, but stop before its startup commands until the next gate has passed. In a private shell, generate independent values with `openssl rand -hex 32` for the Django secret and each DB password and `openssl rand -base64 32 | tr '+/' '-_'` for the Fernet key. Store them in the mode-0600 env file outside the checkout and preserve the MFA key separately from the retained data backup.
+After authorized SSH, use the public repository URL below and the exact approved SHA provided in #14. Run the existing `scripts/check-test-host.sh` as the intended Docker operator.
+
+```bash
+read -r -p 'Approved candidate SHA: ' candidate_sha
+git clone --branch main --single-branch https://github.com/eXPerience83/shift-manager.git
+cd shift-manager
+git checkout --detach "$candidate_sha"
+bash scripts/check-test-host.sh
+``` Confirm Ubuntu 26.04 amd64, DRAM, swap, Docker filesystem capacity, time synchronization and networking. Share only redacted outputs. Use the clean exact reviewed commit and private env file. Follow [CONTAINERS.md](CONTAINERS.md) for the secrets contract, but stop before its startup commands until the next gate has passed. In a private shell, generate independent values with `openssl rand -hex 32` for the Django secret and each DB password and `openssl rand -base64 32 | tr '+/' '-_'` for the Fernet key. Store them in the mode-0600 env file outside the checkout and preserve the MFA key separately from the retained data backup.
 
 ```bash
 umask 077
@@ -219,7 +231,7 @@ RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images 
 
 The strict scanner can return a blocking result and still produce complete reports in `$audit_root/shift-container-audit/reports`. A failed or partial scan blocks startup. The existing `--private-ci` option applies only to synthetic CI. Record the SHA, local image IDs, scanner/DB versions, SPDX and exact findings outside the public infrastructure record. Obtain the maintainer's explicit scoped approval in #9 for any residuals before starting either affected service. Use `--no-build` on startup and immediately recheck both IDs against the approved scan.
 
-Once approved: `compose_lab up -d --no-build --wait db`, `compose_lab run --rm --no-deps app python -m django migrate --noinput`, then `compose_lab up -d --no-build --wait app`. Confirm liveness, DB readiness, proxy HTTPS, mounts and actual container image IDs. Seed only fictional accounts and stores per CONTAINERS.md. Exercise restart with the same volume before encrypted recovery. Keep backup and recovery time separate from startup time.
+Once approved: `compose_lab up -d --no-build --pull never --wait db`, `compose_lab run --rm --no-deps --pull never app python -m django migrate --noinput`, then `compose_lab up -d --no-build --pull never --wait app`. Confirm liveness, DB readiness, proxy HTTPS, mounts and actual container image IDs. Seed only fictional accounts and stores per CONTAINERS.md. Exercise restart with the same volume before encrypted recovery. Keep backup and recovery time separate from startup time.
 
 ## Recovery rehearsal
 
@@ -306,7 +318,7 @@ The reported lab resources are 1 vCore, 2 GB RAM and 60 GB NVMe on Linux S+ in t
 
 Run 2-store and 34-store profiles in separate projects. The existing load mode uses one authenticated session and can submit simultaneous requests across stores. Record that as one user with concurrent requests. Also run a small representative multi-user exercise with distinct temporary accounts from separate sessions, staggered normal actions and an intentional same-ticket claim race. Record achieved concurrency, p95, 4xx conflicts separately from unexpected responses, CPU, RAM, swap and disk high-water marks; verify no duplicate assignment, cross-scope visibility, loss, or OOM. Record any S+ limitation before proposing changes.
 
-For an update take a verified encrypted backup, retain current approved images and env, and build/scan the new candidate before a separate approval. Compare migrations before applying. Roll back the previous images against the current volume only where tested compatible; otherwise restore to a fresh volume using the backup and record the recovery point. Bound Docker logs with the local driver or a reviewed per-service size/rotation setting before prolonged testing. Review OS journal retention and keep only redacted evidence. At teardown stop the named project without deleting its volumes until the verified backup and disposal are approved. Remove only project-owned images, volumes and staging files after that review. Revoke test accounts and sessions, remove the temporary SSH key, remove Docker group membership and terminate its sessions. Remove temporary firewall access and client CA trust. If a clean reinstall becomes necessary, verify authorized backup/disposal and console access first, then the maintainer selects the intended Ubuntu image in IONOS and verifies the new host fingerprint before reusing any connection.
+For an update take a verified encrypted backup, retain current approved images and env, and build/scan the new candidate before a separate approval. Compare migrations before applying. Roll back the previous images against the current volume only where tested compatible; otherwise restore to a fresh volume using the backup and record the recovery point. The private HTTPS Compose overlay bounds app and DB logs using the local driver at 5 MB per file and three files per service container. Review OS journal retention and keep only redacted evidence. At teardown stop the named project without deleting its volumes until the verified backup and disposal are approved. Remove only project-owned images, volumes and staging files after that review. Revoke test accounts and sessions, remove the temporary SSH key, remove Docker group membership and terminate its sessions. Remove temporary firewall access and client CA trust. If a clean reinstall becomes necessary, verify authorized backup/disposal and console access first, then the maintainer selects the intended Ubuntu image in IONOS and verifies the new host fingerprint before reusing any connection.
 
 ## Pilot acceptance record
 

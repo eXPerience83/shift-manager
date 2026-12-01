@@ -9,3 +9,10 @@ services:
         target: /run/shift-manager-proxy
         bind:
           create_host_path: false
+    logging: &bounded-lab-logs
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "3"
+  db:
+    logging: *bounded-lab-logs
