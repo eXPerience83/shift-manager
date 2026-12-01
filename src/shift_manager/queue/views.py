@@ -82,6 +82,9 @@ def location_queue(request, location_id):
             "can_create": locations_for(user, roles=QUEUE_CREATE_ROLES)
             .filter(pk=store.pk)
             .exists(),
+            "can_manage_staff": locations_for(user, roles=[Role.LOCATION_ADMIN])
+            .filter(pk=store.pk)
+            .exists(),
             "can_serve": locations_for(user, roles=[Role.AGENT]).filter(pk=store.pk).exists(),
             "categories": QueueEntry.Category.choices,
             "problem": problem,

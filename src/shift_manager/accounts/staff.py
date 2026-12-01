@@ -1,0 +1,94 @@
+"""Allow store administrators to manage only the local agent grant."""
+
+from django.contrib.auth.forms import UserCreationForm
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods, require_POST
+
+from shift_manager.accounts.models import Location, LocationGrant, LocationGrantEvent, User
+from shift_manager.accounts.permissions import locations_for
+from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.models import Interaction
+
+
+class AgentForm(UserCreationForm):
+    class Meta(UserCreationForm.Meta):
+        model = User
+
+
+def _admin_location(request, location_id, *, mutation=False):
+    if mutation:
+        marker = request.session.get(VERIFIED)
+        if not marker or not 0 <= session_time() - marker["start"] < 300:
+            raise PermissionDenied("Sign out and sign back in to manage staff.")
+    roles = [LocationGrant.Role.LOCATION_ADMIN]
+    allowed = locations_for(request.user, roles=roles)
+    locations = Location.objects.filter(pk__in=allowed.values("pk"))
+    if mutation:
+        locations = locations.select_for_update()
+    location = get_object_or_404(locations, pk=location_id)
+    if mutation and not locations_for(request.user, roles=roles).filter(pk=location_id).exists():
+        raise Http404
+    return location
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def manage_staff(request, location_id):
+    form = AgentForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST":
+        try:
+            with transaction.atomic():
+                store = _admin_location(request, location_id, mutation=True)
+                if form.is_valid():
+                    agent = form.save()
+                    LocationGrant.objects.create(
+                        user=agent, location=store, role=LocationGrant.Role.AGENT
+                    )
+                    LocationGrantEvent.objects.create(
+                        location=store,
+                        actor=request.user,
+                        subject=agent,
+                        action=LocationGrantEvent.Action.CREATED,
+                    )
+                    return redirect("manage-staff", location_id=location_id)
+        except IntegrityError:
+            form.add_error("username", "Choose another username.")
+    store = _admin_location(request, location_id)
+    grants = (
+        LocationGrant.objects.filter(location=store, role=LocationGrant.Role.AGENT)
+        .select_related("user")
+        .order_by("user__username")
+    )
+    return render(
+        request, "accounts/manage_staff.html", {"store": store, "grants": grants, "form": form}
+    )
+
+
+@never_cache
+@require_POST
+@transaction.atomic
+def revoke_agent(request, location_id, grant_id):
+    store = _admin_location(request, location_id, mutation=True)
+    grant = get_object_or_404(
+        LocationGrant, pk=grant_id, location=store, role=LocationGrant.Role.AGENT
+    )
+    if grant.user_id == request.user.pk:
+        raise Http404
+    if Interaction.objects.filter(
+        entry__location=store, agent_id=grant.user_id, completed_at__isnull=True
+    ).exists():
+        return HttpResponse(
+            "Complete the agent's active tickets before removing access.", status=409
+        )
+    LocationGrantEvent.objects.create(
+        location=store,
+        actor=request.user,
+        subject=grant.user,
+        action=LocationGrantEvent.Action.REVOKED,
+    )
+    grant.delete()
+    return redirect("manage-staff", location_id=location_id)

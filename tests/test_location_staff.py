@@ -1,0 +1,103 @@
+"""Prove delegated staff management cannot cross a store or grant privileges."""
+
+import secrets
+
+import pytest
+from cryptography.fernet import Fernet
+from django.test import Client
+
+from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.models import (
+    Location,
+    LocationGrant,
+    LocationGrantEvent,
+    Organization,
+    User,
+)
+from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.service import complete_service, enqueue, start_service
+
+
+@pytest.fixture
+def local_admin(settings):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    actor = User.objects.create_user(username="synthetic-location-admin")
+    enroll(actor)
+    client = Client()
+    client.force_login(actor)
+    session = client.session
+    now = session_time()
+    session[VERIFIED] = {"start": now, "seen": now, "generation": str(actor.factor.generation)}
+    session.save()
+    return client, actor
+
+
+@pytest.mark.django_db
+def test_admin_creates_and_revokes_only_local_agent_roles(local_admin):
+    client, actor = local_admin
+    organization = Organization.objects.create(name="Fictional Stores A")
+    own = Location.objects.create(organization=organization, name="Synthetic North")
+    other_store = Location.objects.create(organization=organization, name="Synthetic South")
+    other_org = Organization.objects.create(name="Fictional Stores B")
+    other_location = Location.objects.create(organization=other_org, name="Synthetic Control")
+    admin_role = LocationGrant.objects.create(
+        user=actor, location=own, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    outsider = User.objects.create_user(username="synthetic-other")
+    external_grant = LocationGrant.objects.create(
+        user=outsider, location=other_location, role=LocationGrant.Role.AGENT
+    )
+    path = f"/queue/{own.pk}/staff/"
+    credential = secrets.token_urlsafe(24)
+    create = {
+        "username": "synthetic-new-agent",
+        "password1": credential,
+        "password2": credential,
+        "role": LocationGrant.Role.COORDINATOR,
+        "is_superuser": "on",
+        "location": other_location.pk,
+    }
+    for remote in (other_store, other_location):
+        assert client.get(f"/queue/{remote.pk}/staff/", secure=True).status_code == 404
+        assert client.post(f"/queue/{remote.pk}/staff/", create, secure=True).status_code == 404
+    assert client.post(path, create, secure=True).status_code == 302
+    agent = User.objects.get(username=create["username"])
+    assert not agent.is_staff and not agent.is_superuser
+    assert not hasattr(agent, "factor")
+    grant = LocationGrant.objects.get(user=agent)
+    assert (grant.location, grant.role) == (own, LocationGrant.Role.AGENT)
+    assert (
+        client.post(path, {**create, "username": outsider.username}, secure=True).status_code == 200
+    )
+    assert LocationGrant.objects.filter(user=outsider).count() == 1
+
+    for blocked in (admin_role, external_grant):
+        assert client.post(f"{path}{blocked.pk}/revoke/", secure=True).status_code == 404
+    entry = enqueue(agent, own.pk)
+    start_service(agent, own.pk, entry_id=entry.pk)
+    assert client.post(f"{path}{grant.pk}/revoke/", secure=True).status_code == 409
+    assert LocationGrant.objects.filter(pk=grant.pk).exists()
+    complete_service(agent, own.pk, entry_id=entry.pk)
+    assert client.post(f"{path}{grant.pk}/revoke/", secure=True).status_code == 302
+    assert not LocationGrant.objects.filter(pk=grant.pk).exists()
+    assert User.objects.filter(pk=agent.pk).exists()
+    assert list(LocationGrantEvent.objects.values_list("action", flat=True).order_by("pk")) == [
+        LocationGrantEvent.Action.CREATED,
+        LocationGrantEvent.Action.REVOKED,
+    ]
+
+
+@pytest.mark.django_db
+def test_staff_changes_require_recent_mfa(local_admin):
+    client, actor = local_admin
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"), name="Synthetic North"
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.LOCATION_ADMIN)
+    path = f"/queue/{store.pk}/staff/"
+    session = client.session
+    session[VERIFIED] = {**session[VERIFIED], "start": session_time() - 301}
+    session.save()
+    assert client.get(path, secure=True).status_code == 200
+    assert client.post(path, {}, secure=True).status_code == 403
+    assert not LocationGrantEvent.objects.exists()

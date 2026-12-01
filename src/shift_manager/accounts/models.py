@@ -91,3 +91,18 @@ class FactorEvent(models.Model):
 
     def __str__(self):
         return f"Factor {self.action} for user {self.user_id}"
+
+
+class LocationGrantEvent(models.Model):
+    class Action(models.TextChoices):
+        CREATED = "created", "Agent created"
+        REVOKED = "revoked", "Agent grant revoked"
+
+    location = models.ForeignKey(Location, on_delete=models.PROTECT)
+    actor = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    subject = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=8, choices=Action.choices)
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Agent grant {self.action} at location {self.location_id}"

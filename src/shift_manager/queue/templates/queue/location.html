@@ -4,6 +4,7 @@
   <a href="{% url 'queue-locations' %}">All locations</a>
   <h1 id="heading">{{ store.name }}</h1>
   <p>{{ store.organization.name }}</p>
+  {% if can_manage_staff %}<p><a href="{% url 'manage-staff' store.pk %}">Manage agents</a></p>{% endif %}
   {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
   <div class="queue-actions">
     {% if can_create %}
