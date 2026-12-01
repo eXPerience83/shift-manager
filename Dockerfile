@@ -36,4 +36,4 @@ COPY src/ /app/src/
 COPY LICENSE /app/LICENSE
 USER 10001:10001
 EXPOSE 8000
-CMD ["gunicorn", "--config", "python:shift_manager.gunicorn_config", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "2", "--worker-tmp-dir", "/tmp", "--timeout", "20", "shift_manager.wsgi:application"]
+CMD ["gunicorn", "--config", "python:shift_manager.gunicorn_config", "--workers", "1", "--threads", "2", "--worker-tmp-dir", "/tmp", "--timeout", "20", "shift_manager.wsgi:application"]
