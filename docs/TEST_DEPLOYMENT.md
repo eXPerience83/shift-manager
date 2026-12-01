@@ -1,6 +1,6 @@
 # Isolated test deployment runbook (draft)
 
-Status: preparation only. No application container, supported installation, release or server exists yet. See #14. Do not run placeholder deployment commands or substitute unreviewed dependencies. Runtime acceptance follows #5, #9 and #10.
+Container builds, migrations and health are exercised in GitHub Actions. This runbook covers a future private Ubuntu 26.04 amd64 rehearsal and a separate IONOS installation decision. See #14 for current CI and approval evidence.
 
 ## Host preparation
 
@@ -18,7 +18,7 @@ This read-only script records OS, architecture, memory, current filesystem free 
 
 - Review the exact source commit, genuine dependency lock and license/SBOM evidence, approved scanner and applicable CI. Verify actual pinned images and their provenance. Build both images on the authorized host. Measure build peaks during the rehearsal and select a VPS with sufficient headroom before proceeding.
 - Define a test-only configuration contract: unique environment/project name, explicit host/origin allowlists, DEBUG off for networked use, private database network, PostgreSQL named volume, dedicated secrets outside Git, HTTPS and trusted proxy settings. Confirm PostgreSQL volume path against the selected image version. Use a reviewed TLS reverse proxy; no choice committed yet. Bind app to private network or loopback only.
-- Generate test secrets locally using a vetted cryptographic generator. Restrict configuration/backup access. Never reuse production credentials, data or integrations. Document configuration names and exact Compose commands only after implementation exists.
+- Generate test secrets locally using a vetted cryptographic generator. Restrict configuration/backup access. Never reuse production credentials, data or integrations. Use the configuration and local build commands in [CONTAINERS.md](CONTAINERS.md).
 - Before starting: validate resolved Compose configuration without disclosing secrets, check available storage, record exact commit and image identities. Start database, verify readiness, execute migrations explicitly, start application, verify liveness/readiness and HTTPS from an independent client. Do not expose an administrative endpoint before the authentication/access boundary is reviewed; an early health-only milestone can remain behind SSH tunnel/private access.
 - Record deployment evidence (redacted), CPU/memory/disk and response times at idle and under representative synthetic concurrency. Measure rather than promising production capacity. Test restart/persistence, encrypted backup and restore in an isolated environment. Retain previous known-good revision/configuration and image digests; review schema compatibility before rollback, never blindly downgrade or delete a volume.
 
@@ -27,6 +27,12 @@ This read-only script records OS, architecture, memory, current filesystem free 
 The container workflow restores a custom-format logical backup into a fresh, separately named Compose project and volume. The backup uses the restricted database owner role. Restoring as the same role without original owner or grant assignments preserves the target's separately provisioned access boundary. The workflow verifies the migration state without applying migrations and checks the restored synthetic record. Its temporary archive contains synthetic data and is removed without upload.
 
 For the private VM rehearsal, use a unique restore project, separate credentials and a new volume. Initialize only the database and verify the runtime image matches the candidate. Keep the retained archive encrypted and store the decryption material separately. Stream the verified decrypted archive into `pg_restore --single-transaction --exit-on-error --no-owner --no-acl` as the app database owner. Verify migration status and use a temporary app container to check synthetic counts and scoped operations on the restored database. Record restore duration and evidence. Keep the original database volume intact. Roll back an app image against its current database only when their schema compatibility was tested. If a rollback requires a backup, restore to a fresh volume, verify the expected data-loss window and confirm the switch with the operator.
+
+## Capture rehearsal measurements
+
+Record the build wall time and peak host RAM in a clean checkout. Use `docker stats --no-stream` for app and database CPU and resident memory at idle and during the test, and `docker system df` and `df -h` for images, volumes and host free space before and after the build. Include temporary image and backup storage in sizing. Record the PostgreSQL restore wall time separately.
+
+Test the operator walkthrough on a small synthetic setup first. Then test transactions across 34 fictional operating locations. Record fixture count, concurrent users, completed operations, p95 response latency and errors for each run. Include simultaneous claims at one location and separate activity at other locations. Record expected conflict responses separately from server errors. A sizing recommendation requires the absence of duplicate assignment, cross-site disclosure, OOM or data loss and measured headroom for both serving and building locally. Offer and cost checks belong in the dated final #14 report.
 
 ## Browser acceptance
 
