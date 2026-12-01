@@ -1,16 +1,12 @@
-# Proposed architecture
+# Architecture
 
-Status: draft; validate requirements and technology choices before implementation.
+## Pilot baseline
 
-## Baseline proposal
-
-- Python and Django 5.2 LTS; Gunicorn for application serving.
-- PostgreSQL for persistent relational data and transactions.
-- Server-rendered HTML with HTMX and Bootstrap as candidates; evaluate Chart.js when reporting needs it.
-- OCI containers and Docker Compose for reproducible local and hosted environments; reverse proxy with HTTPS at the deployment boundary.
-- A modular monolith initially. Avoid separate workers, services and queues until demonstrated needs justify them.
-
-Exact versions, dependency locking, hosting topology and capacity must be validated separately.
+- Python 3.15, Django 6.1 and Gunicorn, with exact artifacts governed by `uv.lock` and the image definitions.
+- PostgreSQL 19 for relational data, migrations and per-location transaction locking.
+- Server-rendered HTML with local CSS and JavaScript. The service worker caches only the public assets listed in the worker.
+- Docker Compose builds the application and database on the authorized host. An optional private host TLS proxy speaks to Gunicorn through a permissioned Unix socket.
+- The application is a modular monolith with the accounts, queue and web shell in one runtime.
 
 ## Domain and trust boundaries
 

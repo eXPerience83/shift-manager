@@ -4,13 +4,12 @@ Source-available queue and customer service management system for multi-location
 
 ## Status
 
-Early planning and development. No stable release, production deployment or supported installation yet.
-
-The intended scope includes managing waiting queues, assigning and recording service interactions, location-scoped staff access and operational reporting. Requirements and implementation priorities remain subject to review.
+Development pilot for fictional data. The operational queue, multi-location access, staff MFA and installable web shell are implemented. The private-host rehearsal and release approvals remain pending.
 
 - [Development rules](AGENTS.md)
-- [Proposed architecture](docs/ARCHITECTURE.md)
+- [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Private pilot preparation](docs/TEST_DEPLOYMENT.md)
 
 ## License
 
