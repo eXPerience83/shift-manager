@@ -233,10 +233,15 @@ time compose_lab build app
 app_id=$(docker image inspect --format '{{.Id}}' "${lab_project}-app")
 db_id=$(docker image inspect --format '{{.Id}}' "${lab_project}-db")
 audit_root=$(mktemp -d)
-RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images "$app_id" "$db_id"
+audit_rc=0
+RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images "$app_id" "$db_id" || audit_rc=$?
+printf 'Audit exit: %s\nReports: %s/shift-container-audit/reports\nApp image: %s\nDB image: %s\n' \
+  "$audit_rc" "$audit_root" "$app_id" "$db_id"
 ```
 
-The strict scanner can return a blocking result and still produce complete reports in `$audit_root/shift-container-audit/reports`. Only treat a fully evaluated policy result with its final summary, exact source and image IDs, scanner/DB versions, both vulnerability JSON files and both SPDX reports as decision evidence. A failed, stale or partial scan blocks startup. The existing `--private-ci` option applies only to synthetic CI. Keep identifiers and host details in the private record. Obtain the maintainer's explicit scoped approval in #9 for any residuals before starting either affected service.
+Check the exit code and the final policy summary together. A complete audit with `Audit exit: 1` and `Strict release status: BLOCKED` is evidence for remediation or a scoped risk decision. Confirm the exact source and image IDs, scanner and database versions, both vulnerability JSON files and both SPDX reports. A nonzero exit alone does not distinguish policy findings from a technical failure. A failed, stale or incomplete audit blocks startup even if some reports exist. Keep the exit code, report path, image IDs and host details in the private record. The existing `--private-ci` option applies only to synthetic CI.
+
+Keep both services stopped until the exact images have a complete, current audit and all applicable controls are satisfied. If findings remain, obtain the maintainer's explicit scoped approval in #9 for any residual risk before starting either service.
 
 In a separate shell step after approval, use the same `compose_lab` function and set `approved_candidate_sha`, `approved_config_sha256`, `approved_app_id` and `approved_db_id` from the private approval record. The resolved Compose hash covers the effective settings without printing the secret values. Keep the dedicated project exclusive and its configuration unchanged during startup. Verify the approved checkout and effective settings before creating containers. Verify that both containers are stopped and use the exact approved IDs before starting them. Check the app tag again directly before the one-off migration. An unexpected result stops the sequence.
 
