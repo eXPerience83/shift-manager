@@ -23,7 +23,7 @@ def test_manifest_icons_and_public_asset_allowlist():
     client = Client()
     shell = client.get("/")
     worker = client.get("/service-worker.js")
-    shell_content = b"".join(shell.streaming_content)
+    shell_content = shell.content
     worker_content = b"".join(worker.streaming_content)
     manifest = client.get("/manifest.webmanifest")
     assert manifest.headers["Content-Type"] == "application/manifest+json"
