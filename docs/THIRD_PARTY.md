@@ -26,7 +26,7 @@ Initial delivery is public generic source/build instructions and local image bui
 
 ## Issue #9 candidate classification (2026-12-02)
 
-Evidence is the integrated main baseline and PR #57's latest exact image candidate scan: run 46885879268, artifact 15606126715, source `1ce136115567ed750fcca91dbb4d0cd929de1893`, archive SHA-256 `94026f0d072013849a9c1799e8add5112f5cc01c358573e5c9edef8fd877f958`. The report has 151 Debian binary identities grouped by exact dpkg source package/version into 100 groups: 98 Debian `main` source groups and two PGDG source groups. This classifies no-fee permission separately from distribution obligations and the first-party PolyForm grant.
+Evidence is the integrated main baseline and PR #57's latest exact image candidate scan: run [46892013390](https://github.com/eXPerience83/shift-manager/actions/runs/46892013390), artifact 15611115423, source `dc155215eb7345de18eb492eb9881f650fda0680`, archive SHA-256 `c4505157ba0daa22445803fd4cd518fc55dd7bb3399516c4ee671b6695e81929`. Its app and DB images are `sha256:a1b94a5c33531dbcd0f8ef5e3ed0eba505aa8c24fcdf11e6ea3e29659443b39d` and `sha256:24b83611bfbdb513063899f10aadbb32f6cd956c78158d851bb2fa843d7f78e0`. The report has 151 Debian binary identities grouped by exact dpkg source package/version into 100 groups: 98 Debian `main` source groups and two PGDG source groups. This classifies no-fee permission separately from distribution obligations and the first-party PolyForm grant.
 
 | Component group | Exact identity and verified terms | Evidence and applicable obligations | Paid-license status / decision |
 | --- | --- | --- | --- |
