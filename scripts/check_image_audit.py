@@ -428,9 +428,11 @@ def reconcile_source_notice_evidence(notice_manifest, source_ledger):
 
 
 def annotate_evidence_backed_license_blocks(
-    blocked, source_ledger, notice_reconciliation, policy, notice_manifest
+    blocked, source_ledger, notice_reconciliation, policy, notice_manifest, python_policy=None
 ):
-    """Keep strict blocks while separating evidence gaps from obligations."""
+    """Keep strict blocks while replacing scanner gaps with exact source evidence."""
+    if python_policy is None:
+        python_policy = json.loads(PYTHON_LICENSE_POLICY.read_text(encoding="utf-8"))
     source_rows = {}
     for group in source_ledger["groups"]:
         for binary in group["binary_packages"]:
@@ -446,7 +448,13 @@ def annotate_evidence_backed_license_blocks(
                     None,
                 )
                 status = match.get("images", {}).get(service, {}).get("status") if match else None
-                source_rows[(service, binary["name"], binary["version"])] = status
+                source_rows[(service, binary["name"], binary["version"])] = {
+                    "status": status,
+                    "provider": group.get("provider"),
+                    "source_package": group["source_package"],
+                    "dep5_license_field_values": group.get("dep5_license_field_values", []),
+                    "non_dep5_source_terms": group.get("non_dep5_source_terms"),
+                }
 
     reviewed_gosu = policy.get("reviewed_gosu", {})
     reviewed_modules = {
@@ -454,15 +462,77 @@ def annotate_evidence_backed_license_blocks(
     }
     notice_checks = notice_manifest.get("required_notice_checks", {})
     gosu_notices_verified = notice_checks.get("gosu_component_licenses") is True
+    python_licenses = {
+        (package["name"], package["version"]): package.get("license")
+        for package in python_policy.get("packages", [])
+        if package.get("license")
+    }
 
     result = []
     for service, name, version, reason in blocked:
-        if reason == "missing package identity or detected license coverage":
-            source_status = source_rows.get((service, name, version))
+        source = source_rows.get((service, name, version))
+        source_status = source.get("status") if source else None
+        if reason in {
+            "missing package identity or detected license coverage",
+            "unknown scanner license classification",
+            "valid SPDX expression not admitted by policy",
+        }:
             if source_status == "MATCHED_EXACT_SOURCE_COPYRIGHT":
-                reason = "exact source identity and installed copyright matched; distribution obligations pending"
+                if reason == "missing package identity or detected license coverage":
+                    reason = "exact source identity and installed copyright matched; distribution obligations pending"
+                elif source["provider"] == "PGDG":
+                    reason = (
+                        "valid SPDX expression not admitted by strict distribution policy; "
+                        if reason == "valid SPDX expression not admitted by policy"
+                        else "PGDG source license terms and installed copyright matched; "
+                    ) + "per-file terms, signature and commercial-use review pending"
+                elif not source["dep5_license_field_values"] and source["non_dep5_source_terms"]:
+                    prefix = (
+                        "valid SPDX expression not admitted by strict distribution policy; "
+                        if reason == "valid SPDX expression not admitted by policy"
+                        else ""
+                    )
+                    reason = prefix + (
+                        "exact non-DEP-5 source copyright terms identified and installed notice matched; "
+                        "binary file scope and distribution obligations pending"
+                    )
+                elif not source["dep5_license_field_values"]:
+                    prefix = (
+                        "valid SPDX expression not admitted by strict distribution policy; "
+                        if reason == "valid SPDX expression not admitted by policy"
+                        else ""
+                    )
+                    reason = prefix + (
+                        "exact source copyright and installed notice matched; license-term extraction "
+                        "is incomplete; source/file-scope review pending"
+                    )
+                elif reason == "unknown scanner license classification":
+                    reason = (
+                        "source-level DEP-5 license terms identified and installed copyright matched; "
+                        "binary file scope and distribution obligations pending"
+                    )
+                else:
+                    reason = (
+                        "valid SPDX expression not admitted by strict distribution policy; exact "
+                        "source copyright matched; binary file scope and distribution obligations pending"
+                    )
             elif source_status == "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION":
-                reason = "exact source identity and template/installed copyright found; generated notice review pending"
+                reason = (
+                    "exact source template and installed generated copyright found; "
+                    "generation, license-term and file-scope review pending"
+                )
+            elif (
+                service == "app"
+                and name == "psycopg"
+                and (name, version) in python_licenses
+                and notice_checks.get("psycopg_license") is True
+                and notice_checks.get("lgpl_3_text") is True
+                and notice_checks.get("libpq_copyright") is True
+            ):
+                reason = (
+                    f"{python_licenses[(name, version)]} verified for Psycopg with installed "
+                    "license/libpq notices; conveyance and relinking obligations pending"
+                )
             elif service == "db" and name == "usr/local/bin/gosu" and gosu_notices_verified:
                 reason = (
                     "reviewed gosu source and retained notices; distribution obligations pending"
@@ -925,7 +995,12 @@ def main(argv=None, *, today=None):
     source_ledger = json.loads(SOURCE_LICENSE_EVIDENCE.read_text(encoding="utf-8"))
     notice_reconciliation = reconcile_source_notice_evidence(notice_manifest, source_ledger)
     license_blocked = annotate_evidence_backed_license_blocks(
-        license_blocked, source_ledger, notice_reconciliation, license_policy, notice_manifest
+        license_blocked,
+        source_ledger,
+        notice_reconciliation,
+        license_policy,
+        notice_manifest,
+        json.loads(PYTHON_LICENSE_POLICY.read_text(encoding="utf-8")),
     )
     (args.reports / "source-notice-reconciliation.json").write_text(
         json.dumps(notice_reconciliation, indent=2) + "\n", encoding="utf-8"

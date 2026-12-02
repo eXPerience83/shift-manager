@@ -572,7 +572,206 @@ class ImageAuditTests(unittest.TestCase):
         result = annotate_evidence_backed_license_blocks(blocked, ledger, reconciliation, {}, {})
         self.assertEqual(len(result), 2)
         self.assertIn("distribution obligations pending", result[0][3])
-        self.assertEqual(result[1][3], "valid SPDX expression not admitted by policy")
+        self.assertIn("valid SPDX expression not admitted", result[1][3])
+        self.assertIn("exact source copyright and installed notice matched", result[1][3])
+
+    def test_unknown_scanner_classification_uses_exact_debian_evidence_without_approval(self):
+        ledger = {
+            "groups": [
+                {
+                    "source_package": "sample",
+                    "source_version": "1-1",
+                    "provider": "Debian",
+                    "dep5_license_field_values": ["GPL-2+", "MIT"],
+                    "binary_packages": [
+                        {"name": "sample-bin", "version": "1-1", "images": ["app"]}
+                    ],
+                }
+            ]
+        }
+        reconciliation = {
+            "groups": [
+                {
+                    "source_package": "sample",
+                    "source_version": "1-1",
+                    "images": {"app": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                }
+            ]
+        }
+        result = annotate_evidence_backed_license_blocks(
+            [("app", "sample-bin", "1-1", "unknown scanner license classification")],
+            ledger,
+            reconciliation,
+            {},
+            {},
+        )
+        self.assertEqual(len(result), 1)
+        self.assertIn("source-level DEP-5 license terms identified", result[0][3])
+        self.assertIn("binary file scope", result[0][3])
+        self.assertIn("distribution obligations pending", result[0][3])
+
+    def test_traditional_source_copyright_terms_resolve_scanner_gap_but_keep_block(self):
+        ledger = {
+            "groups": [
+                {
+                    "source_package": "libtasn1-6",
+                    "source_version": "4.20.0-2+deb13u1",
+                    "provider": "Debian",
+                    "dep5_license_field_values": [],
+                    "non_dep5_source_terms": {
+                        "classification_status": "SOURCE_TERMS_IDENTIFIED; BINARY_FILE_SCOPE_AND_DISTRIBUTION_OBLIGATIONS_PENDING",
+                        "source_license_summary": "The library is LGPL-2.1-or-later; tools are separately licensed.",
+                    },
+                    "binary_packages": [
+                        {
+                            "name": "libtasn1-6",
+                            "version": "4.20.0-2+deb13u1",
+                            "images": ["db"],
+                        }
+                    ],
+                }
+            ]
+        }
+        reconciliation = {
+            "groups": [
+                {
+                    "source_package": "libtasn1-6",
+                    "source_version": "4.20.0-2+deb13u1",
+                    "images": {"db": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                }
+            ]
+        }
+        result = annotate_evidence_backed_license_blocks(
+            [("db", "libtasn1-6", "4.20.0-2+deb13u1", "unknown scanner license classification")],
+            ledger,
+            reconciliation,
+            {},
+            {},
+        )
+        self.assertEqual(len(result), 1)
+        self.assertIn("non-DEP-5 source copyright terms identified", result[0][3])
+        self.assertIn("binary file scope and distribution obligations pending", result[0][3])
+
+    def test_empty_license_extraction_is_not_mislabeled_as_resolved(self):
+        ledger = {
+            "groups": [
+                {
+                    "source_package": "unclassified",
+                    "source_version": "1-1",
+                    "provider": "Debian",
+                    "dep5_license_field_values": [],
+                    "binary_packages": [
+                        {"name": "unclassified-bin", "version": "1-1", "images": ["app"]}
+                    ],
+                }
+            ]
+        }
+        reconciliation = {
+            "groups": [
+                {
+                    "source_package": "unclassified",
+                    "source_version": "1-1",
+                    "images": {"app": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                }
+            ]
+        }
+        result = annotate_evidence_backed_license_blocks(
+            [("app", "unclassified-bin", "1-1", "unknown scanner license classification")],
+            ledger,
+            reconciliation,
+            {},
+            {},
+        )
+        self.assertIn("license-term extraction is incomplete", result[0][3])
+        self.assertNotIn("license terms identified", result[0][3])
+
+    def test_traditional_prose_license_reviews_remain_scoped_and_unapproved(self):
+        path = Path(__file__).resolve().parents[1] / "docs/source-license-evidence.json"
+        ledger = json.loads(path.read_text(encoding="utf-8"))
+        groups = {
+            group["source_package"]: group
+            for group in ledger["groups"]
+            if group.get("non_dep5_source_terms")
+        }
+        self.assertEqual(
+            set(groups),
+            {
+                "debian-archive-keyring",
+                "gcc-14",
+                "krb5",
+                "libtasn1-6",
+                "libxcrypt",
+                "libxslt",
+                "numactl",
+            },
+        )
+        for group in groups.values():
+            with self.subTest(source_package=group["source_package"]):
+                review = group["non_dep5_source_terms"]
+                self.assertEqual(group["dep5_license_field_values"], [])
+                self.assertIn("SOURCE_TERMS_IDENTIFIED", review["classification_status"])
+                self.assertTrue(review["decision_pending"])
+                self.assertIn("No mandatory paid", review["paid_license_assessment"])
+                self.assertIn("FILE_LEVEL_MAPPING", group["review_status"])
+
+    def test_pgdg_source_evidence_keeps_per_file_and_signature_review_pending(self):
+        ledger = {
+            "groups": [
+                {
+                    "source_package": "postgresql-19",
+                    "source_version": "19.0-2.pgdg13+1",
+                    "provider": "PGDG",
+                    "binary_packages": [
+                        {
+                            "name": "postgresql-19",
+                            "version": "19.0-2.pgdg13+1",
+                            "images": ["db"],
+                        }
+                    ],
+                }
+            ]
+        }
+        reconciliation = {
+            "groups": [
+                {
+                    "source_package": "postgresql-19",
+                    "source_version": "19.0-2.pgdg13+1",
+                    "images": {"db": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                }
+            ]
+        }
+        result = annotate_evidence_backed_license_blocks(
+            [("db", "postgresql-19", "19.0-2.pgdg13+1", "unknown scanner license classification")],
+            ledger,
+            reconciliation,
+            {},
+            {},
+        )
+        self.assertEqual(len(result), 1)
+        self.assertIn("PGDG source license terms", result[0][3])
+        self.assertIn("signature", result[0][3])
+        self.assertIn("commercial-use review pending", result[0][3])
+
+    def test_psycopg_requires_exact_lgpl_and_libpq_notices_before_annotation(self):
+        policy = {"packages": [{"name": "psycopg", "version": "3.3.9", "license": "LGPL-3.0-only"}]}
+        blocked = [("app", "psycopg", "3.3.9", "valid SPDX expression not admitted by policy")]
+        missing_notices = {"required_notice_checks": {"psycopg_license": True}}
+        result = annotate_evidence_backed_license_blocks(
+            blocked, {"groups": []}, {}, {}, missing_notices, policy
+        )
+        self.assertIn("valid SPDX expression not admitted", result[0][3])
+        complete_notices = {
+            "required_notice_checks": {
+                "psycopg_license": True,
+                "lgpl_3_text": True,
+                "libpq_copyright": True,
+            }
+        }
+        result = annotate_evidence_backed_license_blocks(
+            blocked, {"groups": []}, {}, {}, complete_notices, policy
+        )
+        self.assertIn("LGPL-3.0-only verified", result[0][3])
+        self.assertIn("conveyance and relinking obligations pending", result[0][3])
 
     def test_cli_private_and_strict_exit(self):
         with TemporaryDirectory() as directory:

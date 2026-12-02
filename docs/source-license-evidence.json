@@ -800,7 +800,14 @@
       "dep5_license_field_values": [],
       "obligation_families_indicated": [],
       "fee_review": "Debian DFSG no-royalty and no-business-use-restriction basis applies only to exact Debian main groups; review each field-level license conditions.",
-      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING"
+      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
+      "non_dep5_source_terms": {
+        "classification_status": "SOURCE_TERMS_IDENTIFIED; BINARY_FILE_SCOPE_AND_DISTRIBUTION_OBLIGATIONS_PENDING",
+        "source_license_summary": "The exact source copyright prose says the archive key material is not copyrighted and the remaining package/support files are GNU GPL version 2 or, at the recipient’s option, any later version. This is not a DEP-5 License field and is intentionally not normalized to SPDX.",
+        "obligations": "Retain the GPL notice/text for covered support files and satisfy applicable source/notice conditions on conveyance. Map key material and support files to this binary package before asserting which terms apply to each installed file.",
+        "paid_license_assessment": "No mandatory paid license identified; this exact source is in Debian main and the DFSG basis excludes fees and business-use restrictions.",
+        "decision_pending": "Package file scope and artifact-specific notice/source review."
+      }
     },
     {
       "source_package": "debianutils",
@@ -1108,7 +1115,14 @@
       "dep5_license_field_values": [],
       "obligation_families_indicated": [],
       "fee_review": "Debian DFSG no-royalty and no-business-use-restriction basis applies only to exact Debian main groups; review each field-level license conditions.",
-      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING"
+      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
+      "non_dep5_source_terms": {
+        "classification_status": "SOURCE_TERMS_IDENTIFIED; BINARY_FILE_SCOPE_AND_DISTRIBUTION_OBLIGATIONS_PENDING",
+        "source_license_summary": "The exact source notice states GPL version 3 or later generally and identifies GCC Runtime Library Exception 3.1 for listed runtime libraries including libgcc and libstdc++-v3. It also contains separately scoped BSD-style libbacktrace terms. This prose is not normalized to SPDX.",
+        "obligations": "Retain the applicable GPL and GCC Runtime Library Exception notices/texts for covered runtime code, plus any applicable separate notices. The source notice identifies gcc-14-base as common base files and libgcc-s1/libstdc++6 as runtime packages, but no binary-file mapping was performed; do not assume the runtime exception scopes to every file in every binary.",
+        "paid_license_assessment": "No mandatory paid license identified; this exact source is in Debian main and the DFSG basis excludes fees and business-use restrictions.",
+        "decision_pending": "Map the exact files in gcc-14-base, libgcc-s1 and libstdc++6 to the source license scopes before artifact distribution."
+      }
     },
     {
       "source_package": "gdbm",
@@ -1767,7 +1781,14 @@
       "dep5_license_field_values": [],
       "obligation_families_indicated": [],
       "fee_review": "Debian DFSG no-royalty and no-business-use-restriction basis applies only to exact Debian main groups; review each field-level license conditions.",
-      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING"
+      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
+      "non_dep5_source_terms": {
+        "classification_status": "SOURCE_TERMS_IDENTIFIED; BINARY_FILE_SCOPE_AND_DISTRIBUTION_OBLIGATIONS_PENDING",
+        "source_license_summary": "The exact source notice contains a BSD-style MIT Kerberos license for core code; additional OpenVision, FundsXpress and AES notices; CC BY-SA 3.0 for documentation; and separate trademark and export-control statements. These are mixed, file-scoped terms in traditional prose, not DEP-5 fields.",
+        "obligations": "Preserve each applicable source/binary notice and the CC BY-SA terms for any covered documentation actually conveyed. The notice restricts commercial promotional use of MIT Kerberos marks without permission and warns of export-control requirements; these are distinct from a software license fee. No project branding with those marks or export compliance determination is recorded. Map files to the four Kerberos binary packages before distribution.",
+        "paid_license_assessment": "No mandatory paid software license identified; the core permission text allows redistribution without fee and the exact source is in Debian main. Trademark/export statements remain separate conditions to assess for actual use or transfer.",
+        "decision_pending": "Binary/file scope and artifact notices; legal/trademark or export review only if the intended activity implicates those clauses."
+      }
     },
     {
       "source_package": "less",
@@ -2523,7 +2544,14 @@
       "dep5_license_field_values": [],
       "obligation_families_indicated": [],
       "fee_review": "Debian DFSG no-royalty and no-business-use-restriction basis applies only to exact Debian main groups; review each field-level license conditions.",
-      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING"
+      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
+      "non_dep5_source_terms": {
+        "classification_status": "SOURCE_TERMS_IDENTIFIED; BINARY_FILE_SCOPE_AND_DISTRIBUTION_OBLIGATIONS_PENDING",
+        "source_license_summary": "The exact source copyright states the libtasn1 library is LGPL version 2.1 or later. It separately assigns GPL version 3 or later to the build system, tests and command-line package, and GFDL 1.3 to documentation. The image identity is the shared-library binary libtasn1-6, not libtasn1-bin.",
+        "obligations": "For conveyance of the shared library, retain the LGPL notice/text and meet applicable source, modification and relinking conditions. Do not apply the command-line/test or documentation terms to libtasn1-6 without file/package scope evidence.",
+        "paid_license_assessment": "No mandatory paid license identified; LGPL use is fee-free subject to its terms, and this exact source is in Debian main.",
+        "decision_pending": "Confirm installed binary file scope and applicable LGPL notice/source/relink obligations before artifact distribution."
+      }
     },
     {
       "source_package": "libtext-charwidth-perl",
@@ -2746,7 +2774,14 @@
       "dep5_license_field_values": [],
       "obligation_families_indicated": [],
       "fee_review": "Debian DFSG no-royalty and no-business-use-restriction basis applies only to exact Debian main groups; review each field-level license conditions.",
-      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING"
+      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
+      "non_dep5_source_terms": {
+        "classification_status": "SOURCE_TERMS_IDENTIFIED; GENERATED_NOTICE_AND_BINARY_FILE_SCOPE_REVIEW_PENDING",
+        "source_license_summary": "The exact installed generated copyright notice states the overall libxcrypt license is LGPL version 2.1 or later and lists scoped BSD 0/2/3-clause and public-domain files. The retained Debian copyright.in is only a short template/pointer; the exact upstream COPYING.LIB is LGPL-2.1. The generator/provenance of the expanded installed notice has not been independently reconstructed.",
+        "obligations": "Preserve the installed generated copyright and LGPL text; meet applicable LGPL source, modification and relinking conditions for conveyed libcrypt1. Retain the other per-file notices where applicable. Do not treat byte difference from copyright.in as a license mismatch.",
+        "paid_license_assessment": "No mandatory paid license identified; LGPL use is fee-free subject to its terms, and this exact source is in Debian main.",
+        "decision_pending": "Reconstruct/verify how Debian produced the installed notice and map the files in libcrypt1 to the per-file terms."
+      }
     },
     {
       "source_package": "libxml2",
@@ -2815,7 +2850,14 @@
       "dep5_license_field_values": [],
       "obligation_families_indicated": [],
       "fee_review": "Debian DFSG no-royalty and no-business-use-restriction basis applies only to exact Debian main groups; review each field-level license conditions.",
-      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING"
+      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
+      "non_dep5_source_terms": {
+        "classification_status": "SOURCE_TERMS_IDENTIFIED; INSTALLED_BINARY_FILE_SCOPE_AND_NOTICE_REVIEW_PENDING",
+        "source_license_summary": "The exact source copyright includes separate MIT-style permission texts for libxslt and libexslt. Both permit use, copying, modification, distribution and sale without fee, conditioned on retaining copyright/permission notices; both restrict promotional use of the authors’ names without written permission.",
+        "obligations": "Retain applicable copyright/permission notices. Do not use the named authors to promote the product without permission. Identify whether the installed libxslt1.1 binary contains files from both scopes before artifact distribution.",
+        "paid_license_assessment": "No mandatory paid license identified; the text expressly permits sale without fee and this exact source is in Debian main.",
+        "decision_pending": "Installed binary file mapping and required notice placement before artifact distribution."
+      }
     },
     {
       "source_package": "libzstd",
@@ -3301,7 +3343,14 @@
       "dep5_license_field_values": [],
       "obligation_families_indicated": [],
       "fee_review": "Debian DFSG no-royalty and no-business-use-restriction basis applies only to exact Debian main groups; review each field-level license conditions.",
-      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING"
+      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
+      "non_dep5_source_terms": {
+        "classification_status": "SOURCE_TERMS_IDENTIFIED; BINARY_FILE_SCOPE_AND_DISTRIBUTION_OBLIGATIONS_PENDING",
+        "source_license_summary": "The exact source copyright distinguishes numactl/demo programs under GPL version 2 or later, libnuma under LGPL version 2.1, and manpages under Linux man-pages terms. The image identity is the shared-library binary libnuma1, not the numactl utility.",
+        "obligations": "For conveyed libnuma1, retain the LGPL notice/text and meet applicable source, modification and relinking conditions. Do not apply GPL utility or man-page terms to libnuma1 without file/package scope evidence.",
+        "paid_license_assessment": "No mandatory paid license identified; LGPL use is fee-free subject to its terms, and this exact source is in Debian main.",
+        "decision_pending": "Confirm the installed libnuma1 file scope and LGPL notice/source/relink obligations before artifact distribution."
+      }
     },
     {
       "source_package": "openldap",
