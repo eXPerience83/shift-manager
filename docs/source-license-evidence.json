@@ -4963,8 +4963,11 @@
     "artifact_sha256": "a0543b23d7e942f4531c997071e129ed765391f52f04e32dfb935d55a4813f56",
     "matched_source_groups": 99,
     "generated_notice_review_pending": 1,
-    "note": "The exact candidate was replayed with --require-notice-archives. Reconciliation is 99 source groups with exact installed/source copyright bytes and one libxcrypt generated/template notice. Per-binary paths and source identities are in the artifact reconciliation report. Byte identity confirms notice provenance only; file-level scope, notice completeness, source/relink duties and distribution acceptance remain pending. All three required technical checks passed on this candidate; independent human review and CodeRabbit review remain pending/skipped, respectively.",
-    "binary_identities": 151
+    "note": "Exact candidate replayed with --require-notice-archives. At source-group level, 99 groups have exact installed/source copyright bytes and one libxcrypt group has a generated/template notice. At binary/image-record level, 244 of 246 records are exact; the two remaining records are libxcrypt in app and db. Per-binary paths and source identities are in the artifact reconciliation report. Byte identity confirms notice provenance only; file-level scope, notice completeness, source/relink duties and distribution acceptance remain pending. All three required technical checks passed on this candidate; independent human review and CodeRabbit review remain pending/skipped, respectively.",
+    "binary_identities": 151,
+    "binary_image_records": 246,
+    "matched_binary_image_records": 244,
+    "generated_template_binary_image_records": 2
   },
   "source_notice_retention": {
     "debian_source_pr": 59,
