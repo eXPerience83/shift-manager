@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "evidence_baseline": {
-    "candidate_run": 46860384895,
-    "artifact_id": 15592919787,
-    "artifact_sha256": "ce57443ed810d521881bd80270bf527bf35bf48c2e9e2c131fb61a2a5b381363",
-    "source_commit": "beccc2eed6a3a72e2a30f984d1d727a8d3182dfd",
+    "candidate_run": 46885879268,
+    "artifact_id": 15606126715,
+    "artifact_sha256": "94026f0d072013849a9c1799e8add5112f5cc01c358573e5c9edef8fd877f958",
+    "source_commit": "1ce136115567ed750fcca91dbb4d0cd929de1893",
     "image_source_groups": 100,
     "binary_identities": 151
   },
