@@ -21,9 +21,9 @@ async function assertCredentialOrigin(page, expected, path) {
 }
 
 async function measureStores(page, context, origin, rounds, concurrency) {
-  const links = await page.locator(".location-list a").evaluateAll((anchors) =>
-    anchors.map((anchor) => anchor.href)
-  );
+  const links = await page
+    .locator(".location-list a")
+    .evaluateAll((anchors) => anchors.map((anchor) => anchor.href));
   assert.equal(links.length, concurrency, "Seed the requested number of synthetic locations.");
   for (const link of links) {
     const target = new URL(link);
@@ -39,8 +39,10 @@ async function measureStores(page, context, origin, rounds, concurrency) {
     const start = performance.now();
     const response = form
       ? await context.request.post(target, {
-        form, maxRedirects: 0, headers: { Origin: origin, "X-CSRFToken": cookie.value },
-      })
+          form,
+          maxRedirects: 0,
+          headers: { Origin: origin, "X-CSRFToken": cookie.value },
+        })
       : await context.request.get(target, { maxRedirects: 0 });
     times.push(performance.now() - start);
     return response;
@@ -54,19 +56,22 @@ async function measureStores(page, context, origin, rounds, concurrency) {
     assert.equal(added.status(), 302);
     await added.dispose();
     const claims = await Promise.all(
-      Array.from({ length: race ? 2 : 1 }, () => request(target, { action: "start" }))
+      Array.from({ length: race ? 2 : 1 }, () => request(target, { action: "start" })),
     );
     assert.deepEqual(claims.map((response) => response.status()).sort(), race ? [302, 409] : [302]);
     if (race) conflicts += 1;
     await Promise.all(claims.map((response) => response.dispose()));
     const active = await request(target);
     assert.equal(active.status(), 200);
-    const entry = await page.evaluate((html) => {
-      const doc = new DOMParser().parseFromString(html, "text/html");
-      const finish = doc.querySelectorAll('button[value="finish"]');
-      if (finish.length !== 1) return null;
-      return finish[0].form.querySelector('input[name="entry"]').value;
-    }, await active.text());
+    const entry = await page.evaluate(
+      (html) => {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const finish = doc.querySelectorAll('button[value="finish"]');
+        if (finish.length !== 1) return null;
+        return finish[0].form.querySelector('input[name="entry"]').value;
+      },
+      await active.text(),
+    );
     assert.match(entry || "", /^\d+$/);
     await active.dispose();
     const finished = await request(target, { action: "finish", entry });
@@ -84,25 +89,31 @@ async function measureStores(page, context, origin, rounds, concurrency) {
   const start = performance.now();
   for (let round = 0; round < rounds; round += 1) {
     const results = await Promise.allSettled(links.map((target, i) => runStore(target, i === 0)));
-    assert(results.every((result) => result.status === "fulfilled"), "Synthetic load transaction failed.");
+    assert(
+      results.every((result) => result.status === "fulfilled"),
+      "Synthetic load transaction failed.",
+    );
   }
   const wallMs = performance.now() - start;
   times.sort((a, b) => a - b);
-  console.log(JSON.stringify({
-    locations: concurrency,
-    rounds,
-    completed,
-    requests: times.length,
-    expectedClaimConflicts: conflicts,
-    wallMs: Math.round(wallMs),
-    p95Ms: Math.round(times[Math.ceil(times.length * 0.95) - 1]),
-  }));
+  console.log(
+    JSON.stringify({
+      locations: concurrency,
+      rounds,
+      completed,
+      requests: times.length,
+      expectedClaimConflicts: conflicts,
+      wallMs: Math.round(wallMs),
+      p95Ms: Math.round(times[Math.ceil(times.length * 0.95) - 1]),
+    }),
+  );
 }
 
 async function assertOfflineQueue(page, queueUrl) {
   const offline = await page.goto(queueUrl);
   assert.equal(offline.status(), 503);
   assert.equal(
+    // biome-ignore lint/performance/useDomNodeTextContent: Assert the text rendered to users.
     (await page.locator("body").innerText()).trim(),
     "You are offline. Reconnect and reload Shift Manager.",
   );
@@ -118,7 +129,10 @@ async function smoke() {
   const rounds = Number(process.env.SHIFT_SMOKE_LOAD_ROUNDS || 0);
   const stores = Number(process.env.SHIFT_SMOKE_LOAD_STORES || 2);
   assert(Number.isInteger(rounds) && rounds >= 0 && rounds <= 25, "Invalid synthetic load rounds.");
-  assert(Number.isInteger(stores) && stores >= 1 && stores <= 34, "Invalid synthetic location count.");
+  assert(
+    Number.isInteger(stores) && stores >= 1 && stores <= 34,
+    "Invalid synthetic location count.",
+  );
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
@@ -155,9 +169,11 @@ async function smoke() {
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-    await page.waitForFunction(async () => Boolean(
-      (await navigator.serviceWorker.getRegistration())?.active
-    ), null, { timeout: 10000 });
+    await page.waitForFunction(
+      async () => Boolean((await navigator.serviceWorker.getRegistration())?.active),
+      null,
+      { timeout: 10000 },
+    );
     const queue = await page.reload();
     assert.equal(queue.status(), 200);
     assert.match(queue.headers()["cache-control"], /(?:^|,\s*)no-store(?:,|$)/);
@@ -178,14 +194,20 @@ async function smoke() {
     const cachedUrls = await page.evaluate(async () => {
       const keys = await caches.keys();
       const entries = await Promise.all(keys.map(async (name) => (await caches.open(name)).keys()));
-      return entries.flat().map((entry) => entry.url).sort();
+      return entries
+        .flat()
+        .map((entry) => entry.url)
+        .sort();
     });
-    assert.deepEqual(cachedUrls, [
-      "/assets/v2/icon-192.png",
-      "/assets/v2/icon-512.png",
-      "/assets/v2/shell.css",
-      "/assets/v2/shell.js",
-    ].map((path) => new URL(path, url.origin).href));
+    assert.deepEqual(
+      cachedUrls,
+      [
+        "/assets/v2/icon-192.png",
+        "/assets/v2/icon-512.png",
+        "/assets/v2/shell.css",
+        "/assets/v2/shell.js",
+      ].map((path) => new URL(path, url.origin).href),
+    );
     await context.setOffline(true);
     await assertOfflineQueue(page, queueUrl);
     console.log("Synthetic MFA, queue, authenticated offline recovery and logout smoke passed.");
