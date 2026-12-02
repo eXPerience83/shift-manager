@@ -1,11 +1,16 @@
 # Debian source copyright notices
 
-These exact-version Debian source `debian/copyright` records and libxcrypt's
-source notice files were retrieved for the package identities in issue #9.
-The 97 `debian/copyright` files were checked against the exact SHA-256 values
-returned by Debian Sources. Source package and version are encoded in each
-path. libxcrypt has no generated `debian/copyright` in the source; its
-`debian/copyright.in` and upstream `COPYING.LIB` are retained instead.
+The exact-version Debian source `debian/copyright` records for issue #9 were
+checked against Debian Sources and the installed notices in the exact CI image
+artifact. Their source identities, official URLs and SHA-256 values remain in
+`docs/source-license-evidence.json`. The source texts are preserved in artifact
+15616619084 (run 46905219088) as the image copyright archives, avoiding a
+second copy of 97 files in the repository. The candidate artifact SHA-256 is
+`4ab9d6cb7ce0a0e782fea4e0a7046c6f27cb8ba4f9b6a67c1f7b77cf402b4c9d`.
+
+For libxcrypt `1:4.4.38-1`, the exact source template, `LICENSING` and
+`COPYING.LIB` remain tracked here because `debian/rules` generates the installed
+notice by concatenating `debian/copyright.in` and `LICENSING`.
 
 These files are third-party material, not licensed under the project's
 PolyForm Small Business license. Each file's copyright/license terms remain
@@ -14,9 +19,9 @@ must still be checked in that image's notice archive.
 
 ## Source notice review findings
 
-The retained copyright files are verbatim evidence and are intentionally not
-corrected in place. These discrepancies need source-level interpretation; do
-not infer final per-file terms from a scanner expression alone:
+The verbatim notices in the exact CI artifact are not corrected in place. These
+discrepancies need source-level interpretation; do not infer final per-file
+terms from a scanner expression alone:
 
 - `debian/gzip/1.13-1+deb13u1/debian/copyright`, `License:
   GFDL-1.3+-no-invariant` (lines 42–50) points to
@@ -42,3 +47,11 @@ For libxcrypt `1:4.4.38-1`, the exact Debian `debian/rules` target
 The concatenation was byte-compared with `/usr/share/doc/libcrypt1/copyright`
 from both audited images; both output hashes are
 `5a5e7ca0e9f3f9679977e3a3e9ede45ad92885a3297ea78e766979f9866c5a16`.
+
+
+The 97 source copyright files were SHA-256 verified against Debian Sources and
+matched byte-for-byte to the installed app/database copyright archives for all
+238 binary/image occurrences. The artifact is linked to its exact source and
+image digests in the evidence ledger. If artifact retention expires, these
+source files can be reacquired by the exact source/version URL and checked
+against the retained hash before reuse.
