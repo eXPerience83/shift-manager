@@ -12,6 +12,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.check_image_audit import (
+    PSYCOPG_LICENSE_PATH,
+    PSYCOPG_LICENSE_SHA256,
     annotate_evidence_backed_license_blocks,
     classify,
     classify_licenses,
@@ -465,13 +467,24 @@ class ImageAuditTests(unittest.TestCase):
             for service, paths in files.items():
                 with tarfile.open(reports / f"{service}-copyrights.tar", "w") as archive:
                     for name in paths:
-                        payload = b"synthetic license text\n"
+                        payload = (
+                            (
+                                Path(__file__).parents[1]
+                                / "docs/third-party-notices/psycopg-3.3.9-LICENSE.txt"
+                            ).read_bytes()
+                            if name == PSYCOPG_LICENSE_PATH
+                            else b"synthetic license text\n"
+                        )
                         info = tarfile.TarInfo(name)
                         info.size = len(payload)
                         archive.addfile(info, io.BytesIO(payload))
             result = inspect_notice_archives(reports, required=True)
             self.assertEqual(result["status"], "COMPLETE")
             self.assertTrue(all(result["required_notice_checks"].values()))
+            self.assertEqual(
+                result["images"]["app"]["files"][PSYCOPG_LICENSE_PATH],
+                PSYCOPG_LICENSE_SHA256,
+            )
 
             with tarfile.open(reports / "app-copyrights.tar", "w") as archive:
                 payload = b"bad path"

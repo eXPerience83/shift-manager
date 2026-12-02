@@ -18,6 +18,8 @@ LICENSE_POLICY = DOCS / "image-license-policy.json"
 SPDX_CATALOG = DOCS / "spdx-license-catalog.json"
 SOURCE_LICENSE_EVIDENCE = DOCS / "source-license-evidence.json"
 PYTHON_LICENSE_POLICY = DOCS / "dependency-licenses.json"
+PSYCOPG_LICENSE_PATH = "usr/share/doc/shift-manager/psycopg-3.3.9-LICENSE.txt"
+PSYCOPG_LICENSE_SHA256 = "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
 
 
 def reviewed_keys(policy, today):
@@ -351,9 +353,7 @@ def inspect_notice_archives(reports, *, required=False):
             "usr/local/share/doc/shift-gosu/moby-user/LICENSE",
             "usr/local/share/doc/shift-gosu/x-sys/LICENSE",
         }
-        psycopg_license = any(
-            name == "usr/share/doc/shift-manager/psycopg-3.3.9-LICENSE.txt" for name in app_files
-        )
+        psycopg_license = app_files.get(PSYCOPG_LICENSE_PATH) == PSYCOPG_LICENSE_SHA256
         checks = {
             "psycopg_license": psycopg_license,
             "libpq_copyright": "usr/share/doc/libpq5/copyright" in app_files,
