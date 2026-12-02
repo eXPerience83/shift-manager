@@ -38,8 +38,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "9a2dfb4a5abc7e84be2cc41f1089be665519c9409549296f6c19de57ab1d37c2",
-        "source": "https://sources.debian.org/src/acl/2.3.2-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/acl/2.3.2-2/debian/copyright"
+        "source": "https://sources.debian.org/src/acl/2.3.2-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -78,8 +77,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "46a62796c410dd88c0df99066519127a29ddca803078f7a8554fc779c30101bb",
-        "source": "https://sources.debian.org/src/adduser/3.152/debian/copyright/",
-        "retained_path": "third_party/notices/debian/adduser/3.152/debian/copyright"
+        "source": "https://sources.debian.org/src/adduser/3.152/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -114,8 +112,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "52b7cf37d674ca47296cf6270a95ecda0ecbef976cc090d702acbd741e36b3b4",
-        "source": "https://sources.debian.org/src/apparmor/4.1.0-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/apparmor/4.1.0-1/debian/copyright"
+        "source": "https://sources.debian.org/src/apparmor/4.1.0-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -168,8 +165,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "77ab918ade9bce20b07524572fc8eab3f8c0cab4d246f282043892aaa9538803",
-        "source": "https://sources.debian.org/src/apt/3.0.4/debian/copyright/",
-        "retained_path": "third_party/notices/debian/apt/3.0.4/debian/copyright"
+        "source": "https://sources.debian.org/src/apt/3.0.4/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -212,8 +208,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "0cbec745d85ea775450b2d54fac55277197f429e52d611f72852ed420450620e",
-        "source": "https://sources.debian.org/src/attr/1%3A2.5.2-3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/attr/1:2.5.2-3/debian/copyright"
+        "source": "https://sources.debian.org/src/attr/1%3A2.5.2-3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -262,8 +257,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "6c7011e93f643b112c4cc3622131e28a30477afad6c4f5efe466b13aa7f603cc",
-        "source": "https://sources.debian.org/src/audit/1%3A4.0.2-2+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/audit/1:4.0.2-2+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/audit/1%3A4.0.2-2+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -302,8 +296,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "c84c664bce3a83eaa327bb9e354c0df588bc535b5e95474aab7ca3cce74937cd",
-        "source": "https://sources.debian.org/src/base-files/13.8+deb13u8/debian/copyright/",
-        "retained_path": "third_party/notices/debian/base-files/13.8+deb13u8/debian/copyright"
+        "source": "https://sources.debian.org/src/base-files/13.8+deb13u8/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -341,8 +334,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "0f1cde79bd80a75f9029ae9a8c252b642223027ef36f6989c63a8230aae576a7",
-        "source": "https://sources.debian.org/src/base-passwd/3.6.7/debian/copyright/",
-        "retained_path": "third_party/notices/debian/base-passwd/3.6.7/debian/copyright"
+        "source": "https://sources.debian.org/src/base-passwd/3.6.7/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -380,8 +372,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "06319d84c3e5ed096036f6a9310a030c7e84e50dff2b8a6792285c83ec0ada73",
-        "source": "https://sources.debian.org/src/bash/5.2.37-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/bash/5.2.37-2/debian/copyright"
+        "source": "https://sources.debian.org/src/bash/5.2.37-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -429,8 +420,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "832ed535ff3c3d025a8d2348eb1b697b89addcf2eaadbc17650262040b9145e2",
-        "source": "https://sources.debian.org/src/bzip2/1.0.8-6/debian/copyright/",
-        "retained_path": "third_party/notices/debian/bzip2/1.0.8-6/debian/copyright"
+        "source": "https://sources.debian.org/src/bzip2/1.0.8-6/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -467,8 +457,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "e85e1bcad3a915dc7e6f41412bc5bdeba275cadd817896ea0451f2140a93967c",
-        "source": "https://sources.debian.org/src/ca-certificates/20250419+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/ca-certificates/20250419+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/ca-certificates/20250419+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -507,8 +496,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "cf63099896d1c0f6529c41b8d95738e6fea342ffba609187d339c4f38ce36ecc",
-        "source": "https://sources.debian.org/src/cdebconf/0.280/debian/copyright/",
-        "retained_path": "third_party/notices/debian/cdebconf/0.280/debian/copyright"
+        "source": "https://sources.debian.org/src/cdebconf/0.280/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -548,8 +536,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "3a63d4b11a7ba4c1c17175072ea28e07b0f80c7bc1ca042b27431fe65a14755b",
-        "source": "https://sources.debian.org/src/coreutils/9.7-3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/coreutils/9.7-3/debian/copyright"
+        "source": "https://sources.debian.org/src/coreutils/9.7-3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -604,8 +591,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "ddb128a81d3a140ef5b3574ae000a1a50d0cb9a2ec59917121a155f91b670166",
-        "source": "https://sources.debian.org/src/cyrus-sasl2/2.1.28+dfsg1-9/debian/copyright/",
-        "retained_path": "third_party/notices/debian/cyrus-sasl2/2.1.28+dfsg1-9/debian/copyright"
+        "source": "https://sources.debian.org/src/cyrus-sasl2/2.1.28+dfsg1-9/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -664,8 +650,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "d98c53f281321baad38164aa9ae6e368a9253be6ec51bd26a759b5e72b326f4a",
-        "source": "https://sources.debian.org/src/dash/0.5.12-12/debian/copyright/",
-        "retained_path": "third_party/notices/debian/dash/0.5.12-12/debian/copyright"
+        "source": "https://sources.debian.org/src/dash/0.5.12-12/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -706,8 +691,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "8b53da37d73289d9df7317b3a2dbe16491f1fa9fec8b77b86d69704b40ce2c26",
-        "source": "https://sources.debian.org/src/db5.3/5.3.28+dfsg2-9/debian/copyright/",
-        "retained_path": "third_party/notices/debian/db5.3/5.3.28+dfsg2-9/debian/copyright"
+        "source": "https://sources.debian.org/src/db5.3/5.3.28+dfsg2-9/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -757,8 +741,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "57163c71bd8a5289660892827dd0dfaa7fef47f89deedc9dc6711ced7d0a28d7",
-        "source": "https://sources.debian.org/src/debconf/1.5.91/debian/copyright/",
-        "retained_path": "third_party/notices/debian/debconf/1.5.91/debian/copyright"
+        "source": "https://sources.debian.org/src/debconf/1.5.91/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -795,8 +778,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "8f918c0bebd1454a084698a95c09d9a03cec8453dad1fc6eab9e6427da9d33a9",
-        "source": "https://sources.debian.org/src/debian-archive-keyring/2025.1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/debian-archive-keyring/2025.1/debian/copyright"
+        "source": "https://sources.debian.org/src/debian-archive-keyring/2025.1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [],
@@ -836,8 +818,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "aeb68ea374f488431b8963df24f05482692edfa70d7556d7e528dd06d255461c",
-        "source": "https://sources.debian.org/src/debianutils/5.23.2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/debianutils/5.23.2/debian/copyright"
+        "source": "https://sources.debian.org/src/debianutils/5.23.2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -876,8 +857,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "ac6fcf18142bab7569188ae75b204a9e1c73c050c0f9467adaf080759e516123",
-        "source": "https://sources.debian.org/src/diffutils/1%3A3.10-4/debian/copyright/",
-        "retained_path": "third_party/notices/debian/diffutils/1:3.10-4/debian/copyright"
+        "source": "https://sources.debian.org/src/diffutils/1%3A3.10-4/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -931,8 +911,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "3376ec6f7bebf6b1e55da9d5dc591c73e752b45dccb0488e8365d2cf216a1746",
-        "source": "https://sources.debian.org/src/dpkg/1.22.22/debian/copyright/",
-        "retained_path": "third_party/notices/debian/dpkg/1.22.22/debian/copyright"
+        "source": "https://sources.debian.org/src/dpkg/1.22.22/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -970,8 +949,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "2041b5febdc110151ca3372d01b16b85dda1888e33f3f60fce0f59940eed7d19",
-        "source": "https://sources.debian.org/src/e2fsprogs/1.47.2-3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/e2fsprogs/1.47.2-3/debian/copyright"
+        "source": "https://sources.debian.org/src/e2fsprogs/1.47.2-3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1024,8 +1002,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "f51541fbdfe15c01cd3fd3a06ad3b74478902d36a958d95b1756434979d97ed5",
-        "source": "https://sources.debian.org/src/findutils/4.10.0-3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/findutils/4.10.0-3/debian/copyright"
+        "source": "https://sources.debian.org/src/findutils/4.10.0-3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1110,8 +1087,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "20390f8a6f3b1e4d7cb45dd8652dabb259bbef688cbad839bcdb0b9ba7252f79",
-        "source": "https://sources.debian.org/src/gcc-14/14.2.0-19/debian/copyright/",
-        "retained_path": "third_party/notices/debian/gcc-14/14.2.0-19/debian/copyright"
+        "source": "https://sources.debian.org/src/gcc-14/14.2.0-19/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [],
@@ -1160,8 +1136,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "c68f7e6c9b84dd360916a21c951a11829cc55b8793d66094dbfc39eba1618696",
-        "source": "https://sources.debian.org/src/gdbm/1.24-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/gdbm/1.24-2/debian/copyright"
+        "source": "https://sources.debian.org/src/gdbm/1.24-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1229,8 +1204,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
-        "source": "https://sources.debian.org/src/glibc/2.41-12+deb13u5/debian/copyright/",
-        "retained_path": "third_party/notices/debian/glibc/2.41-12+deb13u5/debian/copyright"
+        "source": "https://sources.debian.org/src/glibc/2.41-12+deb13u5/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1312,8 +1286,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "7d366aef5ba325150246de1d7820c4c9926cd27ca61a69948492b26cd3b61601",
-        "source": "https://sources.debian.org/src/gmp/2%3A6.3.0+dfsg-3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/gmp/2:6.3.0+dfsg-3/debian/copyright"
+        "source": "https://sources.debian.org/src/gmp/2%3A6.3.0+dfsg-3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1408,8 +1381,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "c19276de1952e4d3926c293ac598065e2abcb5b9543600cf941d53fb3c6e41a8",
-        "source": "https://sources.debian.org/src/gnupg2/2.4.7-21+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/gnupg2/2.4.7-21+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/gnupg2/2.4.7-21+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1458,8 +1430,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "a07e99815cf1998f1dabbc21fe199460bfa09b85ead0d56b49a32cac3d1791b5",
-        "source": "https://sources.debian.org/src/gnutls28/3.8.9-3+deb13u4/debian/copyright/",
-        "retained_path": "third_party/notices/debian/gnutls28/3.8.9-3+deb13u4/debian/copyright"
+        "source": "https://sources.debian.org/src/gnutls28/3.8.9-3+deb13u4/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1511,8 +1482,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "42d9b4d610396b1e8d1303dcb9487af3f5a2d2709623cf03a04cf76acdf6c5e3",
-        "source": "https://sources.debian.org/src/grep/3.11-4/debian/copyright/",
-        "retained_path": "third_party/notices/debian/grep/3.11-4/debian/copyright"
+        "source": "https://sources.debian.org/src/grep/3.11-4/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1549,8 +1519,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "02c197fa26ad056ed2382bb8c3e6323d47edfda4539f727b4ab3f4dbf64ac413",
-        "source": "https://sources.debian.org/src/gzip/1.13-1+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/gzip/1.13-1+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/gzip/1.13-1+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1590,8 +1559,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "94189fc5a9a7b7224d96e1a0cfdfe9be0df2018b04bf21d591627ab96b30cad1",
-        "source": "https://sources.debian.org/src/hostname/3.25/debian/copyright/",
-        "retained_path": "third_party/notices/debian/hostname/3.25/debian/copyright"
+        "source": "https://sources.debian.org/src/hostname/3.25/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1626,8 +1594,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "5bbff5f646ce750ac0a347e7f91793279b7422a1119820b5f75d98879c201c68",
-        "source": "https://sources.debian.org/src/icu/76.1-4/debian/copyright/",
-        "retained_path": "third_party/notices/debian/icu/76.1-4/debian/copyright"
+        "source": "https://sources.debian.org/src/icu/76.1-4/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1666,8 +1633,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "7534601cc4fa513804d16490359f5831e7b6a1212da3bbf948bebdd4c8799783",
-        "source": "https://sources.debian.org/src/init-system-helpers/1.69~deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/init-system-helpers/1.69~deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/init-system-helpers/1.69~deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1706,8 +1672,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "73f5682b0466f41cea2b9b7f1ff8a8052464f6c09fb29eeac4490512af09bd50",
-        "source": "https://sources.debian.org/src/keyutils/1.6.3-6/debian/copyright/",
-        "retained_path": "third_party/notices/debian/keyutils/1.6.3-6/debian/copyright"
+        "source": "https://sources.debian.org/src/keyutils/1.6.3-6/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1776,8 +1741,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "936728f4181718f42951b881c1e8f1386bf6b2723c4fbc533c374d6f42c71816",
-        "source": "https://sources.debian.org/src/krb5/1.21.3-5+deb13u2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/krb5/1.21.3-5+deb13u2/debian/copyright"
+        "source": "https://sources.debian.org/src/krb5/1.21.3-5+deb13u2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [],
@@ -1815,8 +1779,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "e6ff1fff1cfd66ccd4d9a4179f3f4d945fd5827ad8bb6425dd1a430f9ca308fc",
-        "source": "https://sources.debian.org/src/less/668-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/less/668-1/debian/copyright"
+        "source": "https://sources.debian.org/src/less/668-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1859,8 +1822,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "77098ae4bd20a17039c27a742aaec873c0317793a2867332b3083509c16cfb9a",
-        "source": "https://sources.debian.org/src/libassuan/3.0.2-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libassuan/3.0.2-2/debian/copyright"
+        "source": "https://sources.debian.org/src/libassuan/3.0.2-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1911,8 +1873,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "47eaa031b1741a33a93e7cc8909bfe153acaec7ddff12e4dc7377d0e2ec10e91",
-        "source": "https://sources.debian.org/src/libbsd/0.12.2-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libbsd/0.12.2-2/debian/copyright"
+        "source": "https://sources.debian.org/src/libbsd/0.12.2-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -1963,8 +1924,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "567997de097e3738564c90e6fe13343b2daae21a7926d6fb161df41322c1840b",
-        "source": "https://sources.debian.org/src/libcap-ng/0.8.5-4/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libcap-ng/0.8.5-4/debian/copyright"
+        "source": "https://sources.debian.org/src/libcap-ng/0.8.5-4/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2004,8 +1964,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "04f9fb974e10f6ca0cd226811f72b3855f8383daad0e5de7adac8d5b0b7796c3",
-        "source": "https://sources.debian.org/src/libcap2/1%3A2.75-10+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libcap2/1:2.75-10+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/libcap2/1%3A2.75-10+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2045,8 +2004,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "2b53671050f6319be6fcdcafa434e8ccb8af629359b4afc83185867204f3927d",
-        "source": "https://sources.debian.org/src/libedit/3.1-20250104-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libedit/3.1-20250104-1/debian/copyright"
+        "source": "https://sources.debian.org/src/libedit/3.1-20250104-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2083,8 +2041,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "25ee86cfccc2b7eb9a156a127f1e1b38c46c231f516ff201912223eaf62ee186",
-        "source": "https://sources.debian.org/src/libffi/3.4.8-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libffi/3.4.8-2/debian/copyright"
+        "source": "https://sources.debian.org/src/libffi/3.4.8-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2127,8 +2084,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "4feae258cab1ad4743fb569a77e0b2a5b7a0199520bdbc0a613916291b9aa8a8",
-        "source": "https://sources.debian.org/src/libgcrypt20/1.11.0-7+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libgcrypt20/1.11.0-7+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/libgcrypt20/1.11.0-7+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [],
@@ -2168,8 +2124,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "1edb3be55cf9371e8e7a71e53fadc2a3d33b44d7d7f15c78a7669c92ce0fade2",
-        "source": "https://sources.debian.org/src/libgpg-error/1.51-4/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libgpg-error/1.51-4/debian/copyright"
+        "source": "https://sources.debian.org/src/libgpg-error/1.51-4/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2210,8 +2165,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "32df8170a3c5e55c553f684576a2911e6a0611320ccd7fd65f7dceae26be61ee",
-        "source": "https://sources.debian.org/src/libidn2/2.3.8-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libidn2/2.3.8-2/debian/copyright"
+        "source": "https://sources.debian.org/src/libidn2/2.3.8-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2253,8 +2207,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "a386cd51aa512e321a9e132b0db989d19c43b090029f33f554f1c98785992584",
-        "source": "https://sources.debian.org/src/libjson-perl/4.10000-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libjson-perl/4.10000-1/debian/copyright"
+        "source": "https://sources.debian.org/src/libjson-perl/4.10000-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2291,8 +2244,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "62f4bbaeb37f9e2c0795dd3ea7b1bfcf34fc9fef7a680bd863ee50fae0b4cf12",
-        "source": "https://sources.debian.org/src/libksba/1.6.7-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libksba/1.6.7-2/debian/copyright"
+        "source": "https://sources.debian.org/src/libksba/1.6.7-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2330,8 +2282,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6",
-        "source": "https://sources.debian.org/src/libmd/1.1.0-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libmd/1.1.0-2/debian/copyright"
+        "source": "https://sources.debian.org/src/libmd/1.1.0-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2376,8 +2327,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "6da0653a365b80ab31478dbfe9e7c358e80d58b6d2b52b4e16b4dbb42d7d9f5c",
-        "source": "https://sources.debian.org/src/libseccomp/2.6.0-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libseccomp/2.6.0-2/debian/copyright"
+        "source": "https://sources.debian.org/src/libseccomp/2.6.0-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2414,8 +2364,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "864f1bb189f609075d580b8c4aada16d85a44546884f1687989e1cacc8c56751",
-        "source": "https://sources.debian.org/src/libselinux/3.8.1-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libselinux/3.8.1-1/debian/copyright"
+        "source": "https://sources.debian.org/src/libselinux/3.8.1-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2463,8 +2412,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "fe5876a94047cafbeb8b164fd98304912d94b6028e19415f08b7a8a2f90645fe",
-        "source": "https://sources.debian.org/src/libsemanage/3.8.1-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libsemanage/3.8.1-1/debian/copyright"
+        "source": "https://sources.debian.org/src/libsemanage/3.8.1-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2503,8 +2451,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "78d2a34606a0302057ec499a3b3c07bcbc43ca334064ce4c80891a0f69c8f6c6",
-        "source": "https://sources.debian.org/src/libsepol/3.8.1-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libsepol/3.8.1-1/debian/copyright"
+        "source": "https://sources.debian.org/src/libsepol/3.8.1-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2544,8 +2491,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "5f9f7b538d221104bdb561ae80fd794ec5f813eb8fd04650293bddcc0f856e7d",
-        "source": "https://sources.debian.org/src/libtasn1-6/4.20.0-2+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libtasn1-6/4.20.0-2+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/libtasn1-6/4.20.0-2+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [],
@@ -2583,8 +2529,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "a8b977da6e759fe80e5669f3624394b989f5693976a44c71d661ff00de081885",
-        "source": "https://sources.debian.org/src/libtext-charwidth-perl/0.04-11/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libtext-charwidth-perl/0.04-11/debian/copyright"
+        "source": "https://sources.debian.org/src/libtext-charwidth-perl/0.04-11/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2621,8 +2566,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "04670c33e3250932ba698b12e609fe6a7c7eb847c2fa5d05baaf2782e5935375",
-        "source": "https://sources.debian.org/src/libtext-wrapi18n-perl/0.06-10/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libtext-wrapi18n-perl/0.06-10/debian/copyright"
+        "source": "https://sources.debian.org/src/libtext-wrapi18n-perl/0.06-10/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2659,8 +2603,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "a585cd2cc2a5fcb8e58f12c7a710a35e06e5b897c59cd5ae4a7d835f0b49eae3",
-        "source": "https://sources.debian.org/src/libunistring/1.3-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libunistring/1.3-2/debian/copyright"
+        "source": "https://sources.debian.org/src/libunistring/1.3-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2721,8 +2664,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "c1c394745e57257f5a7fc2f652e0e5f5ece08f6dc979f395b7216cb62b1e98ec",
-        "source": "https://sources.debian.org/src/liburing/2.9-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/liburing/2.9-1/debian/copyright"
+        "source": "https://sources.debian.org/src/liburing/2.9-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2845,8 +2787,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "ee746b96cfa5be73c3ea3e4cfb1285e9b315d4c9267f99b2ee9c5d911d9fe3f4",
-        "source": "https://sources.debian.org/src/libxml2/2.12.7+dfsg+really2.9.14-2.1+deb13u3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libxml2/2.12.7+dfsg+really2.9.14-2.1+deb13u3/debian/copyright"
+        "source": "https://sources.debian.org/src/libxml2/2.12.7+dfsg+really2.9.14-2.1+deb13u3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2882,8 +2823,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "4b82c8dd6e55001a5921bea1d6db20be5c51e5976d892e870324026c23f37b6f",
-        "source": "https://sources.debian.org/src/libxslt/1.1.35-1.2+deb13u3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libxslt/1.1.35-1.2+deb13u3/debian/copyright"
+        "source": "https://sources.debian.org/src/libxslt/1.1.35-1.2+deb13u3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [],
@@ -2932,8 +2872,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "5cec9fef4d3fa7e0371fbef4ec3fc416e0105dc2a9922117f84e825cb11f50f8",
-        "source": "https://sources.debian.org/src/libzstd/1.5.7+dfsg-1+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/libzstd/1.5.7+dfsg-1+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/libzstd/1.5.7+dfsg-1+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -2973,8 +2912,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "4c22cf66ddd6dfae2ac4e034342f93a9c96581d5e88c7bb700a125a71cf66cd7",
-        "source": "https://sources.debian.org/src/llvm-toolchain-19/1%3A19.1.7-3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/llvm-toolchain-19/1:19.1.7-3/debian/copyright"
+        "source": "https://sources.debian.org/src/llvm-toolchain-19/1%3A19.1.7-3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3016,8 +2954,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "8dce0cb8c5a4486e4aac00466e4dd4b0b5b28d70efe3b3256ea4594099a8509c",
-        "source": "https://sources.debian.org/src/lz4/1.10.0-4/debian/copyright/",
-        "retained_path": "third_party/notices/debian/lz4/1.10.0-4/debian/copyright"
+        "source": "https://sources.debian.org/src/lz4/1.10.0-4/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3057,8 +2994,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "f6b94f461b09398ef192207356d89d7bf59833fe03082a14b910b3c740f2a318",
-        "source": "https://sources.debian.org/src/mawk/1.3.4.20250131-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/mawk/1.3.4.20250131-1/debian/copyright"
+        "source": "https://sources.debian.org/src/mawk/1.3.4.20250131-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3097,8 +3033,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "bf8f8d105d67bb5e65af64b4b9ac8830fe4818a74a062a997dd3926045a12485",
-        "source": "https://sources.debian.org/src/mpdecimal/4.0.1-5/debian/copyright/",
-        "retained_path": "third_party/notices/debian/mpdecimal/4.0.1-5/debian/copyright"
+        "source": "https://sources.debian.org/src/mpdecimal/4.0.1-5/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3167,8 +3102,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "f838d6048fbc59356b7e56c207a7cb32dc6bf4adea95514a002596bde8f6e1e7",
-        "source": "https://sources.debian.org/src/ncurses/6.5+20250216-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/ncurses/6.5+20250216-2/debian/copyright"
+        "source": "https://sources.debian.org/src/ncurses/6.5+20250216-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3208,8 +3142,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "795b66147ea5ad692991caa7008ece551fb0fa88b9c53656223bd1518dc58ab2",
-        "source": "https://sources.debian.org/src/netbase/6.5/debian/copyright/",
-        "retained_path": "third_party/notices/debian/netbase/6.5/debian/copyright"
+        "source": "https://sources.debian.org/src/netbase/6.5/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3256,8 +3189,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "344396197142cd506468b20029ea5722d507c980129bb3db4af02424ed6f39c6",
-        "source": "https://sources.debian.org/src/nettle/3.10.1-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/nettle/3.10.1-1/debian/copyright"
+        "source": "https://sources.debian.org/src/nettle/3.10.1-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3303,8 +3235,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "df6909abb38f4e84d237d8617e948bdbb391b2004ecf573863011d54a88ccf22",
-        "source": "https://sources.debian.org/src/npth/1.8-3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/npth/1.8-3/debian/copyright"
+        "source": "https://sources.debian.org/src/npth/1.8-3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3339,8 +3270,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "83feb9114f7114d4970a1090df6faecd5f6c3eab0c4c6aafd8cc5bb4090c7287",
-        "source": "https://sources.debian.org/src/nss-wrapper/1.1.16-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/nss-wrapper/1.1.16-1/debian/copyright"
+        "source": "https://sources.debian.org/src/nss-wrapper/1.1.16-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3375,8 +3305,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "179c34f5e56cd0b6b73dd7970a97357ee784e2236e8293826656c7ebb3bface7",
-        "source": "https://sources.debian.org/src/numactl/2.0.19-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/numactl/2.0.19-1/debian/copyright"
+        "source": "https://sources.debian.org/src/numactl/2.0.19-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [],
@@ -3416,8 +3345,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "2656a8ac4f2fda614be8fe6fd7f649665a6ca3abcf19f6ac125e2ff165b60939",
-        "source": "https://sources.debian.org/src/openldap/2.6.10+dfsg-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/openldap/2.6.10+dfsg-1/debian/copyright"
+        "source": "https://sources.debian.org/src/openldap/2.6.10+dfsg-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3512,8 +3440,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
-        "source": "https://sources.debian.org/src/openssl/3.5.9-1~deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/openssl/3.5.9-1~deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/openssl/3.5.9-1~deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3552,8 +3479,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "008107de203c9f89a6c71b625fb47e10074c6b7ccb0e310694014d4551f67b2b",
-        "source": "https://sources.debian.org/src/p11-kit/0.25.5-3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/p11-kit/0.25.5-3/debian/copyright"
+        "source": "https://sources.debian.org/src/p11-kit/0.25.5-3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3633,8 +3559,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "6b11ef9ab5429d9618cc72e8dfd4efefde363165ef174be0549918e0c44f5dcb",
-        "source": "https://sources.debian.org/src/pam/1.7.0-5/debian/copyright/",
-        "retained_path": "third_party/notices/debian/pam/1.7.0-5/debian/copyright"
+        "source": "https://sources.debian.org/src/pam/1.7.0-5/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3682,8 +3607,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "e915cde4251f96ec6af107ecd2e194440a4e69440893b0c982802f8a1e4ae40a",
-        "source": "https://sources.debian.org/src/pcre2/10.46-1~deb13u3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/pcre2/10.46-1~deb13u3/debian/copyright"
+        "source": "https://sources.debian.org/src/pcre2/10.46-1~deb13u3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3752,8 +3676,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "8adf04cb72ca0719dee8fdb8d711768548d10373905eac21e8a640881c230257",
-        "source": "https://sources.debian.org/src/perl/5.40.1-6+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/perl/5.40.1-6+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/perl/5.40.1-6+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3822,8 +3745,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "21126014091396a9a25b5095466b609de0e6502969a416018405946e40cc9d79",
-        "source": "https://sources.debian.org/src/pinentry/1.3.1-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/pinentry/1.3.1-2/debian/copyright"
+        "source": "https://sources.debian.org/src/pinentry/1.3.1-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -3864,8 +3786,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "afcc052a946b4117667527211b4ca303f07044f5585222f4c8f577e0764b2123",
-        "source": "https://sources.debian.org/src/postgresql-17/17.12-0+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/postgresql-17/17.12-0+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/postgresql-17/17.12-0+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4118,8 +4039,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "90a66617c36d83068b52bbb77cbfef1234f526bfa287156d9d05f7df4d339539",
-        "source": "https://sources.debian.org/src/procps/2%3A4.0.4-9/debian/copyright/",
-        "retained_path": "third_party/notices/debian/procps/2:4.0.4-9/debian/copyright"
+        "source": "https://sources.debian.org/src/procps/2%3A4.0.4-9/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4169,8 +4089,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "854c6f5f249a109a913e1e58528445c4fec96f063ae8ba496bfb2b460bcc6866",
-        "source": "https://sources.debian.org/src/readline/8.2-6/debian/copyright/",
-        "retained_path": "third_party/notices/debian/readline/8.2-6/debian/copyright"
+        "source": "https://sources.debian.org/src/readline/8.2-6/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4213,8 +4132,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "b7ae2cde83ad585eae83cded853d125b034fcef480f6c4cee6d9ddd63327181a",
-        "source": "https://sources.debian.org/src/rust-sequoia-sqv/1.3.0-3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/rust-sequoia-sqv/1.3.0-3/debian/copyright"
+        "source": "https://sources.debian.org/src/rust-sequoia-sqv/1.3.0-3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4251,8 +4169,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "719320e425e8e6da53a55e0fcfa2f2ed9b1332cea16abd65321bd651b2a88568",
-        "source": "https://sources.debian.org/src/sed/4.9-2+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/sed/4.9-2+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/sed/4.9-2+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4296,8 +4213,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "cedd6fcbc166321e6792b0161dd387d9ad4de72aa1e8fd4ec6da9f252dba2543",
-        "source": "https://sources.debian.org/src/sensible-utils/0.0.25/debian/copyright/",
-        "retained_path": "third_party/notices/debian/sensible-utils/0.0.25/debian/copyright"
+        "source": "https://sources.debian.org/src/sensible-utils/0.0.25/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4347,8 +4263,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "305494b6f5f6bb65ead9160077d4fdf45ccdf06de7c958ff96f27a632b8729a3",
-        "source": "https://sources.debian.org/src/shadow/1%3A4.17.4-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/shadow/1:4.17.4-2/debian/copyright"
+        "source": "https://sources.debian.org/src/shadow/1%3A4.17.4-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4388,8 +4303,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "7b1679aaa97e6e49ec12460eefa85a82b432053bc468dd89dbdb50f2326589f3",
-        "source": "https://sources.debian.org/src/sqlite3/3.46.1-7+deb13u2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/sqlite3/3.46.1-7+deb13u2/debian/copyright"
+        "source": "https://sources.debian.org/src/sqlite3/3.46.1-7+deb13u2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4425,8 +4339,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "b99b8bf533b7f509c0087da904b7c5a35373cf2cf5691c274368520318500a12",
-        "source": "https://sources.debian.org/src/ssl-cert/1.1.3/debian/copyright/",
-        "retained_path": "third_party/notices/debian/ssl-cert/1.1.3/debian/copyright"
+        "source": "https://sources.debian.org/src/ssl-cert/1.1.3/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4491,8 +4404,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "a79e4b379cabbd960bb44f6cc1a069081a3778c59a25ee529b68df5a2cb7d27d",
-        "source": "https://sources.debian.org/src/systemd/257.13-1~deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/systemd/257.13-1~deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/systemd/257.13-1~deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4537,8 +4449,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "53c7ef3839f64b24cc25a0937d11ce228517a48be0cc794f0d67b7e209b2a9ba",
-        "source": "https://sources.debian.org/src/sysvinit/3.14-4/debian/copyright/",
-        "retained_path": "third_party/notices/debian/sysvinit/3.14-4/debian/copyright"
+        "source": "https://sources.debian.org/src/sysvinit/3.14-4/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4579,8 +4490,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "a0a44d41b2a045eb5946a8952487151cfa6ff0cd080bbf4b2eec220751d23024",
-        "source": "https://sources.debian.org/src/tar/1.35+dfsg-3.1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/tar/1.35+dfsg-3.1/debian/copyright"
+        "source": "https://sources.debian.org/src/tar/1.35+dfsg-3.1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4623,8 +4533,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "cb61132bc0fc7b26ef5a82ee18b2fb644a1362f4f286ed980ff22e408471f59a",
-        "source": "https://sources.debian.org/src/tzdata/2026f-0+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/tzdata/2026f-0+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/tzdata/2026f-0+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4657,8 +4566,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "b14f660653d37c8bf828ded913e517e2833e4e3d4dc3ae39d4e31038656040cd",
-        "source": "https://sources.debian.org/src/ucf/3.0052/debian/copyright/",
-        "retained_path": "third_party/notices/debian/ucf/3.0052/debian/copyright"
+        "source": "https://sources.debian.org/src/ucf/3.0052/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4775,8 +4683,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "56b67e2eb8bac5a15d91e261d558d73f1f029113cced229753138194997366b6",
-        "source": "https://sources.debian.org/src/util-linux/2.41.5-0+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/util-linux/2.41.5-0+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/util-linux/2.41.5-0+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4828,8 +4735,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "81affefe3047c8a88a9e4c94c8c698f51a7e0787e75b58e901bf1f8fcd433f58",
-        "source": "https://sources.debian.org/src/xxhash/0.8.3-2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/xxhash/0.8.3-2/debian/copyright"
+        "source": "https://sources.debian.org/src/xxhash/0.8.3-2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4878,8 +4784,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "d755588e2d89d7845d0d4e718ac45d49ae9fc53cec4540af105963c20598f9d7",
-        "source": "https://sources.debian.org/src/xz-utils/5.8.1-1+deb13u2/debian/copyright/",
-        "retained_path": "third_party/notices/debian/xz-utils/5.8.1-1+deb13u2/debian/copyright"
+        "source": "https://sources.debian.org/src/xz-utils/5.8.1-1+deb13u2/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4927,8 +4832,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "807f874c81a0dbce7d4e32b1a4e1ef1e094b9a3fe8579f34e60fda4f2077289c",
-        "source": "https://sources.debian.org/src/z3/4.13.3-1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/z3/4.13.3-1/debian/copyright"
+        "source": "https://sources.debian.org/src/z3/4.13.3-1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -4967,8 +4871,7 @@
       "license_file_evidence": {
         "path": "debian/copyright",
         "sha256": "9e5b96d63773a5d177ba264254390f792be07e41748ebd94730981c6cac31cc6",
-        "source": "https://sources.debian.org/src/zlib/1%3A1.3.dfsg+really1.3.1-1+deb13u1/debian/copyright/",
-        "retained_path": "third_party/notices/debian/zlib/1:1.3.dfsg+really1.3.1-1+deb13u1/debian/copyright"
+        "source": "https://sources.debian.org/src/zlib/1%3A1.3.dfsg+really1.3.1-1+deb13u1/debian/copyright/"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "dep5_license_field_values": [
@@ -5008,8 +4911,9 @@
     "status": "OPEN_PENDING_INDEPENDENT_REVIEW_AND_MERGE",
     "default_branch_retained": false,
     "notes": [
-      "Debian retained_path entries point to 97 exact debian/copyright files plus libxcrypt debian/copyright.in, LICENSING and COPYING.LIB proposed in PR #59; these paths are not durable on main until review and merge.",
-      "PGDG retained_path entries point to the exact postgresql-19 and postgresql-common debian/copyright files proposed in PR #60; their provenance/hash chain is verified in pgdg_repository_signature_evidence, but paths are not durable on main until review and merge."
+      "The 97 Debian source debian/copyright texts were SHA-256 verified against their exact Debian Sources URLs and matched byte-for-byte to installed notices in 238 binary/image occurrences. Their source identity, URL and hash remain in this ledger; the exact candidate image copyright archives are artifact 15616619084 from run 46905219088. PR #59 retains only libxcrypt debian/copyright.in, LICENSING and COPYING.LIB because those source inputs explain the generated installed notice; they are not yet on main.",
+      "PGDG retained_path entries point to the exact postgresql-19 and postgresql-common debian/copyright files proposed in PR #60; their provenance/hash chain is verified in pgdg_repository_signature_evidence, but paths are not durable on main until review and merge.",
+      "The current CI artifact expires 2026-12-16. If it is unavailable later, reacquire only the needed exact source/version files from the recorded official URLs and verify against the ledger hashes; CI-generated image notice archives remain the source of truth for a future exact image artifact."
     ]
   }
 }
