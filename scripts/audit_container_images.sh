@@ -61,7 +61,8 @@ for service in app db; do
     > "$root/reports/$service-dpkg-sources.tsv"
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
     --entrypoint /usr/bin/dpkg-query "$image" -W \
-    -f='${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' \
+    -f='${db:Status-Status}\t${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' \
+    | awk -F '\t' '$1 == "installed" { sub(/^[^\t]*\t/, ""); print }' \
     >> "$root/reports/$service-dpkg-sources.tsv"
   # Capture installed Debian and rebuilt-gosu notices from this exact image.
   # The entrypoint override runs only find/tar; it does not start image services.
