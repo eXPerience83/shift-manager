@@ -2,9 +2,12 @@
 
 import argparse
 import collections
+import csv
 import json
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 POLICY = DOCS / "private-ci-vulnerabilities.json"
@@ -205,6 +208,233 @@ def platform_proposal(current, reviewed):
     }
 
 
+def spdx_expression_allowed(expression, allowed):
+    """Evaluate SPDX AND/OR precedence without accepting unknown syntax."""
+    if expression in allowed:
+        return True
+    if not isinstance(expression, str) or not expression:
+        return False
+    tokens = re.findall(r"\s*(\(|\)|AND\b|OR\b|WITH\b|[A-Za-z0-9][A-Za-z0-9.+-]*)", expression)
+    if "".join(tokens) != re.sub(r"\s+", "", expression):
+        return False
+    position = 0
+
+    def primary():
+        nonlocal position
+        if position >= len(tokens):
+            raise ValueError("missing SPDX expression term")
+        if tokens[position] == "(":
+            position += 1
+            node = disjunction()
+            if position >= len(tokens) or tokens[position] != ")":
+                raise ValueError("unclosed SPDX expression group")
+            position += 1
+            return node
+        identifier = tokens[position]
+        if identifier in {"AND", "OR", "WITH", ")"}:
+            raise ValueError("unexpected SPDX expression operator")
+        position += 1
+        if position < len(tokens) and tokens[position] == "WITH":
+            position += 1
+            if position >= len(tokens) or tokens[position] in {"AND", "OR", "WITH", "(", ")"}:
+                raise ValueError("missing SPDX exception identifier")
+            identifier += " WITH " + tokens[position]
+            position += 1
+        return ("license", identifier)
+
+    def conjunction():
+        nonlocal position
+        nodes = [primary()]
+        while position < len(tokens) and tokens[position] == "AND":
+            position += 1
+            nodes.append(primary())
+        return ("AND", nodes) if len(nodes) > 1 else nodes[0]
+
+    def disjunction():
+        nonlocal position
+        nodes = [conjunction()]
+        while position < len(tokens) and tokens[position] == "OR":
+            position += 1
+            nodes.append(conjunction())
+        return ("OR", nodes) if len(nodes) > 1 else nodes[0]
+
+    try:
+        tree = disjunction()
+        if position != len(tokens):
+            return False
+    except ValueError:
+        return False
+
+    def permitted(node):
+        operator, value = node
+        if operator == "license":
+            return value in allowed
+        checks = [permitted(child) for child in value]
+        return any(checks) if operator == "OR" else all(checks)
+
+    return permitted(tree)
+
+
+def read_dpkg_source_inventory(path):
+    """Read exact binary-to-source fields captured from the scanned image."""
+    entries = {}
+    with path.open(encoding="utf-8", newline="") as source:
+        reader = csv.DictReader(source, delimiter="\t")
+        expected = {
+            "binary_package",
+            "binary_version",
+            "architecture",
+            "source_package",
+            "source_version",
+        }
+        if set(reader.fieldnames or ()) != expected:
+            raise ValueError(f"{path.name}: invalid dpkg source inventory header")
+        for row in reader:
+            values = [row[field] for field in expected]
+            if not all(values):
+                raise ValueError(f"{path.name}: incomplete dpkg source inventory row")
+            key = (row["binary_package"].lower(), row["binary_version"], row["architecture"])
+            source_identity = (row["source_package"], row["source_version"])
+            if key in entries and entries[key] != source_identity:
+                raise ValueError(f"{path.name}: ambiguous dpkg source identity")
+            entries[key] = source_identity
+    return entries
+
+
+def debian_source_license_proposal(images, source_metadata=None):
+    """Group exact Debian binary evidence by source package/version for review."""
+    source_metadata = source_metadata or {}
+    groups = {}
+    for service, (report, sbom) in images.items():
+        sbom_by_purl = {}
+        for package in sbom["packages"]:
+            purls = [
+                ref["referenceLocator"]
+                for ref in package.get("externalRefs", [])
+                if ref.get("referenceType") == "purl"
+            ]
+            if len(purls) == 1:
+                sbom_by_purl[purls[0]] = package
+        for result in report["Results"]:
+            if result.get("Class") != "os-pkgs" or result.get("Type") != "debian":
+                continue
+            for package in result.get("Packages", []):
+                source_name = package.get("SrcName")
+                scanner_source_version = package.get("SrcVersion")
+                purl = package.get("Identifier", {}).get("PURL")
+                if not all(
+                    isinstance(value, str) and value
+                    for value in (source_name, scanner_source_version, purl)
+                ):
+                    raise ValueError(f"{service}: Debian package missing source metadata")
+                sbom_package = sbom_by_purl.get(purl)
+                if sbom_package is None:
+                    raise ValueError(f"{service}: Debian package missing SPDX identity: {purl}")
+                full_version = package["Version"]
+                if package.get("Release"):
+                    full_version += "-" + package["Release"]
+                if package.get("Epoch"):
+                    full_version = f"{package['Epoch']}:{full_version}"
+                exact_source = source_metadata.get(service, {}).get(
+                    (package["Name"].lower(), full_version, package.get("Arch", ""))
+                )
+                if exact_source:
+                    source_name, source_version = exact_source
+                    version_status = "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS"
+                else:
+                    source_version = scanner_source_version
+                    version_status = "UNVERIFIED_SCANNER_FIELD_MAY_OMIT_DEBIAN_REVISION"
+                key = (source_name, source_version, version_status)
+                group = groups.setdefault(
+                    key,
+                    {
+                        "source_name": source_name,
+                        "source_version": source_version,
+                        "source_version_status": version_status,
+                        "scanner_source_versions": set(),
+                        "services": set(),
+                        "binaries": {},
+                        "license_expressions": set(),
+                    },
+                )
+                group["services"].add(service)
+                group["scanner_source_versions"].add(scanner_source_version)
+                expression = sbom_package.get("licenseDeclared", "NOASSERTION")
+                group["license_expressions"].add(expression)
+                binary_key = (package["Name"], package["Version"], purl)
+                binary = group["binaries"].setdefault(
+                    binary_key,
+                    {
+                        "name": package["Name"],
+                        "version": full_version,
+                        "purl": purl,
+                        "services": set(),
+                        "spdx_license_declared": expression,
+                        "trivy_license_ids": sorted(set(package.get("Licenses", []))),
+                        "copyright_paths": sorted(
+                            path
+                            for path in package.get("InstalledFiles", [])
+                            if path.endswith("/copyright") and "/usr/share/doc/" in path
+                        ),
+                    },
+                )
+                binary["services"].add(service)
+
+    rows = []
+    for (source_name, source_version, version_status), group in sorted(groups.items()):
+        source_name_path = quote(source_name, safe="")
+        source_version_path = quote(source_version, safe="")
+        binaries = []
+        for binary in sorted(
+            group["binaries"].values(),
+            key=lambda item: (item["name"], item["version"], item["purl"]),
+        ):
+            binaries.append(
+                {
+                    **binary,
+                    "services": sorted(binary["services"]),
+                }
+            )
+        rows.append(
+            {
+                "source_name": source_name,
+                "source_version": source_version,
+                "scanner_source_versions": sorted(group["scanner_source_versions"]),
+                "source_version_status": version_status,
+                "services": sorted(group["services"]),
+                "binaries": binaries,
+                "spdx_license_expressions_observed": sorted(group["license_expressions"]),
+                "primary_evidence_candidate": {
+                    "source_package_versions": f"https://sources.debian.org/api/src/{source_name_path}/",
+                    "dep5_copyright": (
+                        f"https://sources.debian.org/src/{source_name_path}/{source_version_path}/"
+                        "debian/copyright/"
+                        if version_status == "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS"
+                        else None
+                    ),
+                },
+                "review_status": (
+                    "PENDING_PRIMARY_EVIDENCE_AND_OBLIGATIONS_REVIEW"
+                    if version_status == "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS"
+                    else "PENDING_EXACT_SOURCE_VERSION_AND_OBLIGATIONS_REVIEW"
+                ),
+            }
+        )
+    return {
+        "status": "UNREVIEWED_CANDIDATE",
+        "scope": "Image dpkg source fields are exact where present; unmatched Trivy source fields remain provisional",
+        "source_group_count": len(rows),
+        "verified_source_group_count": sum(
+            row["source_version_status"] == "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS" for row in rows
+        ),
+        "unresolved_source_group_count": sum(
+            row["source_version_status"] != "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS" for row in rows
+        ),
+        "binary_package_count": sum(len(row["binaries"]) for row in rows),
+        "groups": rows,
+    }
+
+
 def classify_licenses(service, report, sbom, policy, *, private_ci=False):
     """Check detected terms and inventory; unknown evidence is not permission."""
     allowed = set(policy["allowed_expressions"])
@@ -335,11 +565,7 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
             blocked.append((*identity, "unknown scanner license classification"))
             continue
         expressions = set(terms + [license_name for license_name, _ in rows])
-        if all(
-            isinstance(term, str)
-            and (term in allowed or all(part in allowed for part in term.split(" AND ")))
-            for term in expressions
-        ):
+        if all(spdx_expression_allowed(term, allowed) for term in expressions):
             continue
         key = (service, purl, version, terms[0])
         if private_ci and len(expressions) == 1 and key in exceptions:
@@ -378,9 +604,11 @@ def main(argv=None, *, today=None):
     license_deferred = []
     license_blocked = []
     current_platform = {}
+    scanned_images = {}
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
+        scanned_images[service] = (report, sbom)
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
         current_platform[service] = official_platform_inventory(report, inventory)
@@ -402,8 +630,24 @@ def main(argv=None, *, today=None):
     (args.reports / "platform-inventory-proposal.json").write_text(
         json.dumps(proposal, indent=2) + "\n", encoding="utf-8"
     )
+    source_metadata = {
+        service: read_dpkg_source_inventory(path)
+        for service in ("app", "db")
+        if (path := args.reports / f"{service}-dpkg-sources.tsv").exists()
+    }
+    source_proposal = debian_source_license_proposal(scanned_images, source_metadata)
+    (args.reports / "source-license-review-proposal.json").write_text(
+        json.dumps(source_proposal, indent=2) + "\n", encoding="utf-8"
+    )
     print(
         f"Platform inventory changes: {len(proposal['added'])} added; {len(proposal['removed'])} removed"
+    )
+    print(
+        "Debian source license review groups (provisional): "
+        f"{source_proposal['source_group_count']} source-version candidates across "
+        f"{source_proposal['binary_package_count']} binary package identities; "
+        f"{source_proposal['verified_source_group_count']} exact source versions, "
+        f"{source_proposal['unresolved_source_group_count']} unresolved"
     )
     for key in accepted:
         print("DEFERRED PRIVATE CI ONLY:", *key)

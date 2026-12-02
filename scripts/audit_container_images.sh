@@ -55,6 +55,14 @@ for service in app db; do
     image="$(docker inspect --format '{{.Image}}' "$container")"
   fi
   docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' "$image" > "$root/reports/$service-image.txt"
+  # Capture the exact installed-to-source mapping from this same image; Trivy's
+  # SrcVersion may omit a Debian source revision needed for primary evidence.
+  printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\n' \
+    > "$root/reports/$service-dpkg-sources.tsv"
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --entrypoint /usr/bin/dpkg-query "$image" -W \
+    -f='${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' \
+    >> "$root/reports/$service-dpkg-sources.tsv"
   docker image save -o "$root/images/$service.tar" "$image"
   (cd "$root/images" && sha256sum "$service.tar") > "$root/reports/$service-tar.sha256"
   # Findings are collected in full before applying a separate blocking policy.

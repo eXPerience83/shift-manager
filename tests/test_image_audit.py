@@ -13,10 +13,13 @@ from unittest.mock import patch
 from scripts.check_image_audit import (
     classify,
     classify_licenses,
+    debian_source_license_proposal,
     main,
     official_platform_inventory,
     platform_proposal,
+    read_dpkg_source_inventory,
     reviewed_keys,
+    spdx_expression_allowed,
     validate_sbom,
 )
 
@@ -191,6 +194,163 @@ class ImageAuditTests(unittest.TestCase):
         sbom["packages"][1]["SPDXID"] = sbom["packages"][0]["SPDXID"]
         with self.assertRaises(ValueError):
             validate_sbom("db", sbom)
+
+    def test_debian_license_evidence_keeps_unverified_source_versions_provisional(self):
+        def image(service, binary_name, binary_version, source_version):
+            full_version = f"1:{binary_version}-1"
+            purl = (
+                f"pkg:deb/debian/{binary_name}@{binary_version}-1?arch=amd64"
+                "&distro=debian-13&epoch=1"
+            )
+            package = {
+                "name": binary_name,
+                "versionInfo": full_version,
+                "licenseDeclared": "MIT AND GPL-2.0-only",
+                "externalRefs": [{"referenceType": "purl", "referenceLocator": purl}],
+            }
+            report = {
+                "Results": [
+                    {
+                        "Class": "os-pkgs",
+                        "Type": "debian",
+                        "Packages": [
+                            {
+                                "Name": binary_name,
+                                "Version": binary_version,
+                                "Release": "1",
+                                "Epoch": 1,
+                                "Arch": "amd64",
+                                "SrcName": "shared-source",
+                                "SrcVersion": source_version,
+                                "Identifier": {"PURL": purl},
+                                "Licenses": ["MIT", "GPL-2.0-only"],
+                                "InstalledFiles": [f"/usr/share/doc/{binary_name}/copyright"],
+                            }
+                        ],
+                    }
+                ]
+            }
+            return service, (report, {"packages": [package]})
+
+        proposal = debian_source_license_proposal(
+            dict(
+                [
+                    image("app", "binary-one", "2.0", "2.0"),
+                    image("db", "binary-two", "2.0", "2.0"),
+                ]
+            )
+        )
+        self.assertEqual(proposal["source_group_count"], 1)
+        self.assertEqual(proposal["binary_package_count"], 2)
+        self.assertEqual(proposal["verified_source_group_count"], 0)
+        self.assertEqual(proposal["unresolved_source_group_count"], 1)
+        group = proposal["groups"][0]
+        self.assertEqual(group["services"], ["app", "db"])
+        self.assertEqual(group["source_version"], "2.0")
+        self.assertEqual(group["scanner_source_versions"], ["2.0"])
+        self.assertEqual(
+            group["source_version_status"],
+            "UNVERIFIED_SCANNER_FIELD_MAY_OMIT_DEBIAN_REVISION",
+        )
+        self.assertEqual(group["binaries"][0]["version"], "1:2.0-1")
+        self.assertEqual(
+            group["review_status"], "PENDING_EXACT_SOURCE_VERSION_AND_OBLIGATIONS_REVIEW"
+        )
+        self.assertIn(
+            "/api/src/shared-source/",
+            group["primary_evidence_candidate"]["source_package_versions"],
+        )
+
+    def test_dpkg_source_fields_resolve_exact_revision_and_epoch(self):
+        def image(service, binary_name):
+            binary_version = "2.0"
+            purl = f"pkg:deb/debian/{binary_name}@2.0-1?arch=amd64&distro=debian-13&epoch=1"
+            return service, (
+                {
+                    "Results": [
+                        {
+                            "Class": "os-pkgs",
+                            "Type": "debian",
+                            "Packages": [
+                                {
+                                    "Name": binary_name,
+                                    "Version": binary_version,
+                                    "Release": "1",
+                                    "Epoch": 1,
+                                    "Arch": "amd64",
+                                    "SrcName": "shared-source",
+                                    "SrcVersion": "2.0",
+                                    "Identifier": {"PURL": purl},
+                                    "Licenses": ["MIT"],
+                                }
+                            ],
+                        }
+                    ]
+                },
+                {
+                    "packages": [
+                        {
+                            "name": binary_name,
+                            "versionInfo": "1:2.0-1",
+                            "externalRefs": [{"referenceType": "purl", "referenceLocator": purl}],
+                            "licenseDeclared": "MIT",
+                        }
+                    ]
+                },
+            )
+
+        metadata = {
+            service: {(name, "1:2.0-1", "amd64"): ("shared-source", "1:2.0-1")}
+            for service, name in (("app", "binary-one"), ("db", "binary-two"))
+        }
+        proposal = debian_source_license_proposal(
+            dict([image("app", "binary-one"), image("db", "binary-two")]), metadata
+        )
+        self.assertEqual(proposal["source_group_count"], 1)
+        self.assertEqual(proposal["verified_source_group_count"], 1)
+        self.assertEqual(proposal["unresolved_source_group_count"], 0)
+        group = proposal["groups"][0]
+        self.assertEqual(group["source_version"], "1:2.0-1")
+        self.assertEqual(group["source_version_status"], "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS")
+        self.assertEqual(group["review_status"], "PENDING_PRIMARY_EVIDENCE_AND_OBLIGATIONS_REVIEW")
+        self.assertIn("1%3A2.0-1", group["primary_evidence_candidate"]["dep5_copyright"])
+
+    def test_dpkg_source_inventory_parser_preserves_full_versions(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "app-dpkg-sources.tsv"
+            path.write_text(
+                "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\n"
+                "libacl1\t2.3.2-2+b1\tamd64\tacl\t2.3.2-2\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                read_dpkg_source_inventory(path),
+                {("libacl1", "2.3.2-2+b1", "amd64"): ("acl", "2.3.2-2")},
+            )
+
+    def test_debian_source_evidence_requires_source_metadata(self):
+        report = {
+            "Results": [{"Class": "os-pkgs", "Type": "debian", "Packages": [{"Name": "missing"}]}]
+        }
+        with self.assertRaisesRegex(ValueError, "missing source metadata"):
+            debian_source_license_proposal({"app": (report, {"packages": []})})
+
+    def test_spdx_and_or_precedence_is_fail_closed(self):
+        allowed = {"MIT", "BSD-3-Clause", "MIT WITH Classpath-exception-2.0"}
+        cases = (
+            ("MIT OR GPL-3.0-only", True),
+            ("MIT AND GPL-3.0-only", False),
+            ("MIT AND (BSD-3-Clause OR GPL-3.0-only)", True),
+            ("(MIT OR GPL-3.0-only) AND BSD-3-Clause", True),
+            ("GPL-3.0-only WITH Classpath-exception-2.0", False),
+            ("MIT WITH Classpath-exception-2.0", True),
+            ("MIT OR (GPL-3.0-only", False),
+            ("MIT XOR GPL-3.0-only", False),
+            ("LicenseRef-unknown", False),
+        )
+        for expression, expected in cases:
+            with self.subTest(expression=expression):
+                self.assertEqual(spdx_expression_allowed(expression, allowed), expected)
 
     def test_cli_private_and_strict_exit(self):
         with TemporaryDirectory() as directory:
