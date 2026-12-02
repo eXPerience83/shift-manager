@@ -67,12 +67,12 @@ for service in app db; do
   # The entrypoint override runs only find/tar; it does not start image services.
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 0:0 \
     --entrypoint /bin/sh "$image" -ec \
-    '{ /usr/bin/find /usr/share/doc -type f -name copyright -print0; \
+    '{ /usr/bin/find /usr/share/doc -type f \( -name copyright -o -name psycopg-3.3.9-LICENSE.txt \) -print0; \
        /usr/bin/find /usr/share/common-licenses -type f -print0; \
        if test -d /app/.venv; then \
          /usr/bin/find /app/.venv -type f \\
            \( -iname "license*" -o -iname "copying*" -o -iname "notice*" -o -name copyright \) -print0; \
-         /usr/bin/find /app -maxdepth 1 -type f \( -name LICENSE -o -name psycopg-3.3.9-LICENSE.txt \) -print0; \
+         /usr/bin/find /app -maxdepth 1 -type f -name LICENSE -print0; \
        fi; \
        if test -d /usr/local/share/doc/shift-gosu; then \
          /usr/bin/find /usr/local/share/doc/shift-gosu -type f -print0; \
