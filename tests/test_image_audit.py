@@ -1,6 +1,7 @@
 """Ensure private exceptions cannot silently become release approval."""
 
 import copy
+import hashlib
 import io
 import json
 import tarfile
@@ -708,6 +709,88 @@ class ImageAuditTests(unittest.TestCase):
         self.assertEqual(
             result["groups"][0]["images"]["app"]["exact_source_matches"], ["sample-bin"]
         )
+
+    def test_generated_notice_composition_requires_exact_retained_inputs(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_paths = [
+                "third_party/notices/debian/generated/1-1/debian/copyright.in",
+                "third_party/notices/debian/generated/1-1/LICENSING",
+            ]
+            inputs = [b"template\n", b"license terms\n"]
+            for path, payload in zip(source_paths, inputs, strict=True):
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(payload)
+            output = b"".join(inputs)
+            digest = hashlib.sha256(output).hexdigest()
+            ledger = {
+                "groups": [
+                    {
+                        "source_package": "generated",
+                        "source_version": "1-1",
+                        "provider": "Debian",
+                        "images": ["app"],
+                        "binary_packages": [
+                            {
+                                "name": "generated-bin",
+                                "version": "1-1",
+                                "purl": "pkg:deb/debian/generated-bin@1-1?arch=amd64",
+                                "images": ["app"],
+                            }
+                        ],
+                        "license_file_evidence": [
+                            {
+                                "path": logical,
+                                "sha256": hashlib.sha256(payload).hexdigest(),
+                                "retained_path": retained,
+                            }
+                            for logical, retained, payload in zip(
+                                ["debian/copyright.in", "LICENSING"],
+                                source_paths,
+                                inputs,
+                                strict=True,
+                            )
+                        ],
+                        "generated_notice_compositions": [
+                            {
+                                "installed_path": "usr/share/doc/generated-bin/copyright",
+                                "input_paths": ["debian/copyright.in", "LICENSING"],
+                                "sha256": digest,
+                            }
+                        ],
+                    }
+                ]
+            }
+            manifest = {
+                "status": "COMPLETE",
+                "images": {"app": {"files": {"usr/share/doc/generated-bin/copyright": digest}}},
+            }
+            metadata = {"app": {("generated-bin", "1-1", "amd64"): ("generated", "1-1")}}
+            with patch("scripts.check_image_audit.REPO_ROOT", root):
+                result = reconcile_source_notice_evidence(manifest, ledger, metadata)
+                self.assertEqual(
+                    result["groups"][0]["status"], "MATCHED_GENERATED_SOURCE_COMPOSITION"
+                )
+                (root / source_paths[1]).unlink()
+                result = reconcile_source_notice_evidence(manifest, ledger, metadata)
+                self.assertEqual(
+                    result["groups"][0]["status"],
+                    "GENERATED_NOTICE_HASH_MATCH_SOURCE_INPUTS_NOT_RETAINED",
+                )
+                target = root / source_paths[1]
+                target.write_bytes(b"changed terms\n")
+                result = reconcile_source_notice_evidence(manifest, ledger, metadata)
+                self.assertEqual(result["groups"][0]["status"], "REVIEW_REQUIRED")
+                ledger["groups"][0]["license_file_evidence"][0]["retained_path"] = (
+                    "../../etc/passwd"
+                )
+                result = reconcile_source_notice_evidence(manifest, ledger, metadata)
+                self.assertEqual(result["groups"][0]["status"], "REVIEW_REQUIRED")
+                self.assertEqual(
+                    result["groups"][0]["images"]["app"]["binary_results"][0]["status"],
+                    "GENERATED_SOURCE_INPUT_PATH_UNSAFE",
+                )
 
     def test_notice_hash_match_requires_current_exact_binary_source_identity(self):
         ledger = {

@@ -2783,6 +2783,16 @@
           "retained_path": "third_party/notices/debian/libxcrypt/1:4.4.38-1/LICENSING"
         }
       ],
+      "generated_notice_compositions": [
+        {
+          "installed_path": "usr/share/doc/libcrypt1/copyright",
+          "input_paths": [
+            "debian/copyright.in",
+            "LICENSING"
+          ],
+          "sha256": "5a5e7ca0e9f3f9679977e3a3e9ede45ad92885a3297ea78e766979f9866c5a16"
+        }
+      ],
       "distribution_status": "GENERATED_NOTICE_COMPOSITION_VERIFIED; FILE_LEVEL_OBLIGATIONS_REMAIN",
       "dep5_license_field_values": [],
       "obligation_families_indicated": [],

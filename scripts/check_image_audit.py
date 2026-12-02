@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
+REPO_ROOT = DOCS.parent
 POLICY = DOCS / "private-ci-vulnerabilities.json"
 LICENSE_POLICY = DOCS / "image-license-policy.json"
 SPDX_CATALOG = DOCS / "spdx-license-catalog.json"
@@ -466,6 +467,7 @@ def reconcile_source_notice_evidence(notice_manifest, source_ledger, source_meta
             for item in evidence
             if item.get("path") == "debian/copyright" and item.get("sha256")
         }
+        generated_compositions = group.get("generated_notice_compositions", [])
         group_result = {
             "source_package": group["source_package"],
             "source_version": group["source_version"],
@@ -498,6 +500,16 @@ def reconcile_source_notice_evidence(notice_manifest, source_ledger, source_meta
                 if source_matches and digest in exact_hashes:
                     status = "MATCHED_EXACT_SOURCE_COPYRIGHT"
                     exact.append(name)
+                elif source_matches and digest is not None:
+                    status = generated_notice_status(
+                        digest, notice_path, evidence, generated_compositions
+                    )
+                    if status is None and any(
+                        item.get("path") == "debian/copyright.in" for item in evidence
+                    ):
+                        status = "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"
+                    elif status is None:
+                        status = "INSTALLED_COPYRIGHT_DIFFERS_FROM_SOURCE_EVIDENCE"
                 elif current is None:
                     status = "CURRENT_DPKG_SOURCE_IDENTITY_UNAVAILABLE"
                 elif not source_matches:
@@ -524,6 +536,15 @@ def reconcile_source_notice_evidence(notice_manifest, source_ledger, source_meta
                 for item in binary_results
             ):
                 status = "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"
+            elif binary_results and all(
+                item["status"] == "MATCHED_GENERATED_SOURCE_COMPOSITION" for item in binary_results
+            ):
+                status = "MATCHED_GENERATED_SOURCE_COMPOSITION"
+            elif binary_results and all(
+                item["status"] == "GENERATED_NOTICE_HASH_MATCH_SOURCE_INPUTS_NOT_RETAINED"
+                for item in binary_results
+            ):
+                status = "GENERATED_NOTICE_HASH_MATCH_SOURCE_INPUTS_NOT_RETAINED"
             else:
                 status = "REVIEW_REQUIRED"
             group_result["images"][service] = {
@@ -537,6 +558,10 @@ def reconcile_source_notice_evidence(notice_manifest, source_ledger, source_meta
         group_result["status"] = (
             "MATCHED_EXACT_SOURCE_COPYRIGHT"
             if statuses == {"MATCHED_EXACT_SOURCE_COPYRIGHT"}
+            else "MATCHED_GENERATED_SOURCE_COMPOSITION"
+            if statuses == {"MATCHED_GENERATED_SOURCE_COMPOSITION"}
+            else "GENERATED_NOTICE_HASH_MATCH_SOURCE_INPUTS_NOT_RETAINED"
+            if statuses == {"GENERATED_NOTICE_HASH_MATCH_SOURCE_INPUTS_NOT_RETAINED"}
             else "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"
             if statuses == {"TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"}
             else "REVIEW_REQUIRED"
@@ -544,6 +569,40 @@ def reconcile_source_notice_evidence(notice_manifest, source_ledger, source_meta
         counts[group_result["status"]] = counts.get(group_result["status"], 0) + 1
         result.append(group_result)
     return {"status": "COMPLETE", "summary": counts, "groups": result}
+
+
+def generated_notice_status(installed_sha256, installed_path, evidence, compositions):
+    """Verify a generated installed notice against pinned source inputs."""
+    evidence_by_path = {item.get("path"): item for item in evidence if item.get("path")}
+    for composition in compositions:
+        if composition.get("installed_path") != installed_path:
+            continue
+        if composition.get("sha256") != installed_sha256:
+            continue
+        inputs = composition.get("input_paths", [])
+        if not inputs or any(path not in evidence_by_path for path in inputs):
+            return None
+        source_bytes = []
+        missing = False
+        for path in inputs:
+            source = evidence_by_path[path]
+            retained_path = source.get("retained_path")
+            candidate = (REPO_ROOT / retained_path).resolve() if retained_path else None
+            if candidate is not None and not candidate.is_relative_to(REPO_ROOT.resolve()):
+                return "GENERATED_SOURCE_INPUT_PATH_UNSAFE"
+            if candidate is None or not candidate.is_file():
+                missing = True
+                continue
+            payload = candidate.read_bytes()
+            if hashlib.sha256(payload).hexdigest() != source.get("sha256"):
+                return "GENERATED_SOURCE_INPUT_HASH_MISMATCH"
+            source_bytes.append(payload)
+        if missing:
+            return "GENERATED_NOTICE_HASH_MATCH_SOURCE_INPUTS_NOT_RETAINED"
+        if hashlib.sha256(b"".join(source_bytes)).hexdigest() == installed_sha256:
+            return "MATCHED_GENERATED_SOURCE_COMPOSITION"
+        return "GENERATED_SOURCE_COMPOSITION_MISMATCH"
+    return None
 
 
 def annotate_evidence_backed_license_blocks(
@@ -647,6 +706,14 @@ def annotate_evidence_backed_license_blocks(
                 reason = (
                     "exact source template and installed generated copyright found; "
                     "generation, license-term and file-scope review pending"
+                )
+            elif source_status in {
+                "MATCHED_GENERATED_SOURCE_COMPOSITION",
+                "GENERATED_NOTICE_HASH_MATCH_SOURCE_INPUTS_NOT_RETAINED",
+            }:
+                reason = (
+                    "installed generated notice hash matches its reviewed source composition; "
+                    "file-scope and distribution obligations pending"
                 )
             elif (
                 service == "app"
