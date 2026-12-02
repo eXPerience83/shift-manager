@@ -3938,7 +3938,18 @@
       "packaging_archive": "postgresql-19_19.0-2.pgdg13+1.debian.tar.xz",
       "packaging_archive_sha256": "28654ae084fc6b0d3ae287f59cea83807bd21a7287e7c6947a125067947d865d",
       "pgdg_signature_verified": false,
-      "package_archive_url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-19/postgresql-19_19.0-2.pgdg13%2B1.debian.tar.xz"
+      "package_archive_url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-19/postgresql-19_19.0-2.pgdg13%2B1.debian.tar.xz",
+      "license_scope_review": {
+        "status": "RIGHTS_HOLDER_OR_LEGAL_INTERPRETATION_REQUIRED",
+        "affected_source_path": "src/backend/optimizer/geqo/*",
+        "example_source_file": "src/backend/optimizer/geqo/geqo_main.c",
+        "exact_source_version": "REL_19_0",
+        "evidence": "The exact PGDG debian/copyright assigns Custom-Whitley to the GEQO path and permits copying for free distribution with author/copyright attribution. The upstream geqo_main.c header lists PostgreSQL and Regents copyright and its body says parts are adapted from Whitley's algorithm. The PGDG copyright record is from a checksum-matched packaging archive; repository signature was not independently verified.",
+        "general_license_comparison": "The official PostgreSQL License grants fee-free use, copy, modification and distribution for material covered by that grant. This review does not determine that it supersedes or also covers the separately scoped Custom-Whitley material.",
+        "no_redistribution_scenario": "Browser users do not receive the database image. Pulling, building and installing the local image still makes operator-controlled copies. No onward transfer narrows the distribution scenario but does not establish an express right to copy or commercially execute the custom-scoped material.",
+        "fee_assessment": "No fee or royalty term is stated in Custom-Whitley, but the wording does not establish permission for private-lab or commercial internal execution/copying. No paid-license requirement is confirmed; permission remains unresolved.",
+        "decision_pending": "Obtain rights-holder/legal interpretation before private-lab or commercial reliance on GEQO. This is not a confirmed incompatibility; do not infer a need to disable GEQO or replace PostgreSQL."
+      }
     },
     {
       "source_package": "postgresql-common",
