@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "evidence_baseline": {
-    "candidate_run": 46905219088,
-    "artifact_id": 15616619084,
-    "artifact_sha256": "4ab9d6cb7ce0a0e782fea4e0a7046c6f27cb8ba4f9b6a67c1f7b77cf402b4c9d",
-    "source_commit": "d15df455dcaee0de2b1c23bec468ca126cb30262",
-    "app_image_digest": "sha256:4adf27596eac19a8640c1369e60645e7f74355962e0c658e7414b19982696c61",
-    "db_image_digest": "sha256:3d314c25d3ea829ffb713e2cd3e6d918ca1b4656a2d7a125261f5a1326261142",
+    "candidate_run": 46911400592,
+    "artifact_id": 15622865776,
+    "artifact_sha256": "7f8aeb10526071629dd233923b7608a3447610f32eeedd144e0078eb0d8e7288",
+    "source_commit": "8231460b8880a660e9b4f97d05e2228f9d4ecf41",
+    "app_image_digest": "sha256:b5043c74b698aa7eb7eb72b277d251a4cbce6de728b8955f7ad74f34096e6d17",
+    "db_image_digest": "sha256:fb600eafc89b3d6576c72c20e46c6950fb5bec2b8a943d2a66b7e9295d44fc84",
     "image_source_groups": 100,
     "binary_identities": 151
   },
@@ -4893,12 +4893,12 @@
   },
   "obligation_family_group_counts_note": "Groups may occur in multiple families; classifications are source-group indicators (including focused prose review where recorded) and do not replace per-file scope or obligation review.",
   "installed_notice_reconciliation": {
-    "candidate_run": 46905219088,
-    "artifact_id": 15616619084,
-    "artifact_sha256": "4ab9d6cb7ce0a0e782fea4e0a7046c6f27cb8ba4f9b6a67c1f7b77cf402b4c9d",
-    "matched_source_groups": 100,
-    "generated_notice_review_pending": 0,
-    "note": "Exact current-head image artifact replayed with required notice archives. All 100 source groups have exact installed copyright evidence: 99 byte-identical source copyright notices plus the libxcrypt notice whose documented Debian generator output was byte-verified in both images. All 246 binary/image records reconcile (244 direct matches plus two verified generated compositions). This establishes notice provenance only; file scope, source/relink duties and distribution acceptance remain open. Three required technical checks pass on the current head; independent human review remains pending and CodeRabbit is skipped.",
+    "candidate_run": 46911400592,
+    "artifact_id": 15622865776,
+    "artifact_sha256": "7f8aeb10526071629dd233923b7608a3447610f32eeedd144e0078eb0d8e7288",
+    "matched_source_groups": 99,
+    "generated_notice_review_pending": 1,
+    "note": "Exact current-head image artifact replayed with required notice archives. 99 source groups match direct source copyright bytes. The libxcrypt installed output hash matches the verified source composition in both images; its source inputs remain on PR #59 and are absent from this PR #57 checkout, so the reconciler reports source-input retention pending. Independently verified all 97 Debian source copyright hashes against their official Sources URLs and against installed notices in 238 binary/image occurrences. 246 records have exact direct or generated-output hash evidence (244 direct and two generated); file scope and distribution obligations are still open.",
     "binary_identities": 151,
     "binary_image_records": 246,
     "matched_binary_image_records": 246,
@@ -4911,9 +4911,9 @@
     "status": "OPEN_PENDING_INDEPENDENT_REVIEW_AND_MERGE",
     "default_branch_retained": false,
     "notes": [
-      "The 97 Debian source debian/copyright texts were SHA-256 verified against their exact Debian Sources URLs and matched byte-for-byte to installed notices in 238 binary/image occurrences. Their source identity, URL and hash remain in this ledger; the exact candidate image copyright archives are artifact 15616619084 from run 46905219088. PR #59 retains only libxcrypt debian/copyright.in, LICENSING and COPYING.LIB because those source inputs explain the generated installed notice; they are not yet on main.",
+      "The 97 Debian source debian/copyright texts were SHA-256 verified against their exact Debian Sources URLs and matched byte-for-byte to installed notices in 238 binary/image occurrences. Their source identity, URL and hash remain in this ledger; the exact candidate image copyright archives are artifact 15622865776 from run 46911400592. PR #59 retains only libxcrypt debian/copyright.in, LICENSING and COPYING.LIB because those source inputs explain the generated installed notice; they are not yet on main.",
       "PGDG retained_path entries point to the exact postgresql-19 and postgresql-common debian/copyright files proposed in PR #60; their provenance/hash chain is verified in pgdg_repository_signature_evidence, but paths are not durable on main until review and merge.",
-      "The current CI artifact expires 2026-12-16. If it is unavailable later, reacquire only the needed exact source/version files from the recorded official URLs and verify against the ledger hashes; CI-generated image notice archives remain the source of truth for a future exact image artifact."
+      "The current CI artifact expires 2026-12-16. If it is unavailable later, reacquire only the needed exact source/version files from the recorded official URLs and verify against ledger hashes; CI-generated image notice archives remain the source of truth for each future exact image artifact."
     ]
   }
 }
