@@ -48,12 +48,9 @@ The earlier `READY_FOR_IONOS` plan prepared a private synthetic pilot and propos
 - Keep build/dev-only tools out of the final runtime image; separate use permission from redistribution evidence. See [third-party policy](THIRD_PARTY.md). Generate SBOM for actual final artifacts; no fictitious component entries. Add periodic immutable-image rescans only after images are published.
 - Add focused CI jobs when code/artifacts exist; no empty scanner, SBOM, frontend or release jobs just to claim coverage. No new secrets or duplicate checks. Frontend tooling (Biome candidate) only when JavaScript/CSS warrants it.
 
-## Third-party licenses in the application (#9)
-
-When browser-delivered components or the approved distribution scope warrant it, add a **Third-party licenses** entry to the application menu. Link it to an accessible, keyboard-navigable page with the applicable credits and notices for the delivered components. Use evidence from the reviewed build and the original texts required with the delivered material. Keep independent development and CI tools in the project documentation. Verify that menu access and notices match the actual build before acceptance. Track scope and evidence in [#9](https://github.com/eXPerience83/shift-manager/issues/9).
-
 ## Future backlog (not MVP)
 
+- Third-party notices in a future web footer or **About** page. Bring this forward for the pilot only if an applicable delivery obligation requires it. Use the actual browser-delivered components and their required notices. Track scope in [#9](https://github.com/eXPerience83/shift-manager/issues/9).
 - Full follow-up task agenda; generic export/integration interfaces beyond the approved initial export.
 - Secure external appointment booking feasibility (#12; disabled by default, independent threat model and security review before enabling).
 - Advanced reporting/notification automation only after a concrete need and approved privacy boundary.
