@@ -33,3 +33,12 @@ not infer final per-file terms from a scanner expression alone:
 The DEP-5 precedence rule is documented at
 <https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/>. These
 observations do not alter the source files or their recorded hashes.
+
+For libxcrypt `1:4.4.38-1`, the exact Debian `debian/rules` target
+`execute_before_dh_installdocs` concatenates `debian/copyright.in` and
+`LICENSING` to create the installed `debian/copyright`. The retained
+`LICENSING` file is the exact versioned source input. Its SHA-256 is
+`f9b48b0bc67a92b752780710aa774cf08b62ec2ebaa3f4aebd00069fba6effd2`.
+The concatenation was byte-compared with `/usr/share/doc/libcrypt1/copyright`
+from both audited images; both output hashes are
+`5a5e7ca0e9f3f9679977e3a3e9ede45ad92885a3297ea78e766979f9866c5a16`.
