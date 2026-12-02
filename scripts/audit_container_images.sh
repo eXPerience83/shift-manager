@@ -17,7 +17,7 @@ elif [[ $# != 0 && ( $# != 1 || $1 != --private-ci ) ]]; then
   exit 2
 fi
 
-readonly scanner="ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
+readonly scanner="ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
 readonly root="${RUNNER_TEMP:?}/shift-container-audit"
 mkdir -p "$root/images" "$root/cache" "$root/reports" "$root/tmp"
 trap 'rm -rf -- "$root/images" "$root/cache" "$root/tmp"' EXIT
