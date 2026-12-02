@@ -352,8 +352,7 @@ def inspect_notice_archives(reports, *, required=False):
             "usr/local/share/doc/shift-gosu/x-sys/LICENSE",
         }
         psycopg_license = any(
-            name == "usr/local/share/doc/shift-manager/psycopg-3.3.9-LICENSE.txt"
-            for name in app_files
+            name == "app/.venv/share/licenses/psycopg-3.3.9/LICENSE.txt" for name in app_files
         )
         checks = {
             "psycopg_license": psycopg_license,

@@ -449,7 +449,7 @@ class ImageAuditTests(unittest.TestCase):
             reports = Path(directory)
             files = {
                 "app": [
-                    "usr/local/share/doc/shift-manager/psycopg-3.3.9-LICENSE.txt",
+                    "app/.venv/share/licenses/psycopg-3.3.9/LICENSE.txt",
                     "usr/share/doc/libpq5/copyright",
                     "usr/share/common-licenses/LGPL-3",
                 ],
