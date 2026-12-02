@@ -3931,7 +3931,7 @@
         "attribution-or-permissive-terms-present",
         "custom-or-nonstandard-DEP5-identifiers-present"
       ],
-      "fee_review": "No explicit fee/royalty located in reviewed PGDG source terms; exact commercial-use ambiguity remains separately flagged.",
+      "fee_review": "The exact source notice permits copying for 'free distribution' with author/copyright attribution. It does not expressly grant commercial service execution or internal copying without onward transfer; no fee-free right for those scenarios is established. No paid-license fee requirement is stated, but permission is unresolved pending rights-holder/legal interpretation.",
       "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "source_descriptor_sha256": "7e2a240f4f3be4bfd0052daf883b89e7cbe6bd91f6ea479653f790a8431c25b6",
       "source_descriptor_url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-19/postgresql-19_19.0-2.pgdg13%2B1.dsc",
@@ -3947,7 +3947,7 @@
         "evidence": "The exact PGDG debian/copyright assigns Custom-Whitley to the GEQO path and permits copying for free distribution with author/copyright attribution. The upstream geqo_main.c header lists PostgreSQL and Regents copyright and its body says parts are adapted from Whitley's algorithm. The PGDG copyright record is from a checksum-matched packaging archive; repository signature was not independently verified.",
         "general_license_comparison": "The official PostgreSQL License grants fee-free use, copy, modification and distribution for material covered by that grant. This review does not determine that it supersedes or also covers the separately scoped Custom-Whitley material.",
         "no_redistribution_scenario": "Browser users do not receive the database image. Pulling, building and installing the local image still makes operator-controlled copies. No onward transfer narrows the distribution scenario but does not establish an express right to copy or commercially execute the custom-scoped material.",
-        "fee_assessment": "No fee or royalty term is stated in Custom-Whitley, but the wording does not establish permission for private-lab or commercial internal execution/copying. No paid-license requirement is confirmed; permission remains unresolved.",
+        "fee_assessment": "The grant is limited in wording to copying for 'free distribution' and attribution. It does not expressly cover internal commercial execution or copies outside that distribution scope, and does not state the fee terms for permissions beyond it. No paid-license requirement is identified for the granted free-distribution scope; the required private-lab/commercial scope remains unresolved, so do not claim a fee-free right or permission.",
         "decision_pending": "Obtain rights-holder/legal interpretation before private-lab or commercial reliance on GEQO. This is not a confirmed incompatibility; do not infer a need to disable GEQO or replace PostgreSQL."
       }
     },
@@ -3993,14 +3993,22 @@
       "obligation_families_indicated": [
         "strong-copyleft-terms-present"
       ],
-      "fee_review": "No explicit fee/royalty located in reviewed PGDG source terms; exact commercial-use ambiguity remains separately flagged.",
+      "fee_review": "The exact PGDG debian/copyright declares GPL-2-or-later for this source group. GPL-2-or-later permits commercial use and distribution without a license fee subject to its conditions; retain notices and satisfy the corresponding-source obligations when conveying covered binaries. PGDG repository signature was not independently verified.",
       "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
       "source_descriptor_sha256": "069066f5b4b1a24ada521ffb7f110d8c80335a86b1fff764c2c364db9b81d530",
       "source_descriptor_url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-common/postgresql-common_297.pgdg13%2B1.dsc",
       "packaging_archive": "postgresql-common_297.pgdg13+1.tar.xz",
       "packaging_archive_sha256": "08552a1b677af701ee96728055d5af0e9d45c3e75305b72293c256aec79b2857",
       "pgdg_signature_verified": false,
-      "package_archive_url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-common/postgresql-common_297.pgdg13%2B1.tar.xz"
+      "package_archive_url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-common/postgresql-common_297.pgdg13%2B1.tar.xz",
+      "commercial_use_review": {
+        "status": "LICENSE_TERMS_IDENTIFIED; CONVEYANCE_OBLIGATIONS_REMAIN",
+        "license": "GPL-2-or-later",
+        "commercial_use": "Permitted without a license fee under the declared GPL terms, subject to compliance.",
+        "copy_and_distribution": "Retain copyright/license notices; when conveying object code, provide the corresponding source or a compliant written offer/source access under the applicable GPL version and comply with modifications/derivatives terms.",
+        "program_relationship": "The package scripts are separate programs and are not linked into the Django process; this does not remove obligations if copies of the package binaries are conveyed.",
+        "evidence_caveat": "The exact version-matched PGDG packaging archive hash matched its .dsc, but repository signature was not independently verified."
+      }
     },
     {
       "source_package": "procps",
