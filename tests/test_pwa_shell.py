@@ -23,6 +23,8 @@ def test_manifest_icons_and_public_asset_allowlist():
     client = Client()
     shell = client.get("/")
     worker = client.get("/service-worker.js")
+    shell_content = b"".join(shell.streaming_content)
+    worker_content = b"".join(worker.streaming_content)
     manifest = client.get("/manifest.webmanifest")
     assert manifest.headers["Content-Type"] == "application/manifest+json"
 
@@ -39,10 +41,10 @@ def test_manifest_icons_and_public_asset_allowlist():
         "/assets/v3/icon-192.png",
         "/assets/v3/icon-512.png",
     ):
-        assert asset.encode() in worker.content
-    assert b'const version = prefix + "v3";' in worker.content
+        assert asset.encode() in worker_content
+    assert b'const version = prefix + "v3";' in worker_content
     for asset in ("/assets/v3/shell.css", "/assets/v3/shell.js", "/assets/v3/icon-192.png"):
-        assert asset.encode() in shell.content
+        assert asset.encode() in shell_content
 
     for icon in data["icons"]:
         response = client.get(icon["src"])
