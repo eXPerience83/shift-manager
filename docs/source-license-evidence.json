@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
   "evidence_baseline": {
-    "candidate_run": 46899474481,
-    "artifact_id": 15615578551,
-    "artifact_sha256": "a0543b23d7e942f4531c997071e129ed765391f52f04e32dfb935d55a4813f56",
-    "source_commit": "83d1bd6b9b1ae3da15f12b5d008d7bd9a4640303",
-    "app_image_digest": "sha256:6bdae4f170c0d02e827bfb1feca6524b1ccfae97405b35a7e5c8cb84ae97936e",
-    "db_image_digest": "sha256:5afab6e73a10b6ff922604e258eade9bf8f74c0f24b40a667cd42024bf5efe23",
+    "candidate_run": 46905219088,
+    "artifact_id": 15616619084,
+    "artifact_sha256": "4ab9d6cb7ce0a0e782fea4e0a7046c6f27cb8ba4f9b6a67c1f7b77cf402b4c9d",
+    "source_commit": "d15df455dcaee0de2b1c23bec468ca126cb30262",
+    "app_image_digest": "sha256:4adf27596eac19a8640c1369e60645e7f74355962e0c658e7414b19982696c61",
+    "db_image_digest": "sha256:3d314c25d3ea829ffb713e2cd3e6d918ca1b4656a2d7a125261f5a1326261142",
     "image_source_groups": 100,
     "binary_identities": 151
   },
-  "method": "Exact package source/version from image dpkg metadata. Debian source copyright bytes verified against Debian Sources API SHA-256; PGDG packaging copyright hashes are local extractions from version-matched archives whose checksums matched the .dsc, but repository signatures were not independently verified. This is a reusable evidence ledger, not automated legal clearance.",
+  "method": "Exact package source/version from image dpkg metadata. Debian source copyright bytes are checksum-verified against Debian Sources; PGDG packaging copyright provenance is verified through the signed official source index, exact .dsc files and archive hashes. Installed notices are extracted from the same exact images with entrypoints replaced, networking/capabilities disabled, no host mounts and a read-only root. This is a reusable evidence ledger, not automated legal clearance.",
   "obligation_family_note": "Families are keyword summaries of DEP-5 License fields, not legal interpretations. Raw field labels are retained. The per-file scope and license paragraph control.",
   "groups": [
     {
@@ -2775,19 +2775,41 @@
           "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
           "source": "https://sources.debian.org/src/libxcrypt/1%3A4.4.38-1/COPYING.LIB/",
           "retained_path": "third_party/notices/debian/libxcrypt/1:4.4.38-1/COPYING.LIB"
+        },
+        {
+          "path": "LICENSING",
+          "sha256": "f9b48b0bc67a92b752780710aa774cf08b62ec2ebaa3f4aebd00069fba6effd2",
+          "source": "https://sources.debian.org/src/libxcrypt/1%3A4.4.38-1/LICENSING/",
+          "retained_path": "third_party/notices/debian/libxcrypt/1:4.4.38-1/LICENSING"
         }
       ],
-      "distribution_status": "GENERATED_NOTICE_PRESENT; GENERATION_REVIEW_PENDING",
+      "distribution_status": "GENERATED_NOTICE_COMPOSITION_VERIFIED; FILE_LEVEL_OBLIGATIONS_REMAIN",
       "dep5_license_field_values": [],
       "obligation_families_indicated": [],
       "fee_review": "Debian DFSG no-royalty and no-business-use-restriction basis applies only to exact Debian main groups; review each field-level license conditions.",
-      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
+      "review_status": "SOURCE_GENERATION_AND_INSTALLED_HASH_VERIFIED; FILE_LEVEL_MAPPING_AND_DISTRIBUTION_OBLIGATIONS_PENDING",
       "non_dep5_source_terms": {
-        "classification_status": "SOURCE_TERMS_IDENTIFIED; GENERATED_NOTICE_AND_BINARY_FILE_SCOPE_REVIEW_PENDING",
-        "source_license_summary": "The exact installed generated copyright notice states the overall libxcrypt license is LGPL version 2.1 or later and lists scoped BSD 0/2/3-clause and public-domain files. The retained Debian copyright.in is only a short template/pointer; the exact upstream COPYING.LIB is LGPL-2.1. The generator/provenance of the expanded installed notice has not been independently reconstructed.",
-        "obligations": "Preserve the installed generated copyright and LGPL text; meet applicable LGPL source, modification and relinking conditions for conveyed libcrypt1. Retain the other per-file notices where applicable. Do not treat byte difference from copyright.in as a license mismatch.",
+        "classification_status": "SOURCE_TERMS_IDENTIFIED; NOTICE_GENERATION_VERIFIED; BINARY_FILE_SCOPE_AND_DELIVERY_OBLIGATIONS_PENDING",
+        "source_license_summary": "The exact Debian source debian/rules generates the installed notice by concatenating debian/copyright.in and LICENSING. The concatenated bytes exactly match /usr/share/doc/libcrypt1/copyright in both candidate images (SHA-256 5a5e7ca0...). LICENSING states LGPL-2.1-or-later overall and enumerates file-specific BSD 0/2/3-clause, public-domain, GPL with Autoconf exception and FSF all-permissive terms. Exact COPYING.LIB is retained.",
+        "obligations": "For private use, no license fee is identified; observe the LGPL and per-file terms. On conveyance of libcrypt1, preserve the generated copyright and LGPL text and meet applicable LGPL source, modification and relinking conditions; retain applicable per-file notices. Confirm file-to-binary scope and artifact notice completeness before delivery.",
         "paid_license_assessment": "No mandatory paid license identified; LGPL use is fee-free subject to its terms, and this exact source is in Debian main.",
-        "decision_pending": "Reconstruct/verify how Debian produced the installed notice and map the files in libcrypt1 to the per-file terms."
+        "decision_pending": "Map the installed libcrypt1 binary to its covered source files and assess source/relink and notice package for any actual conveyance."
+      },
+      "generated_notice_evidence": {
+        "generator": "Exact Debian source debian/rules; execute_before_dh_installdocs runs cat debian/copyright.in LICENSING > debian/copyright.",
+        "generator_source": "https://sources.debian.org/src/libxcrypt/1%3A4.4.38-1/debian/rules",
+        "generated_output": "/usr/share/doc/libcrypt1/copyright",
+        "composition": "debian/copyright.in bytes followed by LICENSING bytes",
+        "installed_sha256": "5a5e7ca0e9f3f9679977e3a3e9ede45ad92885a3297ea78e766979f9866c5a16",
+        "images": {
+          "app": "byte-identical to source composition",
+          "db": "byte-identical to source composition"
+        },
+        "notice_archive_sha256": {
+          "app": "a2fbe7cf0e3f95110b733772e8040c3ba30a3d2504f673f3a86c0393ffbc567a",
+          "db": "801af340660316092f76421125ddee760e9c26c4615edd73d91df1305344b395"
+        },
+        "additional_terms": "The generated notice identifies LGPL-2.1-or-later overall and lists scoped BSD 0/2/3-clause, public-domain, GPL with Autoconf exception and FSF all-permissive material. COPYING.LIB is retained as the exact LGPL text; source LICENSING maps per-file scopes."
       }
     },
     {
@@ -4958,16 +4980,17 @@
   },
   "obligation_family_group_counts_note": "Groups may occur in multiple families; classifications are source-group indicators (including focused prose review where recorded) and do not replace per-file scope or obligation review.",
   "installed_notice_reconciliation": {
-    "candidate_run": 46899474481,
-    "artifact_id": 15615578551,
-    "artifact_sha256": "a0543b23d7e942f4531c997071e129ed765391f52f04e32dfb935d55a4813f56",
-    "matched_source_groups": 99,
-    "generated_notice_review_pending": 1,
-    "note": "Exact candidate replayed with --require-notice-archives. At source-group level, 99 groups have exact installed/source copyright bytes and one libxcrypt group has a generated/template notice. At binary/image-record level, 244 of 246 records are exact; the two remaining records are libxcrypt in app and db. Per-binary paths and source identities are in the artifact reconciliation report. Byte identity confirms notice provenance only; file-level scope, notice completeness, source/relink duties and distribution acceptance remain pending. All three required technical checks passed on this candidate; independent human review and CodeRabbit review remain pending/skipped, respectively.",
+    "candidate_run": 46905219088,
+    "artifact_id": 15616619084,
+    "artifact_sha256": "4ab9d6cb7ce0a0e782fea4e0a7046c6f27cb8ba4f9b6a67c1f7b77cf402b4c9d",
+    "matched_source_groups": 100,
+    "generated_notice_review_pending": 0,
+    "note": "Exact current-head image artifact replayed with required notice archives. All 100 source groups have exact installed copyright evidence: 99 byte-identical source copyright notices plus the libxcrypt notice whose documented Debian generator output was byte-verified in both images. All 246 binary/image records reconcile (244 direct matches plus two verified generated compositions). This establishes notice provenance only; file scope, source/relink duties and distribution acceptance remain open. Three required technical checks pass on the current head; independent human review remains pending and CodeRabbit is skipped.",
     "binary_identities": 151,
     "binary_image_records": 246,
-    "matched_binary_image_records": 244,
-    "generated_template_binary_image_records": 2
+    "matched_binary_image_records": 246,
+    "generated_template_binary_image_records": 0,
+    "generated_notice_composition_verified": 1
   },
   "source_notice_retention": {
     "debian_source_pr": 59,
@@ -4975,7 +4998,7 @@
     "status": "OPEN_PENDING_INDEPENDENT_REVIEW_AND_MERGE",
     "default_branch_retained": false,
     "notes": [
-      "Debian retained_path entries point to 97 exact debian/copyright files plus libxcrypt debian/copyright.in and COPYING.LIB proposed in PR #59; these paths are not durable on main until review and merge.",
+      "Debian retained_path entries point to 97 exact debian/copyright files plus libxcrypt debian/copyright.in, LICENSING and COPYING.LIB proposed in PR #59; these paths are not durable on main until review and merge.",
       "PGDG retained_path entries point to the exact postgresql-19 and postgresql-common debian/copyright files proposed in PR #60; their provenance/hash chain is verified in pgdg_repository_signature_evidence, but paths are not durable on main until review and merge."
     ]
   }
