@@ -77,6 +77,9 @@ for service in app db; do
        if test -d /usr/local/share/doc/shift-gosu; then \
          /usr/bin/find /usr/local/share/doc/shift-gosu -type f -print0; \
        fi; \
+       if test -d /usr/local/share/doc/shift-manager; then \
+         /usr/bin/find /usr/local/share/doc/shift-manager -type f -print0; \
+       fi; \
      } | /usr/bin/tar --create --file=- --directory=/ --null --files-from=-' \
     > "$root/reports/$service-copyrights.tar"
   tar -tf "$root/reports/$service-copyrights.tar" > "$root/reports/$service-copyright-paths.txt"
