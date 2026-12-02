@@ -29,15 +29,19 @@ reviews:
     resolve_merge_conflict:
       enabled: false
   path_instructions:
-    - path: "src/**/*.py"
+    - path: "**/*.py"
       instructions: |
-        Review Python 3.14 and Django behavior, tenant/location isolation, permissions,
+        Review Python 3.15 and Django behavior, tenant/location isolation, permissions,
         transactions and races. Verify all reads/writes/exports server-side.
         Do not suggest real personal data in tests or logging confidential values.
-    - path: "src/**/static/**"
+    - path: "src/shift_manager/pwa/**"
       instructions: |
         Review accessibility, responsive layout, XSS, PWA cache boundaries and
-        bounded redacted client diagnostics. Never cache authenticated business data.
+        worker updates, offline behavior and logout. Never cache authenticated business data.
+    - path: "src/**/templates/**/*.html"
+      instructions: |
+        Review escaping, CSRF, accessible forms and responsive behavior. Verify that
+        hiding controls in a template is never the authorization boundary.
     - path: "tests/**"
       instructions: |
         Require synthetic fixtures, useful negative authorization/concurrency tests
@@ -47,12 +51,20 @@ reviews:
         Require read-only defaults, full SHA pins, no persisted checkout credentials,
         exact-head evidence and no untrusted code with write tokens. Do not invoke
         CodeQL analysis without verified eligibility. No implicit publication.
-    - path: "**/Dockerfile"
+    - path: "{Dockerfile,docker/*.Dockerfile}"
       instructions: |
         Keep the final runtime small, nonroot, reproducible and free of development
         tooling and secrets. Verify digest pins, runtime dependency/notice inventory
         and explicit database/network boundaries.
-    - path: "docs/**"
+    - path: "compose*.yaml"
+      instructions: |
+        Review network exposure, trust boundaries, health, explicit migration,
+        persistence, secrets and safe startup and recovery behavior.
+    - path: "scripts/**"
+      instructions: |
+        Review shell quoting, failure propagation, resource cleanup and redacted
+        evidence. In browser tests verify synthetic data and TLS checks.
+    - path: "{AGENTS.md,SECURITY.md,docs/**}"
       instructions: |
         Distinguish proposals from implemented and tested behavior. Do not introduce
         confidential or organization-specific details or invent legal clearance.
