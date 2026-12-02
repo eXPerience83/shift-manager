@@ -82,7 +82,7 @@ for service in app db; do
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
     --entrypoint /usr/bin/find "$image" /usr/share/doc -type l -xtype d -printf '%p\t%l\n' \
     > "$root/reports/$service-doc-directory-aliases.tsv"
-  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+  docker run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
     --entrypoint /usr/bin/tar "$image" --create --file=- --directory=/ --null --files-from=- \
     < "$root/reports/$service-notice-paths.bin" > "$root/reports/$service-copyrights.tar"
   tar -tf "$root/reports/$service-copyrights.tar" > "$root/reports/$service-copyright-paths.txt"
