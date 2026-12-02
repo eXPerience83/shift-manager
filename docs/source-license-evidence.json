@@ -2131,14 +2131,19 @@
         "retained_path": "third_party/notices/debian/libgcrypt20/1.11.0-7+deb13u1/debian/copyright"
       },
       "distribution_status": "INSTALLED_NOTICE_HASH_MATCHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
-      "dep5_license_field_values": [
-        "Most of the package is licensed under the GNU Lesser General Public"
-      ],
+      "dep5_license_field_values": [],
       "obligation_families_indicated": [
-        "custom-or-nonstandard-DEP5-identifiers-present"
+        "strong-copyleft-terms-present",
+        "weak-copyleft-terms-present"
       ],
       "fee_review": "Debian DFSG no-royalty and no-business-use-restriction basis applies only to exact Debian main groups; review each field-level license conditions.",
-      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING"
+      "review_status": "EVIDENCE_HASHED; FILE_LEVEL_MAPPING_AND_ARTIFACT_OBLIGATIONS_PENDING",
+      "non_dep5_source_terms": {
+        "classification_status": "SOURCE_TERMS_IDENTIFIED_FROM_TRADITIONAL_PROSE; BINARY_FILE_SCOPE_AND_DISTRIBUTION_OBLIGATIONS_PENDING",
+        "terms_summary": "The exact source copyright prose states that most of the package (the library) is LGPL-2.1-or-later; helper/debug binaries and documentation are GPL-2-or-later. The installed libgcrypt20 binary still requires file-scope review.",
+        "decision_pending": true,
+        "paid_license_assessment": "No mandatory paid license identified for this exact Debian main source under DFSG; per-file obligations remain pending."
+      }
     },
     {
       "source_package": "libgpg-error",
@@ -4883,12 +4888,12 @@
   ],
   "obligation_family_group_counts": {
     "attribution-or-permissive-terms-present": 57,
-    "custom-or-nonstandard-DEP5-identifiers-present": 24,
+    "custom-or-nonstandard-DEP5-identifiers-present": 23,
     "documentation-or-creative-commons-terms-present": 10,
-    "strong-copyleft-terms-present": 74,
-    "weak-copyleft-terms-present": 37
+    "strong-copyleft-terms-present": 75,
+    "weak-copyleft-terms-present": 38
   },
-  "obligation_family_group_counts_note": "Groups may occur in multiple families; these keyword summaries guide review and do not replace per-file DEP-5 scope.",
+  "obligation_family_group_counts_note": "Groups may occur in multiple families; classifications are source-group indicators (including focused prose review where recorded) and do not replace per-file scope or obligation review.",
   "installed_notice_reconciliation": {
     "candidate_run": 46893030994,
     "artifact_id": 15610596733,
@@ -4896,5 +4901,10 @@
     "matched_source_groups": 99,
     "generated_notice_review_pending": 1,
     "note": "Byte-identical installed copyright evidence confirms notice identity and provenance only. File-level component scope, required notice completeness, source/relink duties and distribution acceptance remain pending; this is not a license approval."
+  },
+  "source_notice_retention": {
+    "pull_request": 59,
+    "status": "OPEN_PENDING_REVIEW_AND_MERGE",
+    "note": "retained_path entries refer to exact source copyright files proposed in PR #59. They are not yet present on main; PR #59 must merge before repository paths provide durable default-branch retention."
   }
 }

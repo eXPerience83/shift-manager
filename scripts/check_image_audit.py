@@ -6,11 +6,12 @@ import csv
 import functools
 import hashlib
 import json
+import posixpath
 import re
 import tarfile
 from datetime import UTC, date, datetime
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 POLICY = DOCS / "private-ci-vulnerabilities.json"
@@ -274,7 +275,9 @@ def spdx_expression_status(expression, allowed, declared_license_refs=()):
         return "INVALID_SYNTAX"
 
     license_ids, exception_ids = spdx_identifier_sets()
-    refs = set(declared_license_refs)
+    license_ids = {item.casefold(): item for item in license_ids}
+    exception_ids = {item.casefold(): item for item in exception_ids}
+    refs = {item.casefold(): item for item in declared_license_refs}
 
     def identifiers(node):
         operator, value = node
@@ -285,21 +288,36 @@ def spdx_expression_status(expression, allowed, declared_license_refs=()):
             return [(value, "license")]
         return [identifier for child in value for identifier in identifiers(child)]
 
+    canonical = {}
     for identifier, kind in identifiers(tree):
-        if identifier in {"NONE", "NOASSERTION"}:
-            continue
+        if identifier.casefold() in {"none", "noassertion"}:
+            return "INVALID_SYNTAX"
         if kind == "license" and identifier.startswith(("LicenseRef-", "DocumentRef-")):
-            if identifier not in refs:
+            ref = refs.get(identifier.casefold())
+            if ref is None:
                 return "UNKNOWN_IDENTIFIER"
-        elif kind == "license" and identifier not in license_ids:
-            return "UNKNOWN_IDENTIFIER"
-        elif kind == "exception" and identifier not in exception_ids:
-            return "UNKNOWN_IDENTIFIER"
+            canonical[identifier] = ref
+        elif kind == "license":
+            base_id = identifier[:-1] if identifier.endswith("+") else identifier
+            canonical_id = license_ids.get(base_id.casefold())
+            if canonical_id is None:
+                return "UNKNOWN_IDENTIFIER"
+            canonical[identifier] = canonical_id + ("+" if identifier.endswith("+") else "")
+        else:
+            exception = exception_ids.get(identifier.casefold())
+            if exception is None:
+                return "UNKNOWN_IDENTIFIER"
+            canonical[identifier] = exception
 
     def permitted(node):
         operator, value = node
         if operator == "license":
-            return value in allowed
+            if " WITH " in value:
+                license_id, exception_id = value.split(" WITH ", 1)
+                value = f"{canonical[license_id]} WITH {canonical[exception_id]}"
+            else:
+                value = canonical[value]
+            return value.casefold() in {item.casefold() for item in allowed}
         checks = [permitted(child) for child in value]
         return any(checks) if operator == "OR" else all(checks)
 
@@ -312,6 +330,58 @@ def spdx_identifier_sets():
     return set(catalog["licenses"]), set(catalog["exceptions"])
 
 
+def read_doc_directory_aliases(path):
+    """Read and validate directory symlinks whose targets stay under /usr/share/doc."""
+    aliases = {}
+    root = "/usr/share/doc"
+    with path.open(encoding="utf-8", newline="") as source:
+        reader = csv.reader(source, delimiter="\t")
+        for row in reader:
+            if len(row) != 2:
+                raise ValueError(f"{path.name}: malformed documentation directory alias")
+            alias, target = row
+            if (
+                not alias.startswith(root + "/")
+                or posixpath.normpath(alias) != alias
+                or not target
+                or any(part in {"", ".", ".."} for part in Path(alias).parts[4:])
+            ):
+                raise ValueError(f"{path.name}: unsafe documentation directory alias")
+            resolved = posixpath.normpath(
+                target
+                if target.startswith("/")
+                else posixpath.join(posixpath.dirname(alias), target)
+            )
+            if resolved != root and not resolved.startswith(root + "/"):
+                raise ValueError(f"{path.name}: documentation alias escapes /usr/share/doc")
+            if alias in aliases and aliases[alias] != resolved:
+                raise ValueError(f"{path.name}: ambiguous documentation directory alias")
+            aliases[alias] = resolved
+    return aliases
+
+
+def resolve_doc_directory(path, aliases):
+    """Resolve validated directory aliases without allowing paths outside the doc tree."""
+    root = "/usr/share/doc"
+    if not path.startswith(root + "/"):
+        return None
+    current = path
+    visited = set()
+    while True:
+        matches = [
+            alias for alias in aliases if current == alias or current.startswith(alias + "/")
+        ]
+        if not matches:
+            return current
+        alias = max(matches, key=len)
+        if alias in visited:
+            return None
+        visited.add(alias)
+        current = aliases[alias] + current[len(alias) :]
+        if current != root and not current.startswith(root + "/"):
+            return None
+
+
 def inspect_notice_archives(reports, *, required=False):
     """Hash regular notice files and validate required runtime license texts."""
     manifest = {"status": "NOT_COLLECTED_LEGACY_ARTIFACT", "images": {}}
@@ -322,6 +392,7 @@ def inspect_notice_archives(reports, *, required=False):
                 raise ValueError(f"{service}: missing installed notice archive")
             continue
         files = {}
+        sizes = {}
         with tarfile.open(path, "r:") as archive:
             for member in archive.getmembers():
                 if member.isdir():
@@ -337,16 +408,22 @@ def inspect_notice_archives(reports, *, required=False):
                 if name in files:
                     raise ValueError(f"{service}: duplicate notice archive path: {name}")
                 files[name] = hashlib.sha256(content).hexdigest()
+                sizes[name] = len(content)
         if not files:
             raise ValueError(f"{service}: empty installed notice archive")
+        alias_path = reports / f"{service}-doc-directory-aliases.tsv"
+        if required and not alias_path.exists():
+            raise ValueError(f"{service}: missing documentation directory alias inventory")
+        aliases = read_doc_directory_aliases(alias_path) if alias_path.exists() else {}
         manifest["images"][service] = {
             "archive_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "file_count": len(files),
             "files": files,
+            "file_sizes": sizes,
+            "doc_directory_aliases": aliases,
         }
     if len(manifest["images"]) == 2:
         app_files = manifest["images"]["app"]["files"]
-        db_files = manifest["images"]["db"]["files"]
         required_gosu_notices = {
             "usr/local/share/doc/shift-gosu/gosu/LICENSE",
             "usr/local/share/doc/shift-gosu/go/LICENSE",
@@ -354,11 +431,15 @@ def inspect_notice_archives(reports, *, required=False):
             "usr/local/share/doc/shift-gosu/x-sys/LICENSE",
         }
         psycopg_license = app_files.get(PSYCOPG_LICENSE_PATH) == PSYCOPG_LICENSE_SHA256
+        app_sizes = manifest["images"]["app"]["file_sizes"]
+        db_sizes = manifest["images"]["db"]["file_sizes"]
         checks = {
             "psycopg_license": psycopg_license,
-            "libpq_copyright": "usr/share/doc/libpq5/copyright" in app_files,
-            "lgpl_3_text": "usr/share/common-licenses/LGPL-3" in app_files,
-            "gosu_component_licenses": required_gosu_notices.issubset(db_files),
+            "libpq_copyright": app_sizes.get("usr/share/doc/libpq5/copyright", 0) > 0,
+            "lgpl_3_text": app_sizes.get("usr/share/common-licenses/LGPL-3", 0) > 0,
+            "gosu_component_licenses": all(
+                db_sizes.get(path, 0) > 0 for path in required_gosu_notices
+            ),
         }
         manifest["required_notice_checks"] = checks
         manifest["status"] = "COMPLETE" if all(checks.values()) else "INCOMPLETE"
@@ -368,11 +449,12 @@ def inspect_notice_archives(reports, *, required=False):
     return manifest
 
 
-def reconcile_source_notice_evidence(notice_manifest, source_ledger):
+def reconcile_source_notice_evidence(notice_manifest, source_ledger, source_metadata=None):
     """Compare exact installed copyright files with retained source evidence."""
     if notice_manifest.get("status") != "COMPLETE":
         return {"status": "UNAVAILABLE", "groups": [], "summary": {}}
 
+    source_metadata = source_metadata or {}
     result = []
     counts = {}
     for group in source_ledger["groups"]:
@@ -391,28 +473,67 @@ def reconcile_source_notice_evidence(notice_manifest, source_ledger):
             "images": {},
         }
         for service in group["images"]:
-            installed = notice_manifest["images"][service]["files"]
-            binaries = [
-                binary["name"] for binary in group["binary_packages"] if service in binary["images"]
-            ]
-            observed = {name: installed.get(f"usr/share/doc/{name}/copyright") for name in binaries}
-            exact = [name for name, digest in observed.items() if digest in exact_hashes]
-            present = [name for name, digest in observed.items() if digest is not None]
-            if exact:
+            image = notice_manifest["images"][service]
+            installed = image["files"]
+            aliases = image.get("doc_directory_aliases", {})
+            exact = []
+            present = []
+            binary_results = []
+            for binary in group["binary_packages"]:
+                if service not in binary["images"]:
+                    continue
+                name = binary["name"]
+                purl = urlsplit(binary.get("purl", ""))
+                architecture = parse_qs(purl.query).get("arch", [None])[0]
+                current = source_metadata.get(service, {}).get(
+                    (name.lower(), binary["version"], architecture)
+                )
+                logical_path = f"/usr/share/doc/{name}/copyright"
+                resolved = resolve_doc_directory(logical_path, aliases)
+                notice_path = resolved.lstrip("/") if resolved else None
+                digest = installed.get(notice_path) if notice_path else None
+                if digest is not None:
+                    present.append(notice_path)
+                source_matches = current == (group["source_package"], group["source_version"])
+                if source_matches and digest in exact_hashes:
+                    status = "MATCHED_EXACT_SOURCE_COPYRIGHT"
+                    exact.append(name)
+                elif current is None:
+                    status = "CURRENT_DPKG_SOURCE_IDENTITY_UNAVAILABLE"
+                elif not source_matches:
+                    status = "CURRENT_DPKG_SOURCE_IDENTITY_MISMATCH"
+                elif digest is None:
+                    status = "INSTALLED_COPYRIGHT_NOT_FOUND"
+                elif any(item.get("path") == "debian/copyright.in" for item in evidence):
+                    status = "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"
+                else:
+                    status = "INSTALLED_COPYRIGHT_DIFFERS_FROM_SOURCE_EVIDENCE"
+                binary_results.append(
+                    {
+                        "binary_package": name,
+                        "status": status,
+                        "installed_copyright_path": notice_path,
+                    }
+                )
+            if binary_results and all(
+                item["status"] == "MATCHED_EXACT_SOURCE_COPYRIGHT" for item in binary_results
+            ):
                 status = "MATCHED_EXACT_SOURCE_COPYRIGHT"
-            elif any(item.get("path") == "debian/copyright.in" for item in evidence) and present:
+            elif binary_results and all(
+                item["status"] == "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"
+                for item in binary_results
+            ):
                 status = "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"
-            elif present:
-                status = "INSTALLED_COPYRIGHT_DIFFERS_FROM_SOURCE_EVIDENCE"
             else:
-                status = "INSTALLED_COPYRIGHT_NOT_FOUND"
+                status = "REVIEW_REQUIRED"
             group_result["images"][service] = {
                 "status": status,
-                "binary_packages": binaries,
+                "binary_packages": [item["binary_package"] for item in binary_results],
                 "installed_copyright_paths": [
-                    f"usr/share/doc/{name}/copyright" for name in present
+                    path for path in present
                 ],
                 "exact_source_matches": exact,
+                "binary_results": binary_results,
             }
         statuses = {item["status"] for item in group_result["images"].values()}
         group_result["status"] = (
@@ -447,9 +568,17 @@ def annotate_evidence_backed_license_blocks(
                     ),
                     None,
                 )
-                status = match.get("images", {}).get(service, {}).get("status") if match else None
+                service_evidence = match.get("images", {}).get(service, {}) if match else {}
+                binary_status = next(
+                    (
+                        item["status"]
+                        for item in service_evidence.get("binary_results", [])
+                        if item["binary_package"] == binary["name"]
+                    ),
+                    None,
+                )
                 source_rows[(service, binary["name"], binary["version"])] = {
-                    "status": status,
+                    "status": binary_status,
                     "provider": group.get("provider"),
                     "source_package": group["source_package"],
                     "dep5_license_field_values": group.get("dep5_license_field_values", []),
@@ -562,9 +691,16 @@ def read_dpkg_source_inventory(path):
             "source_package",
             "source_version",
         }
-        if set(reader.fieldnames or ()) != expected:
+        fieldnames = reader.fieldnames or []
+        if (
+            len(fieldnames) != len(expected)
+            or len(set(fieldnames)) != len(expected)
+            or set(fieldnames) != expected
+        ):
             raise ValueError(f"{path.name}: invalid dpkg source inventory header")
         for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError(f"{path.name}: malformed dpkg source inventory row")
             values = [row[field] for field in expected]
             if not all(values):
                 raise ValueError(f"{path.name}: incomplete dpkg source inventory row")
@@ -650,7 +786,7 @@ def debian_source_license_proposal(images, source_metadata=None):
                         "version": full_version,
                         "purl": purl,
                         "services": set(),
-                        "spdx_license_declared": expression,
+                        "spdx_license_declared_by_service": {},
                         "trivy_license_ids": sorted(set(package.get("Licenses", []))),
                         "copyright_paths": sorted(
                             path
@@ -660,6 +796,10 @@ def debian_source_license_proposal(images, source_metadata=None):
                     },
                 )
                 binary["services"].add(service)
+                observations = binary["spdx_license_declared_by_service"]
+                if service in observations and observations[service] != expression:
+                    raise ValueError(f"{service}: duplicate SBOM license observation for {purl}")
+                observations[service] = expression
 
     rows = []
     for (source_name, source_version, version_status), group in sorted(groups.items()):
@@ -739,6 +879,13 @@ def compare_source_license_evidence(proposal, ledger):
         if row["source_version_status"] != "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS":
             continue
         current[(row["source_name"], row["source_version"])] = row
+    current_binary_identities = {}
+    for row in proposal["groups"]:
+        for binary in row["binaries"]:
+            key = (binary["name"], binary["version"], binary["purl"])
+            current_binary_identities.setdefault(key, []).append(
+                (row["source_version_status"], row["source_name"], row["source_version"])
+            )
 
     matched, changed, added = [], [], []
     for key, row in sorted(current.items()):
@@ -747,19 +894,42 @@ def compare_source_license_evidence(proposal, ledger):
             added.append({"source_package": key[0], "source_version": key[1]})
             continue
         old_binaries = {
-            (b["name"], b["version"], b["purl"], b["scanner_spdx_expression"])
+            (b["name"], b["version"], b["purl"], service, b["scanner_spdx_expression"])
             for b in prior["binary_packages"]
+            for service in b["images"]
         }
         new_binaries = {
-            (b["name"], b["version"], b["purl"], b["spdx_license_declared"])
+            (b["name"], b["version"], b["purl"], service, expression)
             for b in row["binaries"]
+            for service, expression in b["spdx_license_declared_by_service"].items()
         }
         target = matched if old_binaries == new_binaries else changed
         target.append({"source_package": key[0], "source_version": key[1]})
-    removed = [
-        {"source_package": key[0], "source_version": key[1]}
-        for key in sorted(previous.keys() - current.keys())
-    ]
+    removed, unresolved, remapped = [], [], []
+    for key in sorted(previous.keys() - current.keys()):
+        prior_binaries = {
+            (binary["name"], binary["version"], binary["purl"])
+            for binary in previous[key]["binary_packages"]
+        }
+        observations = [
+            observation
+            for binary_key in prior_binaries
+            for observation in current_binary_identities.get(binary_key, [])
+        ]
+        identity = {"source_package": key[0], "source_version": key[1]}
+        if not observations:
+            removed.append(identity)
+        elif any(item[0] != "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS" for item in observations):
+            unresolved.append(identity)
+        else:
+            remapped.append(
+                {
+                    **identity,
+                    "current_source_identities": sorted(
+                        {(item[1], item[2]) for item in observations}
+                    ),
+                }
+            )
     return {
         "status": "UNREVIEWED_INCREMENTAL_COMPARISON",
         "note": "An exact match reuses evidence identity only; it is not legal approval or distribution clearance.",
@@ -767,6 +937,8 @@ def compare_source_license_evidence(proposal, ledger):
         "new_source_groups": added,
         "changed_source_groups": changed,
         "removed_source_groups": removed,
+        "unresolved_prior_source_groups": unresolved,
+        "remapped_source_groups": remapped,
     }
 
 
@@ -988,12 +1160,25 @@ def main(argv=None, *, today=None):
         for service in ("app", "db")
         if (path := args.reports / f"{service}-dpkg-sources.tsv").exists()
     }
+    if args.require_notice_archives:
+        missing_source_metadata = [
+            service
+            for service in ("app", "db")
+            if not (args.reports / f"{service}-dpkg-sources.tsv").is_file()
+        ]
+        if missing_source_metadata:
+            raise ValueError(
+                "Missing exact dpkg source identity inventories: "
+                + ", ".join(missing_source_metadata)
+            )
     source_proposal = debian_source_license_proposal(scanned_images, source_metadata)
     (args.reports / "source-license-review-proposal.json").write_text(
         json.dumps(source_proposal, indent=2) + "\n", encoding="utf-8"
     )
     source_ledger = json.loads(SOURCE_LICENSE_EVIDENCE.read_text(encoding="utf-8"))
-    notice_reconciliation = reconcile_source_notice_evidence(notice_manifest, source_ledger)
+    notice_reconciliation = reconcile_source_notice_evidence(
+        notice_manifest, source_ledger, source_metadata
+    )
     license_blocked = annotate_evidence_backed_license_blocks(
         license_blocked,
         source_ledger,

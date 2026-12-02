@@ -23,8 +23,10 @@ from scripts.check_image_audit import (
     main,
     official_platform_inventory,
     platform_proposal,
+    read_doc_directory_aliases,
     read_dpkg_source_inventory,
     reconcile_source_notice_evidence,
+    resolve_doc_directory,
     reviewed_keys,
     spdx_expression_allowed,
     spdx_expression_status,
@@ -350,6 +352,53 @@ class ImageAuditTests(unittest.TestCase):
             pgdg["primary_evidence_candidate"]["source_descriptor"],
         )
 
+    def test_shared_binary_preserves_license_observation_per_image(self):
+        def image(service, expression):
+            binary = "shared-bin"
+            purl = f"pkg:deb/debian/{binary}@1.0-1?arch=amd64"
+            report = {
+                "Results": [
+                    {
+                        "Class": "os-pkgs",
+                        "Type": "debian",
+                        "Packages": [
+                            {
+                                "Name": binary,
+                                "Version": "1.0-1",
+                                "SrcName": "shared-source",
+                                "SrcVersion": "1.0-1",
+                                "Identifier": {"PURL": purl},
+                                "Licenses": [expression],
+                            }
+                        ],
+                    }
+                ]
+            }
+            sbom = {
+                "packages": [
+                    {
+                        "name": binary,
+                        "versionInfo": "1.0-1",
+                        "externalRefs": [{"referenceType": "purl", "referenceLocator": purl}],
+                        "licenseDeclared": expression,
+                    }
+                ]
+            }
+            return service, (report, sbom)
+
+        metadata = {
+            service: {("shared-bin", "1.0-1", "amd64"): ("shared-source", "1.0-1")}
+            for service in ("app", "db")
+        }
+        proposal = debian_source_license_proposal(
+            dict([image("app", "MIT"), image("db", "GPL-2.0-only")]), metadata
+        )
+        binary = proposal["groups"][0]["binaries"][0]
+        self.assertEqual(
+            binary["spdx_license_declared_by_service"],
+            {"app": "MIT", "db": "GPL-2.0-only"},
+        )
+
     def test_dpkg_source_inventory_parser_preserves_full_versions(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "app-dpkg-sources.tsv"
@@ -362,6 +411,20 @@ class ImageAuditTests(unittest.TestCase):
                 read_dpkg_source_inventory(path),
                 {("libacl1", "2.3.2-2+b1", "amd64"): ("acl", "2.3.2-2")},
             )
+            path.write_text(
+                "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\textra\n"
+                "libacl1\t2.3.2-2+b1\tamd64\tacl\t2.3.2-2\textra\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "invalid dpkg source inventory header"):
+                read_dpkg_source_inventory(path)
+            path.write_text(
+                "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\n"
+                "libacl1\t2.3.2-2+b1\tamd64\tacl\t2.3.2-2\textra\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "malformed dpkg source inventory row"):
+                read_dpkg_source_inventory(path)
 
     def test_source_evidence_delta_is_exact_and_unreviewed(self):
         proposal = {
@@ -375,7 +438,7 @@ class ImageAuditTests(unittest.TestCase):
                             "name": "libacl1",
                             "version": "2.3.2-2+b1",
                             "purl": "pkg:deb/debian/libacl1@2.3.2-2+b1",
-                            "spdx_license_declared": "GPL-2.0-only",
+                            "spdx_license_declared_by_service": {"app": "GPL-2.0-only"},
                         }
                     ],
                 }
@@ -391,11 +454,12 @@ class ImageAuditTests(unittest.TestCase):
                             "name": "libacl1",
                             "version": "2.3.2-2+b1",
                             "purl": "pkg:deb/debian/libacl1@2.3.2-2+b1",
+                            "images": ["app"],
                             "scanner_spdx_expression": "GPL-2.0-only",
                         }
                     ],
                 },
-                {"source_package": "removed", "source_version": "1"},
+                {"source_package": "removed", "source_version": "1", "binary_packages": []},
             ]
         }
         delta = compare_source_license_evidence(proposal, ledger)
@@ -404,6 +468,47 @@ class ImageAuditTests(unittest.TestCase):
             delta["removed_source_groups"], [{"source_package": "removed", "source_version": "1"}]
         )
         self.assertEqual(delta["status"], "UNREVIEWED_INCREMENTAL_COMPARISON")
+
+    def test_source_delta_does_not_remove_group_when_binary_source_is_unverified(self):
+        proposal = {
+            "groups": [
+                {
+                    "source_name": "acl",
+                    "source_version": "2.3.2",
+                    "source_version_status": "UNVERIFIED_SCANNER_FIELD_MAY_OMIT_DEBIAN_REVISION",
+                    "binaries": [
+                        {
+                            "name": "libacl1",
+                            "version": "2.3.2-2+b1",
+                            "purl": "pkg:deb/debian/libacl1@2.3.2-2+b1",
+                        }
+                    ],
+                }
+            ]
+        }
+        ledger = {
+            "groups": [
+                {
+                    "source_package": "acl",
+                    "source_version": "2.3.2-2",
+                    "binary_packages": [
+                        {
+                            "name": "libacl1",
+                            "version": "2.3.2-2+b1",
+                            "purl": "pkg:deb/debian/libacl1@2.3.2-2+b1",
+                            "images": ["app"],
+                            "scanner_spdx_expression": "GPL-2.0-only",
+                        }
+                    ],
+                }
+            ]
+        }
+        delta = compare_source_license_evidence(proposal, ledger)
+        self.assertEqual(delta["removed_source_groups"], [])
+        self.assertEqual(
+            delta["unresolved_prior_source_groups"],
+            [{"source_package": "acl", "source_version": "2.3.2-2"}],
+        )
 
     def test_debian_source_evidence_requires_source_metadata(self):
         report = {
@@ -427,13 +532,20 @@ class ImageAuditTests(unittest.TestCase):
             ("MIT OR LicenseRef-unknown", False),
             ("MIT OR GPL-3.0-only", True),
             ("MIT OR NotARealLicense-1.0", False),
+            ("mit", True),
+            ("MIT WITH classpath-exception-2.0", True),
+            ("GPL-2.0+", False),
+            ("NONE", False),
+            ("NOASSERTION", False),
+            ("MIT OR NOASSERTION", False),
+            ("mit or GPL-3.0-only", False),
         )
         for expression, expected in cases:
             with self.subTest(expression=expression):
                 self.assertEqual(spdx_expression_allowed(expression, allowed), expected)
 
     def test_spdx_status_distinguishes_valid_unadmitted_unknown_and_syntax(self):
-        allowed = {"MIT"}
+        allowed = {"MIT", "MIT WITH Classpath-exception-2.0"}
         self.assertEqual(spdx_expression_status("GPL-3.0-only", allowed), "NOT_ADMITTED")
         self.assertEqual(
             spdx_expression_status("LicenseRef-unknown", allowed), "UNKNOWN_IDENTIFIER"
@@ -447,6 +559,12 @@ class ImageAuditTests(unittest.TestCase):
             "ALLOWED",
         )
         self.assertEqual(spdx_expression_status("MIT XOR GPL-3.0-only", allowed), "INVALID_SYNTAX")
+        self.assertEqual(spdx_expression_status("MIT OR NONE", allowed), "INVALID_SYNTAX")
+        self.assertEqual(spdx_expression_status("MIT OR NOASSERTION", allowed), "INVALID_SYNTAX")
+        self.assertEqual(spdx_expression_status("GPL-2.0+", allowed), "NOT_ADMITTED")
+        self.assertEqual(
+            spdx_expression_status("mit WITH classpath-exception-2.0", allowed), "ALLOWED"
+        )
 
     def test_notice_archive_checks_runtime_licenses_and_safe_paths(self):
         with TemporaryDirectory() as directory:
@@ -465,6 +583,7 @@ class ImageAuditTests(unittest.TestCase):
                 ],
             }
             for service, paths in files.items():
+                (reports / f"{service}-doc-directory-aliases.tsv").write_text("", encoding="utf-8")
                 with tarfile.open(reports / f"{service}-copyrights.tar", "w") as archive:
                     for name in paths:
                         payload = (
@@ -486,6 +605,15 @@ class ImageAuditTests(unittest.TestCase):
                 PSYCOPG_LICENSE_SHA256,
             )
 
+            with tarfile.open(reports / "db-copyrights.tar", "w") as archive:
+                for name in files["db"]:
+                    payload = b"" if name.endswith("/go/LICENSE") else b"nonempty\n"
+                    info = tarfile.TarInfo(name)
+                    info.size = len(payload)
+                    archive.addfile(info, io.BytesIO(payload))
+            result = inspect_notice_archives(reports)
+            self.assertFalse(result["required_notice_checks"]["gosu_component_licenses"])
+
             with tarfile.open(reports / "app-copyrights.tar", "w") as archive:
                 payload = b"bad path"
                 info = tarfile.TarInfo("../escape")
@@ -502,7 +630,14 @@ class ImageAuditTests(unittest.TestCase):
                     "source_version": "1-1",
                     "provider": "Debian",
                     "images": ["app"],
-                    "binary_packages": [{"name": "sample-bin", "images": ["app"]}],
+                    "binary_packages": [
+                        {
+                            "name": "sample-bin",
+                            "version": "1-1",
+                            "purl": "pkg:deb/debian/sample-bin@1-1?arch=amd64",
+                            "images": ["app"],
+                        }
+                    ],
                     "license_file_evidence": {
                         "path": "debian/copyright",
                         "sha256": "exact-hash",
@@ -513,7 +648,14 @@ class ImageAuditTests(unittest.TestCase):
                     "source_version": "2-1",
                     "provider": "Debian",
                     "images": ["app"],
-                    "binary_packages": [{"name": "generated-bin", "images": ["app"]}],
+                    "binary_packages": [
+                        {
+                            "name": "generated-bin",
+                            "version": "2-1",
+                            "purl": "pkg:deb/debian/generated-bin@2-1?arch=amd64",
+                            "images": ["app"],
+                        }
+                    ],
                     "license_file_evidence": [
                         {"path": "debian/copyright.in", "sha256": "template-hash"},
                         {"path": "COPYING.LIB", "sha256": "license-hash"},
@@ -532,7 +674,13 @@ class ImageAuditTests(unittest.TestCase):
                 }
             },
         }
-        result = reconcile_source_notice_evidence(manifest, ledger)
+        metadata = {
+            "app": {
+                ("sample-bin", "1-1", "amd64"): ("sample", "1-1"),
+                ("generated-bin", "2-1", "amd64"): ("generated", "2-1"),
+            }
+        }
+        result = reconcile_source_notice_evidence(manifest, ledger, metadata)
         self.assertEqual(
             result["summary"],
             {
@@ -544,6 +692,63 @@ class ImageAuditTests(unittest.TestCase):
             result["groups"][0]["images"]["app"]["exact_source_matches"], ["sample-bin"]
         )
 
+    def test_notice_hash_match_requires_current_exact_binary_source_identity(self):
+        ledger = {
+            "groups": [
+                {
+                    "source_package": "expected-source",
+                    "source_version": "1-1",
+                    "provider": "Debian",
+                    "images": ["app"],
+                    "binary_packages": [
+                        {
+                            "name": "alias-bin",
+                            "version": "1-1",
+                            "purl": "pkg:deb/debian/alias-bin@1-1?arch=amd64",
+                            "images": ["app"],
+                        }
+                    ],
+                    "license_file_evidence": {
+                        "path": "debian/copyright",
+                        "sha256": "exact-hash",
+                    },
+                }
+            ]
+        }
+        manifest = {
+            "status": "COMPLETE",
+            "images": {
+                "app": {
+                    "files": {"usr/share/doc/real-bin/copyright": "exact-hash"},
+                    "doc_directory_aliases": {
+                        "/usr/share/doc/alias-bin": "/usr/share/doc/real-bin"
+                    },
+                }
+            },
+        }
+        metadata = {"app": {("alias-bin", "1-1", "amd64"): ("different-source", "1-1")}}
+        result = reconcile_source_notice_evidence(manifest, ledger, metadata)
+        image_result = result["groups"][0]["images"]["app"]
+        self.assertEqual(image_result["exact_source_matches"], [])
+        self.assertEqual(image_result["status"], "REVIEW_REQUIRED")
+        self.assertEqual(
+            image_result["binary_results"][0]["status"],
+            "CURRENT_DPKG_SOURCE_IDENTITY_MISMATCH",
+        )
+
+    def test_document_directory_alias_must_resolve_inside_doc_tree(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "aliases.tsv"
+            path.write_text("/usr/share/doc/alias-bin\treal-bin\n", encoding="utf-8")
+            aliases = read_doc_directory_aliases(path)
+            self.assertEqual(
+                resolve_doc_directory("/usr/share/doc/alias-bin/copyright", aliases),
+                "/usr/share/doc/real-bin/copyright",
+            )
+            path.write_text("/usr/share/doc/alias-bin\t../../../etc\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "escapes /usr/share/doc"):
+                read_doc_directory_aliases(path)
+
     def test_evidence_backed_license_blocks_remain_blocked_for_distribution(self):
         ledger = {
             "groups": [
@@ -551,7 +756,12 @@ class ImageAuditTests(unittest.TestCase):
                     "source_package": "sample",
                     "source_version": "1-1",
                     "binary_packages": [
-                        {"name": "sample-bin", "version": "1-1", "images": ["app"]}
+                        {
+                            "name": "sample-bin",
+                            "version": "1-1",
+                            "purl": "pkg:deb/debian/sample-bin@1-1?arch=amd64",
+                            "images": ["app"],
+                        }
                     ],
                 }
             ]
@@ -561,7 +771,18 @@ class ImageAuditTests(unittest.TestCase):
                 {
                     "source_package": "sample",
                     "source_version": "1-1",
-                    "images": {"app": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                    "images": {
+                        "app": {
+                            "binary_results": [
+                                {
+                                    "binary_package": "sample-bin",
+                                    "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                                }
+                            ],
+                            "exact_source_matches": ["sample-bin"],
+                            "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                        }
+                    },
                 }
             ]
         }
@@ -594,7 +815,17 @@ class ImageAuditTests(unittest.TestCase):
                 {
                     "source_package": "sample",
                     "source_version": "1-1",
-                    "images": {"app": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                    "images": {
+                        "app": {
+                            "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                            "binary_results": [
+                                {
+                                    "binary_package": "sample-bin",
+                                    "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                                }
+                            ],
+                        }
+                    },
                 }
             ]
         }
@@ -626,6 +857,7 @@ class ImageAuditTests(unittest.TestCase):
                         {
                             "name": "libtasn1-6",
                             "version": "4.20.0-2+deb13u1",
+                            "purl": "pkg:deb/debian/libtasn1-6@4.20.0-2+deb13u1?arch=amd64",
                             "images": ["db"],
                         }
                     ],
@@ -637,7 +869,17 @@ class ImageAuditTests(unittest.TestCase):
                 {
                     "source_package": "libtasn1-6",
                     "source_version": "4.20.0-2+deb13u1",
-                    "images": {"db": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                    "images": {
+                        "db": {
+                            "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                            "binary_results": [
+                                {
+                                    "binary_package": "libtasn1-6",
+                                    "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                                }
+                            ],
+                        }
+                    },
                 }
             ]
         }
@@ -671,7 +913,17 @@ class ImageAuditTests(unittest.TestCase):
                 {
                     "source_package": "unclassified",
                     "source_version": "1-1",
-                    "images": {"app": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                    "images": {
+                        "app": {
+                            "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                            "binary_results": [
+                                {
+                                    "binary_package": "unclassified-bin",
+                                    "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                                }
+                            ],
+                        }
+                    },
                 }
             ]
         }
@@ -688,25 +940,28 @@ class ImageAuditTests(unittest.TestCase):
     def test_traditional_prose_license_reviews_remain_scoped_and_unapproved(self):
         path = Path(__file__).resolve().parents[1] / "docs/source-license-evidence.json"
         ledger = json.loads(path.read_text(encoding="utf-8"))
-        groups = {
-            group["source_package"]: group
-            for group in ledger["groups"]
-            if group.get("non_dep5_source_terms")
-        }
+        groups = [group for group in ledger["groups"] if group.get("non_dep5_source_terms")]
         self.assertEqual(
-            set(groups),
+            {group["source_package"] for group in groups},
             {
                 "debian-archive-keyring",
                 "gcc-14",
                 "krb5",
+                "libgcrypt20",
                 "libtasn1-6",
                 "libxcrypt",
                 "libxslt",
                 "numactl",
             },
         )
-        for group in groups.values():
-            with self.subTest(source_package=group["source_package"]):
+        self.assertEqual(
+            len(groups),
+            len({(group["source_package"], group["source_version"]) for group in groups}),
+        )
+        for group in groups:
+            with self.subTest(
+                source_package=group["source_package"], source_version=group["source_version"]
+            ):
                 review = group["non_dep5_source_terms"]
                 self.assertEqual(group["dep5_license_field_values"], [])
                 self.assertIn("SOURCE_TERMS_IDENTIFIED", review["classification_status"])
@@ -725,6 +980,7 @@ class ImageAuditTests(unittest.TestCase):
                         {
                             "name": "postgresql-19",
                             "version": "19.0-2.pgdg13+1",
+                            "purl": "pkg:deb/pgdg/postgresql-19@19.0-2.pgdg13+1?arch=amd64",
                             "images": ["db"],
                         }
                     ],
@@ -736,7 +992,17 @@ class ImageAuditTests(unittest.TestCase):
                 {
                     "source_package": "postgresql-19",
                     "source_version": "19.0-2.pgdg13+1",
-                    "images": {"db": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                    "images": {
+                        "db": {
+                            "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                            "binary_results": [
+                                {
+                                    "binary_package": "postgresql-19",
+                                    "status": "MATCHED_EXACT_SOURCE_COPYRIGHT",
+                                }
+                            ],
+                        }
+                    },
                 }
             ]
         }

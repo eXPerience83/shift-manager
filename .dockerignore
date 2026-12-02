@@ -3,6 +3,7 @@
 !pyproject.toml
 !uv.lock
 !LICENSE
+# Re-include only this required notice; Docker needs parent directories traversable.
 !docs/
 !docs/third-party-notices/
 !docs/third-party-notices/psycopg-3.3.9-LICENSE.txt
