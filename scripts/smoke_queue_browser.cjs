@@ -99,6 +99,15 @@ async function measureStores(page, context, origin, rounds, concurrency) {
   }));
 }
 
+async function assertOfflineQueue(page, queueUrl) {
+  const offline = await page.goto(queueUrl);
+  assert.equal(offline.status(), 503);
+  assert.equal(
+    (await page.locator("body").innerText()).trim(),
+    "You are offline. Reconnect and reload Shift Manager.",
+  );
+}
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -149,28 +158,37 @@ async function smoke() {
     await page.waitForFunction(async () => Boolean(
       (await navigator.serviceWorker.getRegistration())?.active
     ), null, { timeout: 10000 });
-    await page.reload();
+    const queue = await page.reload();
+    assert.equal(queue.status(), 200);
+    assert.match(queue.headers()["cache-control"], /(?:^|,\s*)no-store(?:,|$)/);
     assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)));
+
+    // Revisit a previously viewed queue while still signed in.
+    await context.setOffline(true);
+    await assertOfflineQueue(page, queueUrl);
+    await context.setOffline(false);
+    const recovered = await page.goto(queueUrl);
+    assert.equal(recovered.status(), 200);
+    await page.getByText("No active tickets.", { exact: true }).waitFor();
+
     await page.goto(url.origin);
     await page.getByRole("button", { name: "Sign out" }).click();
     const redirected = await page.goto(queueUrl);
     assert.equal(new URL(redirected.url()).pathname, "/sign-in/");
-    const cachedPaths = await page.evaluate(async () => {
-      const keys = (await caches.keys()).filter((name) => name.startsWith("shift-manager-static-"));
+    const cachedUrls = await page.evaluate(async () => {
+      const keys = await caches.keys();
       const entries = await Promise.all(keys.map(async (name) => (await caches.open(name)).keys()));
-      return entries.flat().map((entry) => new URL(entry.url).pathname).sort();
+      return entries.flat().map((entry) => entry.url).sort();
     });
-    assert.deepEqual(cachedPaths, [
+    assert.deepEqual(cachedUrls, [
       "/assets/v2/icon-192.png",
       "/assets/v2/icon-512.png",
       "/assets/v2/shell.css",
       "/assets/v2/shell.js",
-    ]);
+    ].map((path) => new URL(path, url.origin).href));
     await context.setOffline(true);
-    const offline = await page.goto(queueUrl);
-    assert.equal(offline.status(), 503);
-    await page.getByText("You are offline.", { exact: false }).waitFor();
-    console.log("Synthetic MFA, queue, logout and offline smoke passed.");
+    await assertOfflineQueue(page, queueUrl);
+    console.log("Synthetic MFA, queue, authenticated offline recovery and logout smoke passed.");
   } finally {
     await browser.close();
   }
