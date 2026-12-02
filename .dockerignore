@@ -3,6 +3,9 @@
 !pyproject.toml
 !uv.lock
 !LICENSE
+!docs/
+!docs/third-party-notices/
+!docs/third-party-notices/psycopg-3.3.9-LICENSE.txt
 !src/
 !src/**
 **/__pycache__/
