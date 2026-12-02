@@ -1,8 +1,10 @@
 """Ensure private exceptions cannot silently become release approval."""
 
 import copy
+import hashlib
 import io
 import json
+import tarfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import date
@@ -15,9 +17,10 @@ from scripts.check_image_audit import (
     classify_licenses,
     main,
     official_platform_inventory,
-    platform_proposal,
+    review_platform,
     reviewed_keys,
     validate_sbom,
+    verify_notices,
 )
 
 
@@ -241,8 +244,6 @@ class ImageAuditTests(unittest.TestCase):
                 with redirect_stdout(io.StringIO()) as output:
                     main([directory, "--private-ci"], today=date(2026, 12, 1))
                 self.assertIn("Strict release status: BLOCKED", output.getvalue())
-                proposal = json.loads((root / "platform-inventory-proposal.json").read_text())
-                self.assertEqual(proposal["status"], "UNREVIEWED_CANDIDATE")
                 with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as failure:
                     main([directory], today=date(2026, 12, 1))
                 self.assertEqual(failure.exception.code, 1)
@@ -255,6 +256,23 @@ class ImageAuditTests(unittest.TestCase):
                 app_sbom_path.write_text(json.dumps(app_sbom))
                 with self.assertRaisesRegex(ValueError, "Python runtime package coverage: django"):
                     main([directory, "--private-ci"], today=date(2026, 12, 1))
+
+    def test_unknown_alternative_is_not_admitted(self):
+        sbom = self.sbom(["fixture"])
+        package = sbom["packages"][0]
+        package["licenseDeclared"] = "MIT OR LicenseRef-unknown"
+        report = {
+            "Results": [
+                {
+                    "Class": "license",
+                    "Licenses": [{"PkgName": "fixture", "Name": "MIT", "Category": "notice"}],
+                }
+            ]
+        }
+        self.add_python_inventory(report, sbom)
+        policy = {"allowed_expressions": ["MIT"], "private_exceptions": []}
+        _, blocked = classify_licenses("app", report, sbom, policy)
+        self.assertEqual(blocked[0][-1], "unapproved license expression")
 
     def test_license_unknown_or_unapproved_blocks(self):
         sbom = self.sbom(["fixture"])
@@ -327,11 +345,7 @@ class ImageAuditTests(unittest.TestCase):
         package["externalRefs"][0]["referenceLocator"] = purl
         package["licenseDeclared"] = "NOASSERTION"
         policy = {"allowed_expressions": ["MIT"], "private_exceptions": []}
-        policy["reviewed_platform"] = {
-            "reference": "synthetic",
-            "rationale": "synthetic",
-            "packages": [{"services": ["db"], "name": "fixture", "version": "1", "purl": purl}],
-        }
+        approved = {("fixture", "1", purl)}
         inventory = {
             "Name": "fixture",
             "Version": "1",
@@ -348,16 +362,16 @@ class ImageAuditTests(unittest.TestCase):
                 },
             ]
         }
-        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        deferred, blocked = classify_licenses(
+            "db", report, sbom, policy, private_ci=True, approved_platform=approved
+        )
         self.assertEqual(len(deferred), 1)
         self.assertFalse(blocked)
         deferred, blocked = classify_licenses("db", report, sbom, policy)
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
         # A newly added official package with no reviewed entry must not defer.
-        changed = copy.deepcopy(policy)
-        changed["reviewed_platform"]["packages"] = []
-        deferred, blocked = classify_licenses("db", report, sbom, changed, private_ci=True)
+        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
 
@@ -381,7 +395,9 @@ class ImageAuditTests(unittest.TestCase):
                 ],
             }
         )
-        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        deferred, blocked = classify_licenses(
+            "db", report, sbom, policy, private_ci=True, approved_platform=approved
+        )
         self.assertEqual(len(deferred), 1)
         self.assertEqual(len(blocked), 1)
         self.assertIn("missing package identity or detected license coverage", blocked[0])
@@ -460,39 +476,58 @@ class ImageAuditTests(unittest.TestCase):
         self.assertFalse(deferred)
         self.assertTrue(blocked)
 
-    def test_platform_proposal_is_evidence_not_approval(self):
+    def test_official_platform_label_is_required(self):
         purl = "pkg:deb/debian/fixture@1"
         key = ("fixture", "1", purl)
-        reviewed = {
-            "packages": [{"services": ["app"], "name": "fixture", "version": "1", "purl": purl}]
+        package = {
+            "Name": "fixture",
+            "Version": "1",
+            "Identifier": {"PURL": purl},
+            "Repository": {"Class": "official"},
         }
-        original = copy.deepcopy(reviewed)
-        report = {
-            "Results": [
-                {
-                    "Class": "os-pkgs",
-                    "Type": "debian",
-                    "Packages": [
-                        {
-                            "Name": "fixture",
-                            "Version": "1",
-                            "Identifier": {"PURL": purl},
-                            "Repository": {"Class": "official"},
-                        }
-                    ],
-                }
-            ]
-        }
-        current = official_platform_inventory(report, {key, ("fixture", "1", "pkg:pypi/fixture@1")})
-        self.assertEqual(current, {key})
-        proposal = platform_proposal({"app": current, "db": current}, reviewed)
-        self.assertEqual(proposal["status"], "UNREVIEWED_CANDIDATE")
-        self.assertEqual(proposal["packages"][0]["services"], ["app", "db"])
-        self.assertEqual(proposal["added"][0]["services"], ["db"])
-        self.assertFalse(proposal["removed"])
-        self.assertEqual(reviewed, original)
-        report["Results"][0]["Packages"][0]["Repository"]["Class"] = "third-party"
+        report = {"Results": [{"Class": "os-pkgs", "Type": "debian", "Packages": [package]}]}
+        self.assertEqual(official_platform_inventory(report, {key}), {key})
+        package["Repository"]["Class"] = "third-party"
         self.assertFalse(official_platform_inventory(report, {key}))
-        self.assertEqual(
-            platform_proposal({"app": set()}, reviewed)["removed"], reviewed["packages"]
-        )
+
+    def test_platform_delta_detects_source_change(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            header = "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version"
+            purl = "pkg:deb/debian/demo@1"
+            row = "demo\t1\tall\tdemo\t1"
+            baseline = root / "baseline.tsv"
+            baseline.write_text(f"{header}\tpurl\treviewed_origin\n{row}\t{purl}\tDebian main\n")
+            policy = {
+                "inventories": {
+                    "app": {
+                        "path": baseline.name,
+                        "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
+                    }
+                },
+                "build_inputs": {},
+            }
+            observed = root / "app-dpkg-sources.tsv"
+            inventory = {("demo", "1", purl)}
+            with patch("scripts.check_image_audit.DOCS", root):
+                observed.write_text(f"{header}\n{row}\n")
+                self.assertEqual(review_platform("app", root, policy, inventory), inventory)
+                self.assertFalse(review_platform("app", root, policy, set()))
+                observed.write_text(f"{header}\n{row}~changed\n")
+                self.assertFalse(review_platform("app", root, policy, inventory))
+            delta = json.loads((root / "app-platform-delta.json").read_text())
+            self.assertEqual(delta["added"][0][-1], "1~changed")
+
+    def test_required_notice_is_present_and_unchanged(self):
+        with TemporaryDirectory() as directory:
+            archive = Path(directory) / "notices.tar"
+            content = b"example notice"
+            member = tarfile.TarInfo("notice")
+            member.size = len(content)
+            with tarfile.open(archive, "w") as stream:
+                stream.addfile(member, io.BytesIO(content))
+            verify_notices(archive, {"notice": hashlib.sha256(content).hexdigest()})
+            with self.assertRaisesRegex(ValueError, "changed required notice"):
+                verify_notices(archive, {"notice": "0" * 64})
+            with self.assertRaisesRegex(ValueError, "missing required notices"):
+                verify_notices(archive, {"missing": "0" * 64})

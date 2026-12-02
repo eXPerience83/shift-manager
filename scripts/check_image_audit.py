@@ -2,9 +2,13 @@
 
 import argparse
 import collections
+import csv
+import hashlib
 import json
+import tarfile
 from datetime import UTC, date, datetime
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 POLICY = DOCS / "private-ci-vulnerabilities.json"
@@ -179,33 +183,84 @@ def official_platform_inventory(report, inventory):
     return {key for key in inventory if (key[0], key[2]) in official}
 
 
-def platform_proposal(current, reviewed):
-    """Generate evidence for review, never modify or approve the policy."""
-    previous = {
-        (service, item["name"], item["version"], item["purl"])
-        for item in reviewed.get("packages", [])
-        for service in item["services"]
-    }
-    actual = {(service, *key) for service, identities in current.items() for key in identities}
+DPKG_FIELDS = (
+    "binary_package",
+    "binary_version",
+    "architecture",
+    "source_package",
+    "source_version",
+)
 
-    def grouped(rows):
-        packages = collections.defaultdict(list)
-        for service, name, version, purl in sorted(rows):
-            packages[(name, version, purl)].append(service)
-        return [
-            {"services": services, "name": name, "version": version, "purl": purl}
-            for (name, version, purl), services in sorted(packages.items())
-        ]
 
-    return {
+def read_platform_rows(path, fields):
+    with path.open(encoding="utf-8", newline="") as stream:
+        reader = csv.reader(stream, delimiter="\t")
+        if tuple(next(reader, ())) != fields:
+            raise ValueError(f"{path.name}: invalid inventory header")
+        rows = [tuple(row) for row in reader]
+    if not rows or any(len(row) != len(fields) or not all(row) for row in rows):
+        raise ValueError(f"{path.name}: incomplete package inventory")
+    if len({(row[0], row[2]) for row in rows}) != len(rows):
+        raise ValueError(f"{path.name}: duplicate package identity")
+    return set(rows)
+
+
+def review_platform(service, reports, policy, scanner_inventory):
+    baseline = policy["inventories"][service]
+    baseline_path = DOCS / baseline["path"]
+    if hashlib.sha256(baseline_path.read_bytes()).hexdigest() != baseline["sha256"]:
+        raise ValueError(f"{service}: reviewed inventory fingerprint mismatch")
+    reviewed = read_platform_rows(baseline_path, (*DPKG_FIELDS, "purl", "reviewed_origin"))
+    observed = read_platform_rows(reports / f"{service}-dpkg-sources.tsv", DPKG_FIELDS)
+    reviewed_dpkg = {row[:5] for row in reviewed}
+    approved = {(row[0], row[1], row[5]) for row in reviewed}
+    build_inputs_match = all(
+        hashlib.sha256((DOCS.parent / path).read_bytes()).hexdigest() == digest
+        for path, digest in policy["build_inputs"].items()
+    )
+    delta = {
         "status": "UNREVIEWED_CANDIDATE",
-        "packages": grouped(actual),
-        "added": grouped(actual - previous),
-        "removed": grouped(previous - actual),
+        "dpkg_fields": DPKG_FIELDS,
+        "added": sorted(observed - reviewed_dpkg),
+        "removed": sorted(reviewed_dpkg - observed),
+        "scanner_added": sorted(scanner_inventory - approved),
+        "scanner_removed": sorted(approved - scanner_inventory),
+        "build_inputs_match": build_inputs_match,
     }
+    # New rows carry scanner identity for review. Only exact baseline rows inherit an origin.
+    purls = {
+        (name, version, parse_qs(urlsplit(purl).query).get("arch", [""])[0]): purl
+        for name, version, purl in sorted(scanner_inventory)
+    }
+    origins = {row[:6]: row[6] for row in reviewed}
+    with (reports / f"{service}-platform-candidate.tsv").open("w", newline="") as stream:
+        writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
+        writer.writerow((*DPKG_FIELDS, "purl", "reviewed_origin"))
+        for row in sorted(observed):
+            identity = (*row, purls.get(row[:3], ""))
+            writer.writerow((*identity, origins.get(identity, "")))
+    (reports / f"{service}-platform-delta.json").write_text(json.dumps(delta, indent=2) + "\n")
+    matches = observed == reviewed_dpkg and scanner_inventory == approved and build_inputs_match
+    return approved if matches else set()
 
 
-def classify_licenses(service, report, sbom, policy, *, private_ci=False):
+def verify_notices(path, required):
+    with tarfile.open(path, "r:") as archive:
+        remaining = required.copy()
+        for member in archive:
+            if member.name not in required:
+                continue
+            if member.name not in remaining or not member.isfile():
+                raise ValueError(f"{path.name}: invalid required notice {member.name}")
+            with archive.extractfile(member) as notice:
+                digest = hashlib.file_digest(notice, "sha256").hexdigest()
+            if digest != remaining.pop(member.name):
+                raise ValueError(f"{path.name}: changed required notice {member.name}")
+    if remaining:
+        raise ValueError(f"{path.name}: missing required notices {sorted(remaining)}")
+
+
+def classify_licenses(service, report, sbom, policy, *, private_ci=False, approved_platform=None):
     """Check detected terms and inventory; unknown evidence is not permission."""
     allowed = set(policy["allowed_expressions"])
     exceptions = set()
@@ -241,11 +296,8 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
     reviewed = policy.get("reviewed_platform", {})
     if reviewed and (not reviewed["reference"] or not reviewed["rationale"]):
         raise ValueError("Missing platform inventory review evidence")
-    approved_platform = {
-        (item["name"], item["version"], item["purl"])
-        for item in reviewed.get("packages", [])
-        if service in item["services"]
-    }
+    if approved_platform is None:
+        approved_platform = set()
     gosu = policy.get("reviewed_gosu", {})
     reviewed_modules = {item["purl"]: item for item in gosu.get("modules", [])}
     gosu_results = [
@@ -377,13 +429,26 @@ def main(argv=None, *, today=None):
     blocked = []
     license_deferred = []
     license_blocked = []
-    current_platform = {}
+    reviewed = license_policy.get("reviewed_platform", {})
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
-        current_platform[service] = official_platform_inventory(report, inventory)
+        approved_platform = set()
+        if reviewed:
+            approved_platform = review_platform(
+                service, args.reports, reviewed, official_platform_inventory(report, inventory)
+            )
+            if not approved_platform:
+                license_blocked.append(
+                    (service, "platform", "-", "reviewed inventory or build inputs changed")
+                )
+        if "required_notices" in license_policy:
+            verify_notices(
+                args.reports / f"{service}-copyrights.tar",
+                license_policy["required_notices"][service],
+            )
         if service == "app":
             if "libpq5" not in names:
                 raise ValueError("app: missing expected libpq5 in SPDX inventory")
@@ -394,17 +459,15 @@ def main(argv=None, *, today=None):
         accepted.extend(deferred)
         blocked.extend(failures)
         license_pending, license_failures = classify_licenses(
-            service, report, sbom, license_policy, private_ci=args.private_ci
+            service,
+            report,
+            sbom,
+            license_policy,
+            private_ci=args.private_ci,
+            approved_platform=approved_platform,
         )
         license_deferred.extend(license_pending)
         license_blocked.extend(license_failures)
-    proposal = platform_proposal(current_platform, license_policy.get("reviewed_platform", {}))
-    (args.reports / "platform-inventory-proposal.json").write_text(
-        json.dumps(proposal, indent=2) + "\n", encoding="utf-8"
-    )
-    print(
-        f"Platform inventory changes: {len(proposal['added'])} added; {len(proposal['removed'])} removed"
-    )
     for key in accepted:
         print("DEFERRED PRIVATE CI ONLY:", *key)
     for key in blocked:

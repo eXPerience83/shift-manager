@@ -48,11 +48,14 @@ jobs:
           import os
           import shutil
           import django
+          import psycopg.pq
           django.setup()
           from django.db import connection
           from django.contrib.auth import get_user_model
           assert os.getuid() == 10001
           assert shutil.which("uv") is None
+          assert psycopg.pq.__impl__ == "python"
+          assert psycopg.pq.version() > 0
           assert {d.metadata["Name"].lower() for d in md.distributions()} == {
               "asgiref", "cffi", "cryptography", "django", "gunicorn", "psycopg", "pycparser", "pyotp", "sqlparse"
           }
@@ -62,7 +65,7 @@ jobs:
               cursor.execute("SHOW server_version_num")
               assert int(cursor.fetchone()[0]) // 10000 == 19
           get_user_model().objects.create_user(username="synthetic-smoke")
-          print("Nonroot runtime, exact Python dependencies and restricted database role verified")
+          print("Nonroot runtime, pure-Python psycopg with system libpq, exact dependencies and restricted database role verified")
           PY
           docker compose exec -T db gosu --version
           docker compose exec -T db sh -ec 'test "$(gosu postgres id -u)" = "$(id -u postgres)"; test "$(id -u postgres)" != 0; if command -v go; then exit 1; fi; dpkg-query -W libzstd1 zstd'

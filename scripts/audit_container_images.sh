@@ -55,6 +55,40 @@ for service in app db; do
     image="$(docker inspect --format '{{.Image}}' "$container")"
   fi
   docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' "$image" > "$root/reports/$service-image.txt"
+  # Capture the exact installed-to-source mapping from this same image; Trivy's
+  # SrcVersion may omit a Debian source revision needed for primary evidence.
+  printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\n' \
+    > "$root/reports/$service-dpkg-sources.tsv"
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --entrypoint /usr/bin/dpkg-query "$image" -W \
+    -f='${db:Status-Status}\t${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' \
+    | awk -F '\t' '$1 == "installed" { sub(/^[^\t]*\t/, ""); print }' \
+    >> "$root/reports/$service-dpkg-sources.tsv"
+  # Capture installed Debian and rebuilt-gosu notices from this exact image.
+  # The entrypoint override runs only find/tar; it does not start image services.
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 0:0 \
+    --entrypoint /bin/sh "$image" -ec \
+    '{ /usr/bin/find /usr/share/doc -type f -name copyright -print0; \
+       /usr/bin/find /usr/share/common-licenses -type f -print0; \
+       if test -d /app/.venv; then \
+         /usr/bin/find /app/.venv -type f \
+           \( -iname "license*" -o -iname "copying*" -o -iname "notice*" -o -name copyright \) -print0; \
+         /usr/bin/find /app -maxdepth 1 -type f -name LICENSE -print0; \
+       fi; \
+       if test -d /usr/local/share/doc/shift-gosu; then \
+         /usr/bin/find /usr/local/share/doc/shift-gosu -type f -print0; \
+       fi; \
+     }' > "$root/reports/$service-notice-paths.bin"
+  test -s "$root/reports/$service-notice-paths.bin"
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --entrypoint /usr/bin/find "$image" /usr/share/doc -type l -xtype d -printf '%p\t%l\n' \
+    > "$root/reports/$service-doc-directory-aliases.tsv"
+  docker run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --entrypoint /usr/bin/tar "$image" --create --file=- --directory=/ --null --files-from=- \
+    < "$root/reports/$service-notice-paths.bin" > "$root/reports/$service-copyrights.tar"
+  tar -tf "$root/reports/$service-copyrights.tar" > "$root/reports/$service-copyright-paths.txt"
+  test -s "$root/reports/$service-copyright-paths.txt"
+  (cd "$root/reports" && sha256sum "$service-copyrights.tar") > "$root/reports/$service-copyrights.sha256"
   docker image save -o "$root/images/$service.tar" "$image"
   (cd "$root/images" && sha256sum "$service.tar") > "$root/reports/$service-tar.sha256"
   # Findings are collected in full before applying a separate blocking policy.
