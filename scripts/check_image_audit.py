@@ -427,6 +427,54 @@ def reconcile_source_notice_evidence(notice_manifest, source_ledger):
     return {"status": "COMPLETE", "summary": counts, "groups": result}
 
 
+def annotate_evidence_backed_license_blocks(
+    blocked, source_ledger, notice_reconciliation, policy, notice_manifest
+):
+    """Keep strict blocks while separating evidence gaps from obligations."""
+    source_rows = {}
+    for group in source_ledger["groups"]:
+        for binary in group["binary_packages"]:
+            for service in binary["images"]:
+                image_evidence = notice_reconciliation.get("groups", [])
+                match = next(
+                    (
+                        item
+                        for item in image_evidence
+                        if item["source_package"] == group["source_package"]
+                        and item["source_version"] == group["source_version"]
+                    ),
+                    None,
+                )
+                status = match.get("images", {}).get(service, {}).get("status") if match else None
+                source_rows[(service, binary["name"], binary["version"])] = status
+
+    reviewed_gosu = policy.get("reviewed_gosu", {})
+    reviewed_modules = {
+        (module["name"], module["version"]) for module in reviewed_gosu.get("modules", [])
+    }
+    notice_checks = notice_manifest.get("required_notice_checks", {})
+    gosu_notices_verified = notice_checks.get("gosu_component_licenses") is True
+
+    result = []
+    for service, name, version, reason in blocked:
+        if reason == "missing package identity or detected license coverage":
+            source_status = source_rows.get((service, name, version))
+            if source_status == "MATCHED_EXACT_SOURCE_COPYRIGHT":
+                reason = "exact source identity and installed copyright matched; distribution obligations pending"
+            elif source_status == "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION":
+                reason = "exact source identity and template/installed copyright found; generated notice review pending"
+            elif service == "db" and name == "usr/local/bin/gosu" and gosu_notices_verified:
+                reason = (
+                    "reviewed gosu source and retained notices; distribution obligations pending"
+                )
+            elif service == "db" and (name, version) in reviewed_modules and gosu_notices_verified:
+                reason = (
+                    "reviewed module license and retained notices; distribution obligations pending"
+                )
+        result.append((service, name, version, reason))
+    return result
+
+
 def spdx_expression_allowed(expression, allowed):
     """Boolean compatibility wrapper for policy and small unit fixtures."""
     return spdx_expression_status(expression, allowed) == "ALLOWED"
@@ -876,6 +924,9 @@ def main(argv=None, *, today=None):
     )
     source_ledger = json.loads(SOURCE_LICENSE_EVIDENCE.read_text(encoding="utf-8"))
     notice_reconciliation = reconcile_source_notice_evidence(notice_manifest, source_ledger)
+    license_blocked = annotate_evidence_backed_license_blocks(
+        license_blocked, source_ledger, notice_reconciliation, license_policy, notice_manifest
+    )
     (args.reports / "source-notice-reconciliation.json").write_text(
         json.dumps(notice_reconciliation, indent=2) + "\n", encoding="utf-8"
     )

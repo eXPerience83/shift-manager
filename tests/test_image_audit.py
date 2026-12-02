@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.check_image_audit import (
+    annotate_evidence_backed_license_blocks,
     classify,
     classify_licenses,
     compare_source_license_evidence,
@@ -529,6 +530,36 @@ class ImageAuditTests(unittest.TestCase):
         self.assertEqual(
             result["groups"][0]["images"]["app"]["exact_source_matches"], ["sample-bin"]
         )
+
+    def test_evidence_backed_license_blocks_remain_blocked_for_distribution(self):
+        ledger = {
+            "groups": [
+                {
+                    "source_package": "sample",
+                    "source_version": "1-1",
+                    "binary_packages": [
+                        {"name": "sample-bin", "version": "1-1", "images": ["app"]}
+                    ],
+                }
+            ]
+        }
+        reconciliation = {
+            "groups": [
+                {
+                    "source_package": "sample",
+                    "source_version": "1-1",
+                    "images": {"app": {"status": "MATCHED_EXACT_SOURCE_COPYRIGHT"}},
+                }
+            ]
+        }
+        blocked = [
+            ("app", "sample-bin", "1-1", "missing package identity or detected license coverage"),
+            ("app", "sample-bin", "1-1", "valid SPDX expression not admitted by policy"),
+        ]
+        result = annotate_evidence_backed_license_blocks(blocked, ledger, reconciliation, {}, {})
+        self.assertEqual(len(result), 2)
+        self.assertIn("distribution obligations pending", result[0][3])
+        self.assertEqual(result[1][3], "valid SPDX expression not admitted by policy")
 
     def test_cli_private_and_strict_exit(self):
         with TemporaryDirectory() as directory:
