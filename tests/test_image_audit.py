@@ -224,7 +224,11 @@ class ImageAuditTests(unittest.TestCase):
                                 "SrcVersion": source_version,
                                 "Identifier": {"PURL": purl},
                                 "Licenses": ["MIT", "GPL-2.0-only"],
-                                "InstalledFiles": [f"/usr/share/doc/{binary_name}/copyright"],
+                                "InstalledFiles": (
+                                    [f"/usr/share/doc/{binary_name}/copyright"]
+                                    if binary_name == "binary-one"
+                                    else []
+                                ),
                             }
                         ],
                     }
@@ -246,6 +250,10 @@ class ImageAuditTests(unittest.TestCase):
         self.assertEqual(proposal["unresolved_source_group_count"], 1)
         group = proposal["groups"][0]
         self.assertEqual(group["services"], ["app", "db"])
+        self.assertEqual(
+            group["shared_source_copyright_paths"],
+            ["/usr/share/doc/binary-one/copyright"],
+        )
         self.assertEqual(group["source_version"], "2.0")
         self.assertEqual(group["scanner_source_versions"], ["2.0"])
         self.assertEqual(
@@ -313,7 +321,26 @@ class ImageAuditTests(unittest.TestCase):
         self.assertEqual(group["source_version"], "1:2.0-1")
         self.assertEqual(group["source_version_status"], "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS")
         self.assertEqual(group["review_status"], "PENDING_PRIMARY_EVIDENCE_AND_OBLIGATIONS_REVIEW")
-        self.assertIn("1%3A2.0-1", group["primary_evidence_candidate"]["dep5_copyright"])
+        self.assertIn(
+            "/shared-source/1%3A2.0-1/",
+            group["primary_evidence_candidate"]["copyright_file"],
+        )
+
+        metadata["app"][("binary-one", "1:2.0-1", "amd64")] = (
+            "postgresql-19",
+            "19.0-2.pgdg13+1",
+        )
+        pgdg = debian_source_license_proposal(dict([image("app", "binary-one")]), metadata)[
+            "groups"
+        ][0]
+        self.assertEqual(
+            pgdg["primary_evidence_candidate"]["provider"],
+            "PostgreSQL Global Development Group (PGDG)",
+        )
+        self.assertIn(
+            "postgresql-19_19.0-2.pgdg13%2B1.dsc",
+            pgdg["primary_evidence_candidate"]["source_descriptor"],
+        )
 
     def test_dpkg_source_inventory_parser_preserves_full_versions(self):
         with TemporaryDirectory() as directory:

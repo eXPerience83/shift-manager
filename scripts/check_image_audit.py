@@ -354,11 +354,17 @@ def debian_source_license_proposal(images, source_metadata=None):
                         "scanner_source_versions": set(),
                         "services": set(),
                         "binaries": {},
+                        "copyright_paths": set(),
                         "license_expressions": set(),
                     },
                 )
                 group["services"].add(service)
                 group["scanner_source_versions"].add(scanner_source_version)
+                group["copyright_paths"].update(
+                    path
+                    for path in package.get("InstalledFiles", [])
+                    if path.endswith("/copyright") and "/usr/share/doc/" in path
+                )
                 expression = sbom_package.get("licenseDeclared", "NOASSERTION")
                 group["license_expressions"].add(expression)
                 binary_key = (package["Name"], package["Version"], purl)
@@ -384,6 +390,28 @@ def debian_source_license_proposal(images, source_metadata=None):
     for (source_name, source_version, version_status), group in sorted(groups.items()):
         source_name_path = quote(source_name, safe="")
         source_version_path = quote(source_version, safe="")
+        source_archive_name = quote(source_name, safe="")
+        source_archive_version = quote(source_version, safe="")
+        is_pgdg = source_name.startswith("postgresql") and ".pgdg" in source_version
+        if is_pgdg:
+            pool = f"https://apt.postgresql.org/pub/repos/apt/pool/main/p/{source_archive_name}"
+            source_evidence = {
+                "provider": "PostgreSQL Global Development Group (PGDG)",
+                "source_package_versions": pool + "/",
+                "source_descriptor": (f"{pool}/{source_archive_name}_{source_archive_version}.dsc"),
+                "source_package_directory": pool + "/",
+                "copyright_file": "Inspect the exact source archive's packaging copyright file",
+            }
+        else:
+            source_evidence = {
+                "provider": "Debian Sources candidate",
+                "source_package_versions": f"https://sources.debian.org/api/src/{source_name_path}/",
+                "source_archive": f"https://sources.debian.org/src/{source_name_path}/{source_version_path}/",
+                "copyright_file": (
+                    f"https://sources.debian.org/src/{source_name_path}/{source_version_path}/"
+                    "debian/copyright/"
+                ),
+            }
         binaries = []
         for binary in sorted(
             group["binaries"].values(),
@@ -403,16 +431,9 @@ def debian_source_license_proposal(images, source_metadata=None):
                 "source_version_status": version_status,
                 "services": sorted(group["services"]),
                 "binaries": binaries,
+                "shared_source_copyright_paths": sorted(group["copyright_paths"]),
                 "spdx_license_expressions_observed": sorted(group["license_expressions"]),
-                "primary_evidence_candidate": {
-                    "source_package_versions": f"https://sources.debian.org/api/src/{source_name_path}/",
-                    "dep5_copyright": (
-                        f"https://sources.debian.org/src/{source_name_path}/{source_version_path}/"
-                        "debian/copyright/"
-                        if version_status == "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS"
-                        else None
-                    ),
-                },
+                "primary_evidence_candidate": source_evidence,
                 "review_status": (
                     "PENDING_PRIMARY_EVIDENCE_AND_OBLIGATIONS_REVIEW"
                     if version_status == "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS"
