@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "evidence_baseline": {
-    "candidate_run": 46912266702,
-    "artifact_id": 15622726705,
-    "artifact_sha256": "76f1d62209315c36c2e6b4d126ff590a4fd4c0a76330208f549f51434274e6c9",
-    "source_commit": "3ef61289a664604728af954df74886018105c6bc",
-    "app_image_digest": "sha256:1f4ff34afab0fbb1031b3cecdcd2e59efbc5dbc20fc36f207411f34ee2c0a2d5",
-    "db_image_digest": "sha256:9291f25a1deb6120db67292d474e6178941d9458692f4a6fda8b58ad3dc4f297",
+    "candidate_run": 46913891540,
+    "artifact_id": 15624916733,
+    "artifact_sha256": "4cbfcaeb5f4ce9c41791f3fadda61b29d308e8413b6fa87628e80ab8671ae6c7",
+    "source_commit": "e736741e0b3a128cb0c981f19b2a53daf51c66ca",
+    "app_image_digest": "sha256:ec5670271ffc2039afde374b57782f6373b32c2691f10d768f3c915c3a22a02d",
+    "db_image_digest": "sha256:4705bfa8efdba9ee5f5fccc896c60084810b112b3102f1f65b799a72ed89bbd7",
     "image_source_groups": 100,
     "binary_identities": 151
   },
@@ -4893,9 +4893,9 @@
   },
   "obligation_family_group_counts_note": "Groups may occur in multiple families; classifications are source-group indicators (including focused prose review where recorded) and do not replace per-file scope or obligation review.",
   "installed_notice_reconciliation": {
-    "candidate_run": 46912266702,
-    "artifact_id": 15622726705,
-    "artifact_sha256": "76f1d62209315c36c2e6b4d126ff590a4fd4c0a76330208f549f51434274e6c9",
+    "candidate_run": 46913891540,
+    "artifact_id": 15624916733,
+    "artifact_sha256": "4cbfcaeb5f4ce9c41791f3fadda61b29d308e8413b6fa87628e80ab8671ae6c7",
     "matched_source_groups": 99,
     "generated_notice_review_pending": 1,
     "note": "Exact current-head image artifact replayed with required notice archives. 99 source groups match direct source copyright bytes. The libxcrypt installed output hash matches the verified source composition in both images; its source inputs remain on PR #59 and are absent from this PR #57 checkout, so the reconciler reports source-input retention pending. Independently verified all 97 Debian source copyright hashes against their official Sources URLs and against installed notices in 238 binary/image occurrences. 246 records have exact direct or generated-output hash evidence (244 direct and two generated); file scope and distribution obligations are still open.",
@@ -4911,7 +4911,7 @@
     "status": "OPEN_PENDING_INDEPENDENT_REVIEW_AND_MERGE",
     "default_branch_retained": false,
     "notes": [
-      "The 97 Debian source debian/copyright texts were SHA-256 verified against their exact Debian Sources URLs and matched byte-for-byte to installed notices in 238 binary/image occurrences. Their source identity, URL and hash remain in this ledger; the exact candidate image copyright archives are artifact 15622726705 from run 46912266702. PR #59 retains only libxcrypt debian/copyright.in, LICENSING and COPYING.LIB because those source inputs explain the generated installed notice; they are not yet on main.",
+      "The 97 Debian source debian/copyright texts were SHA-256 verified against their exact Debian Sources URLs and matched byte-for-byte to installed notices in 238 binary/image occurrences. Their source identity, URL and hash remain in this ledger; the exact candidate image copyright archives are artifact 15624916733 from run 46913891540. PR #59 retains only libxcrypt debian/copyright.in, LICENSING and COPYING.LIB because those source inputs explain the generated installed notice; they are not yet on main.",
       "PGDG retained_path entries point to the exact postgresql-19 and postgresql-common debian/copyright files proposed in PR #60; their provenance/hash chain is verified in pgdg_repository_signature_evidence, but paths are not durable on main until review and merge.",
       "The current CI artifact expires 2026-12-16. If it is unavailable later, reacquire only the needed exact source/version files from the recorded official URLs and verify against ledger hashes; CI-generated image notice archives remain the source of truth for each future exact image artifact."
     ]
