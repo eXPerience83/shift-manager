@@ -51,7 +51,7 @@ reviews:
         Require read-only defaults, full SHA pins, no persisted checkout credentials,
         exact-head evidence and no untrusted code with write tokens. Do not invoke
         CodeQL analysis without verified eligibility. No implicit publication.
-    - path: "{Dockerfile,docker/*.Dockerfile}"
+    - path: "**/*Dockerfile"
       instructions: |
         Keep the final runtime small, nonroot, reproducible and free of development
         tooling and secrets. Verify digest pins, runtime dependency/notice inventory
