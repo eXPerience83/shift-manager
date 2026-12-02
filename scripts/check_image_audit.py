@@ -292,7 +292,7 @@ def spdx_expression_status(expression, allowed, declared_license_refs=()):
     for identifier, kind in identifiers(tree):
         if identifier.casefold() in {"none", "noassertion"}:
             return "INVALID_SYNTAX"
-        if kind == "license" and identifier.startswith(("LicenseRef-", "DocumentRef-")):
+        if kind == "license" and identifier.casefold().startswith(("licenseref-", "documentref-")):
             ref = refs.get(identifier.casefold())
             if ref is None:
                 return "UNKNOWN_IDENTIFIER"
@@ -529,9 +529,7 @@ def reconcile_source_notice_evidence(notice_manifest, source_ledger, source_meta
             group_result["images"][service] = {
                 "status": status,
                 "binary_packages": [item["binary_package"] for item in binary_results],
-                "installed_copyright_paths": [
-                    path for path in present
-                ],
+                "installed_copyright_paths": [path for path in present],
                 "exact_source_matches": exact,
                 "binary_results": binary_results,
             }

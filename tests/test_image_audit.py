@@ -555,10 +555,27 @@ class ImageAuditTests(unittest.TestCase):
             "UNKNOWN_IDENTIFIER",
         )
         self.assertEqual(
+            spdx_expression_status("MIT OR licenseref-unknown", allowed),
+            "UNKNOWN_IDENTIFIER",
+        )
+        self.assertEqual(
+            spdx_expression_status("MIT OR licenseRef-local", allowed, {"LicenseRef-local"}),
+            "ALLOWED",
+        )
+        self.assertEqual(
             spdx_expression_status("MIT OR LicenseRef-local", allowed, {"LicenseRef-local"}),
             "ALLOWED",
         )
+        self.assertEqual(
+            spdx_expression_status("MIT OR licenseref-local", allowed, {"LicenseRef-local"}),
+            "ALLOWED",
+        )
         self.assertEqual(spdx_expression_status("MIT XOR GPL-3.0-only", allowed), "INVALID_SYNTAX")
+        self.assertEqual(spdx_expression_status("MIT OR (GPL-3.0-only", allowed), "INVALID_SYNTAX")
+        self.assertEqual(
+            spdx_expression_status("MIT OR NotARealLicense-1.0", allowed),
+            "UNKNOWN_IDENTIFIER",
+        )
         self.assertEqual(spdx_expression_status("MIT OR NONE", allowed), "INVALID_SYNTAX")
         self.assertEqual(spdx_expression_status("MIT OR NOASSERTION", allowed), "INVALID_SYNTAX")
         self.assertEqual(spdx_expression_status("GPL-2.0+", allowed), "NOT_ADMITTED")
