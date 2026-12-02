@@ -63,6 +63,25 @@ for service in app db; do
     --entrypoint /usr/bin/dpkg-query "$image" -W \
     -f='${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' \
     >> "$root/reports/$service-dpkg-sources.tsv"
+  # Capture installed Debian and rebuilt-gosu notices from this exact image.
+  # The entrypoint override runs only find/tar; it does not start image services.
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --entrypoint /bin/sh "$image" -ec \
+    '{ /usr/bin/find /usr/share/doc -type f -name copyright -print0; \
+       /usr/bin/find /usr/share/common-licenses -type f -print0; \
+       if test -d /app/.venv; then \
+         /usr/bin/find /app/.venv -type f \\
+           \( -iname "license*" -o -iname "copying*" -o -iname "notice*" -o -name copyright \) -print0; \
+         /usr/bin/find /app -maxdepth 1 -type f -name LICENSE -print0; \
+       fi; \
+       if test -d /usr/local/share/doc/shift-gosu; then \
+         /usr/bin/find /usr/local/share/doc/shift-gosu -type f -print0; \
+       fi; \
+     } | /usr/bin/tar --create --file=- --directory=/ --null --files-from=-' \
+    > "$root/reports/$service-copyrights.tar"
+  tar -tf "$root/reports/$service-copyrights.tar" > "$root/reports/$service-copyright-paths.txt"
+  test -s "$root/reports/$service-copyright-paths.txt"
+  (cd "$root/reports" && sha256sum "$service-copyrights.tar") > "$root/reports/$service-copyrights.sha256"
   docker image save -o "$root/images/$service.tar" "$image"
   (cd "$root/images" && sha256sum "$service.tar") > "$root/reports/$service-tar.sha256"
   # Findings are collected in full before applying a separate blocking policy.
@@ -71,4 +90,4 @@ for service in app db; do
   rm -- "$root/images/$service.tar"
 done
 
-python3 scripts/check_image_audit.py "$root/reports" "$@"
+python3 scripts/check_image_audit.py "$root/reports" --require-notice-archives "$@"

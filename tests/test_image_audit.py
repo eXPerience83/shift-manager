@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+import tarfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import date
@@ -13,13 +14,16 @@ from unittest.mock import patch
 from scripts.check_image_audit import (
     classify,
     classify_licenses,
+    compare_source_license_evidence,
     debian_source_license_proposal,
+    inspect_notice_archives,
     main,
     official_platform_inventory,
     platform_proposal,
     read_dpkg_source_inventory,
     reviewed_keys,
     spdx_expression_allowed,
+    spdx_expression_status,
     validate_sbom,
 )
 
@@ -355,6 +359,48 @@ class ImageAuditTests(unittest.TestCase):
                 {("libacl1", "2.3.2-2+b1", "amd64"): ("acl", "2.3.2-2")},
             )
 
+    def test_source_evidence_delta_is_exact_and_unreviewed(self):
+        proposal = {
+            "groups": [
+                {
+                    "source_name": "acl",
+                    "source_version": "2.3.2-2",
+                    "source_version_status": "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS",
+                    "binaries": [
+                        {
+                            "name": "libacl1",
+                            "version": "2.3.2-2+b1",
+                            "purl": "pkg:deb/debian/libacl1@2.3.2-2+b1",
+                            "spdx_license_declared": "GPL-2.0-only",
+                        }
+                    ],
+                }
+            ]
+        }
+        ledger = {
+            "groups": [
+                {
+                    "source_package": "acl",
+                    "source_version": "2.3.2-2",
+                    "binary_packages": [
+                        {
+                            "name": "libacl1",
+                            "version": "2.3.2-2+b1",
+                            "purl": "pkg:deb/debian/libacl1@2.3.2-2+b1",
+                            "scanner_spdx_expression": "GPL-2.0-only",
+                        }
+                    ],
+                },
+                {"source_package": "removed", "source_version": "1"},
+            ]
+        }
+        delta = compare_source_license_evidence(proposal, ledger)
+        self.assertEqual(len(delta["matched_source_groups"]), 1)
+        self.assertEqual(
+            delta["removed_source_groups"], [{"source_package": "removed", "source_version": "1"}]
+        )
+        self.assertEqual(delta["status"], "UNREVIEWED_INCREMENTAL_COMPARISON")
+
     def test_debian_source_evidence_requires_source_metadata(self):
         report = {
             "Results": [{"Class": "os-pkgs", "Type": "debian", "Packages": [{"Name": "missing"}]}]
@@ -374,10 +420,64 @@ class ImageAuditTests(unittest.TestCase):
             ("MIT OR (GPL-3.0-only", False),
             ("MIT XOR GPL-3.0-only", False),
             ("LicenseRef-unknown", False),
+            ("MIT OR LicenseRef-unknown", False),
+            ("MIT OR GPL-3.0-only", True),
+            ("MIT OR NotARealLicense-1.0", False),
         )
         for expression, expected in cases:
             with self.subTest(expression=expression):
                 self.assertEqual(spdx_expression_allowed(expression, allowed), expected)
+
+    def test_spdx_status_distinguishes_valid_unadmitted_unknown_and_syntax(self):
+        allowed = {"MIT"}
+        self.assertEqual(spdx_expression_status("GPL-3.0-only", allowed), "NOT_ADMITTED")
+        self.assertEqual(
+            spdx_expression_status("LicenseRef-unknown", allowed), "UNKNOWN_IDENTIFIER"
+        )
+        self.assertEqual(
+            spdx_expression_status("MIT OR LicenseRef-unknown", allowed),
+            "UNKNOWN_IDENTIFIER",
+        )
+        self.assertEqual(
+            spdx_expression_status("MIT OR LicenseRef-local", allowed, {"LicenseRef-local"}),
+            "ALLOWED",
+        )
+        self.assertEqual(spdx_expression_status("MIT XOR GPL-3.0-only", allowed), "INVALID_SYNTAX")
+
+    def test_notice_archive_checks_runtime_licenses_and_safe_paths(self):
+        with TemporaryDirectory() as directory:
+            reports = Path(directory)
+            files = {
+                "app": [
+                    "app/.venv/lib/python3.15/site-packages/psycopg-3.3.9.dist-info/licenses/LICENSE.txt",
+                    "usr/share/doc/libpq5/copyright",
+                    "usr/share/common-licenses/LGPL-3",
+                ],
+                "db": [
+                    "usr/local/share/doc/shift-gosu/gosu/LICENSE",
+                    "usr/local/share/doc/shift-gosu/go/LICENSE",
+                    "usr/local/share/doc/shift-gosu/moby-user/LICENSE",
+                    "usr/local/share/doc/shift-gosu/x-sys/LICENSE",
+                ],
+            }
+            for service, paths in files.items():
+                with tarfile.open(reports / f"{service}-copyrights.tar", "w") as archive:
+                    for name in paths:
+                        payload = b"synthetic license text\n"
+                        info = tarfile.TarInfo(name)
+                        info.size = len(payload)
+                        archive.addfile(info, io.BytesIO(payload))
+            result = inspect_notice_archives(reports, required=True)
+            self.assertEqual(result["status"], "COMPLETE")
+            self.assertTrue(all(result["required_notice_checks"].values()))
+
+            with tarfile.open(reports / "app-copyrights.tar", "w") as archive:
+                payload = b"bad path"
+                info = tarfile.TarInfo("../escape")
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            with self.assertRaisesRegex(ValueError, "unsafe"):
+                inspect_notice_archives(reports)
 
     def test_cli_private_and_strict_exit(self):
         with TemporaryDirectory() as directory:

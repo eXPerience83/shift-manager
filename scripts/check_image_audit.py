@@ -3,8 +3,11 @@
 import argparse
 import collections
 import csv
+import functools
+import hashlib
 import json
 import re
+import tarfile
 from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -12,6 +15,8 @@ from urllib.parse import quote
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 POLICY = DOCS / "private-ci-vulnerabilities.json"
 LICENSE_POLICY = DOCS / "image-license-policy.json"
+SPDX_CATALOG = DOCS / "spdx-license-catalog.json"
+SOURCE_LICENSE_EVIDENCE = DOCS / "source-license-evidence.json"
 PYTHON_LICENSE_POLICY = DOCS / "dependency-licenses.json"
 
 
@@ -208,15 +213,16 @@ def platform_proposal(current, reviewed):
     }
 
 
-def spdx_expression_allowed(expression, allowed):
-    """Evaluate SPDX AND/OR precedence without accepting unknown syntax."""
-    if expression in allowed:
-        return True
+def spdx_expression_status(expression, allowed, declared_license_refs=()):
+    """Return ALLOWED, NOT_ADMITTED, UNKNOWN_IDENTIFIER or INVALID_SYNTAX."""
     if not isinstance(expression, str) or not expression:
-        return False
-    tokens = re.findall(r"\s*(\(|\)|AND\b|OR\b|WITH\b|[A-Za-z0-9][A-Za-z0-9.+-]*)", expression)
+        return "INVALID_SYNTAX"
+    identifier = (
+        r"(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.+-]*"
+    )
+    tokens = re.findall(rf"\s*(\(|\)|AND\b|OR\b|WITH\b|{identifier})", expression)
     if "".join(tokens) != re.sub(r"\s+", "", expression):
-        return False
+        return "INVALID_SYNTAX"
     position = 0
 
     def primary():
@@ -261,9 +267,32 @@ def spdx_expression_allowed(expression, allowed):
     try:
         tree = disjunction()
         if position != len(tokens):
-            return False
+            return "INVALID_SYNTAX"
     except ValueError:
-        return False
+        return "INVALID_SYNTAX"
+
+    license_ids, exception_ids = spdx_identifier_sets()
+    refs = set(declared_license_refs)
+
+    def identifiers(node):
+        operator, value = node
+        if operator == "license":
+            if " WITH " in value:
+                license_id, exception_id = value.split(" WITH ", 1)
+                return [(license_id, "license"), (exception_id, "exception")]
+            return [(value, "license")]
+        return [identifier for child in value for identifier in identifiers(child)]
+
+    for identifier, kind in identifiers(tree):
+        if identifier in {"NONE", "NOASSERTION"}:
+            continue
+        if kind == "license" and identifier.startswith(("LicenseRef-", "DocumentRef-")):
+            if identifier not in refs:
+                return "UNKNOWN_IDENTIFIER"
+        elif kind == "license" and identifier not in license_ids:
+            return "UNKNOWN_IDENTIFIER"
+        elif kind == "exception" and identifier not in exception_ids:
+            return "UNKNOWN_IDENTIFIER"
 
     def permitted(node):
         operator, value = node
@@ -272,7 +301,77 @@ def spdx_expression_allowed(expression, allowed):
         checks = [permitted(child) for child in value]
         return any(checks) if operator == "OR" else all(checks)
 
-    return permitted(tree)
+    return "ALLOWED" if permitted(tree) else "NOT_ADMITTED"
+
+
+@functools.lru_cache(maxsize=1)
+def spdx_identifier_sets():
+    catalog = json.loads(SPDX_CATALOG.read_text(encoding="utf-8"))
+    return set(catalog["licenses"]), set(catalog["exceptions"])
+
+
+def inspect_notice_archives(reports, *, required=False):
+    """Hash regular notice files and validate required runtime license texts."""
+    manifest = {"status": "NOT_COLLECTED_LEGACY_ARTIFACT", "images": {}}
+    for service in ("app", "db"):
+        path = reports / f"{service}-copyrights.tar"
+        if not path.exists():
+            if required:
+                raise ValueError(f"{service}: missing installed notice archive")
+            continue
+        files = {}
+        with tarfile.open(path, "r:") as archive:
+            for member in archive.getmembers():
+                if member.isdir():
+                    continue
+                name = member.name
+                parts = Path(name).parts
+                if Path(name).is_absolute() or ".." in parts or not member.isfile():
+                    raise ValueError(f"{service}: unsafe or non-regular notice archive entry")
+                stream = archive.extractfile(member)
+                if stream is None:
+                    raise ValueError(f"{service}: unreadable notice archive entry")
+                content = stream.read()
+                if name in files:
+                    raise ValueError(f"{service}: duplicate notice archive path: {name}")
+                files[name] = hashlib.sha256(content).hexdigest()
+        if not files:
+            raise ValueError(f"{service}: empty installed notice archive")
+        manifest["images"][service] = {
+            "archive_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "file_count": len(files),
+            "files": files,
+        }
+    if len(manifest["images"]) == 2:
+        app_files = manifest["images"]["app"]["files"]
+        db_files = manifest["images"]["db"]["files"]
+        required_gosu_notices = {
+            "usr/local/share/doc/shift-gosu/gosu/LICENSE",
+            "usr/local/share/doc/shift-gosu/go/LICENSE",
+            "usr/local/share/doc/shift-gosu/moby-user/LICENSE",
+            "usr/local/share/doc/shift-gosu/x-sys/LICENSE",
+        }
+        psycopg_license = any(
+            ".venv/" in name and "psycopg-3.3.9.dist-info/licenses/LICENSE.txt" in name
+            for name in app_files
+        )
+        checks = {
+            "psycopg_license": psycopg_license,
+            "libpq_copyright": "usr/share/doc/libpq5/copyright" in app_files,
+            "lgpl_3_text": "usr/share/common-licenses/LGPL-3" in app_files,
+            "gosu_component_licenses": required_gosu_notices.issubset(db_files),
+        }
+        manifest["required_notice_checks"] = checks
+        manifest["status"] = "COMPLETE" if all(checks.values()) else "INCOMPLETE"
+        if required and manifest["status"] != "COMPLETE":
+            missing = sorted(key for key, passed in checks.items() if not passed)
+            raise ValueError("Missing required installed license notices: " + ", ".join(missing))
+    return manifest
+
+
+def spdx_expression_allowed(expression, allowed):
+    """Boolean compatibility wrapper for policy and small unit fixtures."""
+    return spdx_expression_status(expression, allowed) == "ALLOWED"
 
 
 def read_dpkg_source_inventory(path):
@@ -456,6 +555,45 @@ def debian_source_license_proposal(images, source_metadata=None):
     }
 
 
+def compare_source_license_evidence(proposal, ledger):
+    """Show exact source groups whose reusable evidence does or does not match."""
+    previous = {(row["source_package"], row["source_version"]): row for row in ledger["groups"]}
+    current = {}
+    for row in proposal["groups"]:
+        if row["source_version_status"] != "VERIFIED_FROM_IMAGE_DPKG_SOURCE_FIELDS":
+            continue
+        current[(row["source_name"], row["source_version"])] = row
+
+    matched, changed, added = [], [], []
+    for key, row in sorted(current.items()):
+        prior = previous.get(key)
+        if prior is None:
+            added.append({"source_package": key[0], "source_version": key[1]})
+            continue
+        old_binaries = {
+            (b["name"], b["version"], b["purl"], b["scanner_spdx_expression"])
+            for b in prior["binary_packages"]
+        }
+        new_binaries = {
+            (b["name"], b["version"], b["purl"], b["spdx_license_declared"])
+            for b in row["binaries"]
+        }
+        target = matched if old_binaries == new_binaries else changed
+        target.append({"source_package": key[0], "source_version": key[1]})
+    removed = [
+        {"source_package": key[0], "source_version": key[1]}
+        for key in sorted(previous.keys() - current.keys())
+    ]
+    return {
+        "status": "UNREVIEWED_INCREMENTAL_COMPARISON",
+        "note": "An exact match reuses evidence identity only; it is not legal approval or distribution clearance.",
+        "matched_source_groups": matched,
+        "new_source_groups": added,
+        "changed_source_groups": changed,
+        "removed_source_groups": removed,
+    }
+
+
 def classify_licenses(service, report, sbom, policy, *, private_ci=False):
     """Check detected terms and inventory; unknown evidence is not permission."""
     allowed = set(policy["allowed_expressions"])
@@ -586,13 +724,26 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False):
             blocked.append((*identity, "unknown scanner license classification"))
             continue
         expressions = set(terms + [license_name for license_name, _ in rows])
-        if all(spdx_expression_allowed(term, allowed) for term in expressions):
+        declared_refs = {
+            entry["licenseId"]
+            for entry in sbom.get("hasExtractedLicensingInfos", [])
+            if isinstance(entry.get("licenseId"), str)
+        }
+        statuses = {spdx_expression_status(term, allowed, declared_refs) for term in expressions}
+        if statuses == {"ALLOWED"}:
             continue
         key = (service, purl, version, terms[0])
         if private_ci and len(expressions) == 1 and key in exceptions:
             deferred.append((*identity, terms[0]))
             continue
-        blocked.append((*identity, "unapproved license expression"))
+        reason = (
+            "invalid SPDX expression syntax"
+            if "INVALID_SYNTAX" in statuses
+            else "unknown SPDX identifier or undeclared LicenseRef"
+            if "UNKNOWN_IDENTIFIER" in statuses
+            else "valid SPDX expression not admitted by policy"
+        )
+        blocked.append((*identity, reason))
     for name, version, purl in sorted(inventory - seen):
         blocked.append((service, name, version, f"scanner package missing from SBOM: {purl}"))
     if (
@@ -615,7 +766,12 @@ def main(argv=None, *, today=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path)
     parser.add_argument("--private-ci", action="store_true")
+    parser.add_argument("--require-notice-archives", action="store_true")
     args = parser.parse_args(argv)
+    notice_manifest = inspect_notice_archives(args.reports, required=args.require_notice_archives)
+    (args.reports / "notice-files-manifest.json").write_text(
+        json.dumps(notice_manifest, indent=2) + "\n", encoding="utf-8"
+    )
     policy = json.loads(POLICY.read_text()) if args.private_ci else None
     today = today or datetime.now(UTC).date()
     keys = reviewed_keys(policy, today) if policy is not None else set()
@@ -660,6 +816,11 @@ def main(argv=None, *, today=None):
     (args.reports / "source-license-review-proposal.json").write_text(
         json.dumps(source_proposal, indent=2) + "\n", encoding="utf-8"
     )
+    source_ledger = json.loads(SOURCE_LICENSE_EVIDENCE.read_text(encoding="utf-8"))
+    source_delta = compare_source_license_evidence(source_proposal, source_ledger)
+    (args.reports / "source-license-evidence-delta.json").write_text(
+        json.dumps(source_delta, indent=2) + "\n", encoding="utf-8"
+    )
     print(
         f"Platform inventory changes: {len(proposal['added'])} added; {len(proposal['removed'])} removed"
     )
@@ -669,6 +830,13 @@ def main(argv=None, *, today=None):
         f"{source_proposal['binary_package_count']} binary package identities; "
         f"{source_proposal['verified_source_group_count']} exact source versions, "
         f"{source_proposal['unresolved_source_group_count']} unresolved"
+    )
+    print(
+        "Source evidence delta: "
+        f"{len(source_delta['matched_source_groups'])} matched; "
+        f"{len(source_delta['new_source_groups'])} new; "
+        f"{len(source_delta['changed_source_groups'])} changed; "
+        f"{len(source_delta['removed_source_groups'])} removed"
     )
     for key in accepted:
         print("DEFERRED PRIVATE CI ONLY:", *key)
