@@ -59,13 +59,13 @@ for service in app db; do
   # SrcVersion may omit a Debian source revision needed for primary evidence.
   printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\n' \
     > "$root/reports/$service-dpkg-sources.tsv"
-  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 0:0 \
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
     --entrypoint /usr/bin/dpkg-query "$image" -W \
     -f='${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' \
     >> "$root/reports/$service-dpkg-sources.tsv"
   # Capture installed Debian and rebuilt-gosu notices from this exact image.
   # The entrypoint override runs only find/tar; it does not start image services.
-  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 0:0 \
     --entrypoint /bin/sh "$image" -ec \
     '{ /usr/bin/find /usr/share/doc -type f -name copyright -print0; \
        /usr/bin/find /usr/share/common-licenses -type f -print0; \
