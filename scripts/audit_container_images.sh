@@ -96,4 +96,4 @@ for service in app db; do
   rm -- "$root/images/$service.tar"
 done
 
-python3 scripts/check_image_audit.py "$root/reports" --require-notice-archives "$@"
+python3 scripts/check_image_audit.py "$root/reports" "$@"

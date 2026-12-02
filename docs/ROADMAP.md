@@ -7,7 +7,7 @@ This is the single ordered development roadmap, not a release commitment or stat
 | Order | Stage and owner | Deliverable / acceptance |
 | --- | --- | --- |
 | 0 | Governance and dependency automation (#1, #3) | Implemented with acceptance pending. Native Renovate proposals and workflow validation are observed. Confirm a meaningful hosted lock-maintenance update and finish applying the technical merge gates. |
-| 1 | Runtime and security foundation (#5, #9, #10) | Implemented for synthetic CI. Locked Django/PostgreSQL runtime, image scans, SBOM, license inventory and pinned local Opengrep. SAST coverage is partial and SARIF ingestion is pending. Review exact lab images before authorization. |
+| 1 | Runtime and security foundation (#5, #9, #10) | Implemented for synthetic CI. Locked Django/PostgreSQL runtime, image scans, SBOM, license inventory and pinned local Opengrep. SAST coverage is partial and SARIF ingestion is pending. Simplify the license baseline in #57 and track scenario-specific obligations in #9. Review exact lab images before authorization. |
 | 2 | Queue, authentication and authorization (#6, #8) | Implemented for the pilot with acceptance pending. Atomic claim, queue lifecycle, store-scoped roles and MFA are integrated. Verify the complete operator flow, isolation and concurrent assignments in the lab. |
 | 3 | Responsive interface and PWA (#7) | Implemented with acceptance pending. Validate themes and responsive behavior, worker update and installation on physical Android and desktop. |
 | 4 | Private isolated IONOS laboratory (#14, #9) | Runbook integrated. Authorized access, exact local build and scan, startup decision, recovery and capacity acceptance are pending. |
