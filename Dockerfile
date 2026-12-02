@@ -34,7 +34,7 @@ RUN /usr/local/bin/python -m pip uninstall --yes setuptools pip \
 COPY --from=builder /app/.venv /app/.venv
 COPY src/ /app/src/
 COPY LICENSE /app/LICENSE
-COPY docs/third-party-notices/psycopg-3.3.9-LICENSE.txt /app/.venv/share/licenses/psycopg-3.3.9/LICENSE.txt
+COPY docs/third-party-notices/psycopg-3.3.9-LICENSE.txt /app/psycopg-3.3.9-LICENSE.txt
 USER 10001:10001
 EXPOSE 8000
 CMD ["gunicorn", "--config", "python:shift_manager.gunicorn_config", "--workers", "1", "--threads", "2", "--worker-tmp-dir", "/tmp", "--timeout", "20", "shift_manager.wsgi:application"]

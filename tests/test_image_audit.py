@@ -21,6 +21,7 @@ from scripts.check_image_audit import (
     official_platform_inventory,
     platform_proposal,
     read_dpkg_source_inventory,
+    reconcile_source_notice_evidence,
     reviewed_keys,
     spdx_expression_allowed,
     spdx_expression_status,
@@ -449,7 +450,7 @@ class ImageAuditTests(unittest.TestCase):
             reports = Path(directory)
             files = {
                 "app": [
-                    "app/.venv/share/licenses/psycopg-3.3.9/LICENSE.txt",
+                    "app/psycopg-3.3.9-LICENSE.txt",
                     "usr/share/doc/libpq5/copyright",
                     "usr/share/common-licenses/LGPL-3",
                 ],
@@ -478,6 +479,56 @@ class ImageAuditTests(unittest.TestCase):
                 archive.addfile(info, io.BytesIO(payload))
             with self.assertRaisesRegex(ValueError, "unsafe"):
                 inspect_notice_archives(reports)
+
+    def test_source_notice_reconciliation_requires_exact_hash_or_flags_review(self):
+        ledger = {
+            "groups": [
+                {
+                    "source_package": "sample",
+                    "source_version": "1-1",
+                    "provider": "Debian",
+                    "images": ["app"],
+                    "binary_packages": [{"name": "sample-bin", "images": ["app"]}],
+                    "license_file_evidence": {
+                        "path": "debian/copyright",
+                        "sha256": "exact-hash",
+                    },
+                },
+                {
+                    "source_package": "generated",
+                    "source_version": "2-1",
+                    "provider": "Debian",
+                    "images": ["app"],
+                    "binary_packages": [{"name": "generated-bin", "images": ["app"]}],
+                    "license_file_evidence": [
+                        {"path": "debian/copyright.in", "sha256": "template-hash"},
+                        {"path": "COPYING.LIB", "sha256": "license-hash"},
+                    ],
+                },
+            ]
+        }
+        manifest = {
+            "status": "COMPLETE",
+            "images": {
+                "app": {
+                    "files": {
+                        "usr/share/doc/sample-bin/copyright": "exact-hash",
+                        "usr/share/doc/generated-bin/copyright": "different-hash",
+                    }
+                }
+            },
+        }
+        result = reconcile_source_notice_evidence(manifest, ledger)
+        self.assertEqual(
+            result["summary"],
+            {
+                "MATCHED_EXACT_SOURCE_COPYRIGHT": 1,
+                "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION": 1,
+            },
+        )
+        self.assertEqual(
+            result["groups"][0]["images"]["app"]["exact_source_matches"], ["sample-bin"]
+        )
 
     def test_cli_private_and_strict_exit(self):
         with TemporaryDirectory() as directory:

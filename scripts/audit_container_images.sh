@@ -59,7 +59,7 @@ for service in app db; do
   # SrcVersion may omit a Debian source revision needed for primary evidence.
   printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\n' \
     > "$root/reports/$service-dpkg-sources.tsv"
-  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 0:0 \
     --entrypoint /usr/bin/dpkg-query "$image" -W \
     -f='${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' \
     >> "$root/reports/$service-dpkg-sources.tsv"
@@ -72,7 +72,7 @@ for service in app db; do
        if test -d /app/.venv; then \
          /usr/bin/find /app/.venv -type f \\
            \( -iname "license*" -o -iname "copying*" -o -iname "notice*" -o -name copyright \) -print0; \
-         /usr/bin/find /app -maxdepth 1 -type f -name LICENSE -print0; \
+         /usr/bin/find /app -maxdepth 1 -type f \( -name LICENSE -o -name psycopg-3.3.9-LICENSE.txt \) -print0; \
        fi; \
        if test -d /usr/local/share/doc/shift-gosu; then \
          /usr/bin/find /usr/local/share/doc/shift-gosu -type f -print0; \

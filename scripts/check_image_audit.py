@@ -351,9 +351,7 @@ def inspect_notice_archives(reports, *, required=False):
             "usr/local/share/doc/shift-gosu/moby-user/LICENSE",
             "usr/local/share/doc/shift-gosu/x-sys/LICENSE",
         }
-        psycopg_license = any(
-            name == "app/.venv/share/licenses/psycopg-3.3.9/LICENSE.txt" for name in app_files
-        )
+        psycopg_license = any(name == "app/psycopg-3.3.9-LICENSE.txt" for name in app_files)
         checks = {
             "psycopg_license": psycopg_license,
             "libpq_copyright": "usr/share/doc/libpq5/copyright" in app_files,
@@ -366,6 +364,65 @@ def inspect_notice_archives(reports, *, required=False):
             missing = sorted(key for key, passed in checks.items() if not passed)
             raise ValueError("Missing required installed license notices: " + ", ".join(missing))
     return manifest
+
+
+def reconcile_source_notice_evidence(notice_manifest, source_ledger):
+    """Compare exact installed copyright files with retained source evidence."""
+    if notice_manifest.get("status") != "COMPLETE":
+        return {"status": "UNAVAILABLE", "groups": [], "summary": {}}
+
+    result = []
+    counts = {}
+    for group in source_ledger["groups"]:
+        evidence = group.get("license_file_evidence", [])
+        if isinstance(evidence, dict):
+            evidence = [evidence]
+        exact_hashes = {
+            item["sha256"]
+            for item in evidence
+            if item.get("path") == "debian/copyright" and item.get("sha256")
+        }
+        group_result = {
+            "source_package": group["source_package"],
+            "source_version": group["source_version"],
+            "provider": group["provider"],
+            "images": {},
+        }
+        for service in group["images"]:
+            installed = notice_manifest["images"][service]["files"]
+            binaries = [
+                binary["name"] for binary in group["binary_packages"] if service in binary["images"]
+            ]
+            observed = {name: installed.get(f"usr/share/doc/{name}/copyright") for name in binaries}
+            exact = [name for name, digest in observed.items() if digest in exact_hashes]
+            present = [name for name, digest in observed.items() if digest is not None]
+            if exact:
+                status = "MATCHED_EXACT_SOURCE_COPYRIGHT"
+            elif any(item.get("path") == "debian/copyright.in" for item in evidence) and present:
+                status = "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"
+            elif present:
+                status = "INSTALLED_COPYRIGHT_DIFFERS_FROM_SOURCE_EVIDENCE"
+            else:
+                status = "INSTALLED_COPYRIGHT_NOT_FOUND"
+            group_result["images"][service] = {
+                "status": status,
+                "binary_packages": binaries,
+                "installed_copyright_paths": [
+                    f"usr/share/doc/{name}/copyright" for name in present
+                ],
+                "exact_source_matches": exact,
+            }
+        statuses = {item["status"] for item in group_result["images"].values()}
+        group_result["status"] = (
+            "MATCHED_EXACT_SOURCE_COPYRIGHT"
+            if statuses == {"MATCHED_EXACT_SOURCE_COPYRIGHT"}
+            else "TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"
+            if statuses == {"TEMPLATE_AND_INSTALLED_COPYRIGHT_PRESENT_REVIEW_GENERATION"}
+            else "REVIEW_REQUIRED"
+        )
+        counts[group_result["status"]] = counts.get(group_result["status"], 0) + 1
+        result.append(group_result)
+    return {"status": "COMPLETE", "summary": counts, "groups": result}
 
 
 def spdx_expression_allowed(expression, allowed):
@@ -816,6 +873,10 @@ def main(argv=None, *, today=None):
         json.dumps(source_proposal, indent=2) + "\n", encoding="utf-8"
     )
     source_ledger = json.loads(SOURCE_LICENSE_EVIDENCE.read_text(encoding="utf-8"))
+    notice_reconciliation = reconcile_source_notice_evidence(notice_manifest, source_ledger)
+    (args.reports / "source-notice-reconciliation.json").write_text(
+        json.dumps(notice_reconciliation, indent=2) + "\n", encoding="utf-8"
+    )
     source_delta = compare_source_license_evidence(source_proposal, source_ledger)
     (args.reports / "source-license-evidence-delta.json").write_text(
         json.dumps(source_delta, indent=2) + "\n", encoding="utf-8"
@@ -837,6 +898,8 @@ def main(argv=None, *, today=None):
         f"{len(source_delta['changed_source_groups'])} changed; "
         f"{len(source_delta['removed_source_groups'])} removed"
     )
+    if notice_reconciliation["status"] == "COMPLETE":
+        print("Installed/source notice reconciliation:", notice_reconciliation["summary"])
     for key in accepted:
         print("DEFERRED PRIVATE CI ONLY:", *key)
     for key in blocked:
