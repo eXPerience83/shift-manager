@@ -26,7 +26,7 @@ Initial delivery is public generic source/build instructions and local image bui
 
 ## Issue #9 candidate classification (2026-12-02)
 
-Evidence is the integrated main baseline and PR #57's latest exact image candidate scan: run 46885028666, artifact 15606820246, source `9a27835faf4dd2d67f9f70d8cab800177fff2aac`, archive SHA-256 `15f3fb71eb52275dc1477d97258e37859fb07cec82f03a5441f50035e0bfd2a8`. The report has 151 Debian binary identities grouped by exact dpkg source package/version into 100 groups: 98 Debian `main` source groups and two PGDG source groups. This classifies no-fee permission separately from distribution obligations and the first-party PolyForm grant.
+Evidence is the integrated main baseline and PR #57's latest exact image candidate scan: run 46885879268, artifact 15606126715, source `1ce136115567ed750fcca91dbb4d0cd929de1893`, archive SHA-256 `94026f0d072013849a9c1799e8add5112f5cc01c358573e5c9edef8fd877f958`. The report has 151 Debian binary identities grouped by exact dpkg source package/version into 100 groups: 98 Debian `main` source groups and two PGDG source groups. This classifies no-fee permission separately from distribution obligations and the first-party PolyForm grant.
 
 | Component group | Exact identity and verified terms | Evidence and applicable obligations | Paid-license status / decision |
 | --- | --- | --- | --- |
