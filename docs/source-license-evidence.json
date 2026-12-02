@@ -4967,8 +4967,13 @@
     "binary_identities": 151
   },
   "source_notice_retention": {
-    "pull_request": 59,
-    "status": "OPEN_PENDING_REVIEW_AND_MERGE",
-    "note": "retained_path entries refer to exact source copyright files proposed in PR #59. They are not yet present on main; PR #59 must merge before repository paths provide durable default-branch retention."
+    "debian_source_pr": 59,
+    "pgdg_source_pr": 60,
+    "status": "OPEN_PENDING_INDEPENDENT_REVIEW_AND_MERGE",
+    "default_branch_retained": false,
+    "notes": [
+      "Debian retained_path entries point to 97 exact debian/copyright files plus libxcrypt debian/copyright.in and COPYING.LIB proposed in PR #59; these paths are not durable on main until review and merge.",
+      "PGDG retained_path entries point to the exact postgresql-19 and postgresql-common debian/copyright files proposed in PR #60; their provenance/hash chain is verified in pgdg_repository_signature_evidence, but paths are not durable on main until review and merge."
+    ]
   }
 }
