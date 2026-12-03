@@ -1,0 +1,115 @@
+{% load i18n l10n tz %}
+<div data-queue-snapshot="{{ user.pk|unlocalize }}"
+     data-manage-staff="{{ can_manage_staff|yesno:'yes,no' }}"
+     data-csrf-token="{{ csrf_token }}">
+  <div class="queue-overview" data-queue-region>
+    {% if can_serve %}
+      <section class="panel my-service" aria-labelledby="mine">
+        <h2 id="mine">{% translate "My active visits" %}</h2>
+        <ul class="ticket-list">
+          {% for ticket in own %}
+            <li>
+              <div>
+                <strong class="number">#{{ ticket.number }}</strong>
+                <span class="status serving">{% translate "In service" %}</span>
+                {% if ticket.category %}<p class="muted">{{ ticket.get_category_display }}</p>{% endif %}
+                {% include "queue/wait.html" with until=ticket.interaction.started_at %}
+              </div>
+              <form method="post" data-queue-write>
+                {% csrf_token %}
+                <input type="hidden" name="entry" value="{{ ticket.pk }}">
+                <button class="primary" type="submit" name="action" value="finish" data-queue-focus="finish-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
+              </form>
+            </li>
+          {% empty %}
+            <li class="muted">{% translate "You have no open visits." %}</li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+
+    <section class="panel next-ticket stack" aria-labelledby="next">
+      <h2 id="next">{% translate "Next in queue" %}</h2>
+      {% if next_ticket %}
+        <p class="next-number number">#{{ next_ticket.number }}</p>
+        {% if next_ticket.category %}<p>{{ next_ticket.get_category_display }}</p>{% endif %}
+        {% include "queue/wait.html" with ticket=next_ticket until=captured_at %}
+      {% else %}
+        <p>{% translate "No tickets are waiting." %}</p>
+      {% endif %}
+      {% if can_serve %}
+        <form method="post" data-queue-write>
+          {% csrf_token %}
+          {% if next_ticket %}
+            <button type="submit" name="action" value="start" data-queue-focus="start-next">{% translate "Call next" %}</button>
+          {% else %}
+            <button type="submit" name="action" value="immediate" data-queue-focus="immediate">{% translate "Serve walk-in" %}</button>
+          {% endif %}
+        </form>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="panel board" aria-labelledby="board-title">
+    <header class="board-head actions">
+      <div>
+        <h2 id="board-title">{% translate "Active tickets" %}</h2>
+        <div data-queue-region>
+          <p class="muted">{% translate "Waiting" %} <strong data-waiting>{{ counts.waiting }}</strong> · {% translate "In service" %} <strong data-serving>{{ counts.serving }}</strong></p>
+          {% localtime off %}
+            <p class="muted">{% translate "Updated" %} <time datetime="{{ updated_at|date:'c' }}">{{ updated_at|date:"H:i:s T" }}</time></p>
+          {% endlocaltime %}
+        </div>
+      </div>
+      <a class="button" href="{% url 'location-queue' store.pk %}{% if page.number > 1 %}?page={{ page.number }}{% endif %}" data-queue-refresh>{% translate "Update queue" %}</a>
+    </header>
+    <div data-queue-region>
+      {% if can_create %}
+        <form class="add-ticket actions" method="post" data-queue-write>
+          {% csrf_token %}
+          <label for="category">{% translate "Category (optional)" %}</label>
+          <select id="category" name="category" data-queue-focus="category">
+            <option value="">{% translate "No category" %}</option>
+            {% for value, label in categories %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+          <button class="primary" type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Add ticket" %}</button>
+        </form>
+      {% endif %}
+    </div>
+    <div data-queue-region>
+      <ul class="ticket-list board-list">
+        {% for ticket in page %}
+          <li>
+            <div class="ticket-info">
+              <strong class="number">#{{ ticket.number }}</strong>
+              <span class="muted category">{{ ticket.get_category_display|default:"—" }}</span>
+              {% if ticket.interaction %}
+                <span class="status serving">{% translate "In service" %}</span>
+                {% include "queue/wait.html" with until=ticket.interaction.started_at %}
+              {% else %}
+                <span class="status">{% translate "Waiting" %}</span>
+                {% include "queue/wait.html" with until=captured_at %}
+              {% endif %}
+            </div>
+            {% if can_serve and not ticket.interaction %}
+              <form method="post" data-queue-write>
+                {% csrf_token %}
+                <input type="hidden" name="entry" value="{{ ticket.pk }}">
+                <button type="submit" name="action" value="start" data-queue-focus="start-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Call ticket {{ number }}{% endblocktranslate %}">{% translate "Call" %}</button>
+              </form>
+            {% endif %}
+          </li>
+        {% empty %}
+          <li class="muted">{% if own %}{% translate "No other active tickets." %}{% else %}{% translate "No active tickets." %}{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% if page.has_other_pages %}
+        <nav aria-label="{% translate 'Ticket pages' %}" class="actions pagination">
+          {% if page.has_previous %}<a class="button" href="?page={{ page.previous_page_number }}" data-queue-focus="previous">{% translate "Previous" %}</a>{% endif %}
+          {% blocktranslate with current=page.number total=page.paginator.num_pages %}Page {{ current }} of {{ total }}{% endblocktranslate %}
+          {% if page.has_next %}<a class="button" href="?page={{ page.next_page_number }}" data-queue-focus="next">{% translate "Next" %}</a>{% endif %}
+        </nav>
+      {% endif %}
+    </div>
+  </section>
+</div>

@@ -23,12 +23,22 @@ def test_seed_requires_confirmation_and_preserves_a_negative_control():
     # Substitute only the command's guard, leaving the connection on pytest's database.
     pilot_settings = SimpleNamespace(DATABASES={"default": {"NAME": "shift_test"}})
     with patch("shift_manager.queue.management.commands.seed_pilot.settings", pilot_settings):
+        with pytest.raises(CommandError, match="valid IANA time zone"):
+            call_command(
+                "seed_pilot",
+                agent=staff.username,
+                confirm_synthetic=True,
+                timezone="Not/A_Zone",
+                stdout=StringIO(),
+            )
+        assert not Organization.objects.exists()
         call_command(
             "seed_pilot",
             agent=staff.username,
             coordinator=coordinator.username,
             location_admin=admin.username,
             locations=2,
+            timezone="Europe/Madrid",
             confirm_synthetic=True,
             stdout=StringIO(),
         )
@@ -44,10 +54,10 @@ def test_seed_requires_confirmation_and_preserves_a_negative_control():
     assert list(
         locations_for(staff, roles=[LocationGrant.Role.AGENT])
         .order_by("name")
-        .values_list("name", flat=True)
+        .values_list("name", "timezone_name")
     ) == [
-        "Synthetic Store 01",
-        "Synthetic Store 02",
+        ("Synthetic Store 01", "Europe/Madrid"),
+        ("Synthetic Store 02", "Europe/Madrid"),
     ]
     assert locations_for(coordinator, roles=[LocationGrant.Role.COORDINATOR]).count() == 2
     assert (

@@ -1,10 +1,17 @@
 """Create isolated synthetic locations for the authorized private rehearsal."""
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, transaction
 
-from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.models import (
+    Location,
+    LocationGrant,
+    Organization,
+    User,
+    validate_timezone,
+)
 
 
 class Command(BaseCommand):
@@ -17,6 +24,9 @@ class Command(BaseCommand):
             "--location-admin", help="Existing synthetic first-store admin username."
         )
         parser.add_argument("--locations", type=int, default=2, choices=range(1, 35))
+        parser.add_argument(
+            "--timezone", default="UTC", help="IANA time zone for operating stores."
+        )
         parser.add_argument("--confirm-synthetic", action="store_true")
 
     def handle(self, *args, **options):
@@ -28,12 +38,16 @@ class Command(BaseCommand):
                 "Use the dedicated shift_test database and confirm synthetic seeding."
             )
         try:
+            validate_timezone(options["timezone"])
             self._seed(
                 options["agent"],
                 options["coordinator"],
                 options["location_admin"],
                 options["locations"],
+                options["timezone"],
             )
+        except ValidationError as error:
+            raise CommandError(error.messages[0]) from error
         except IntegrityError as error:
             raise CommandError(
                 "Pilot seeding was rolled back after a database conflict."
@@ -43,7 +57,7 @@ class Command(BaseCommand):
         )
 
     @transaction.atomic
-    def _seed(self, agent_name, coordinator_name, admin_name, count):
+    def _seed(self, agent_name, coordinator_name, admin_name, count, timezone_name):
         if not 1 <= count <= 34:
             raise CommandError("Choose between 1 and 34 locations.")
         if Organization.objects.exists():
@@ -68,7 +82,11 @@ class Command(BaseCommand):
 
         organization = Organization.objects.create(name="Fictional Stores A")
         locations = Location.objects.bulk_create(
-            Location(organization=organization, name=f"Synthetic Store {number:02}")
+            Location(
+                organization=organization,
+                name=f"Synthetic Store {number:02}",
+                timezone_name=timezone_name,
+            )
             for number in range(1, count + 1)
         )
         role = LocationGrant.Role

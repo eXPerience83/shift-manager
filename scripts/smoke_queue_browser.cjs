@@ -119,6 +119,172 @@ async function assertOfflineQueue(page, queueUrl) {
   );
 }
 
+async function signIn(page, origin, { username, password, seed, recovery }) {
+  await page.goto(new URL("/sign-in/", origin).href);
+  await assertCredentialOrigin(page, origin, "/sign-in/");
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel(/^Password:?$/).fill(password);
+  await page.locator("main form").evaluate((form) => form.requestSubmit());
+
+  await assertCredentialOrigin(page, origin, "/sign-in/verify/");
+  let code = recovery;
+  if (recovery) {
+    await page.getByRole("checkbox", { name: /^Use a recovery code/ }).check();
+  } else {
+    // Start near the beginning of a TOTP period to leave time for submission.
+    const age = Math.floor(Date.now() / 1000) % 30;
+    if (age >= 25) await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
+    code = execFileSync(
+      process.env.SHIFT_SMOKE_PYTHON || ".venv/bin/python",
+      ["-c", "import sys, pyotp; print(pyotp.TOTP(sys.stdin.read().strip()).now())"],
+      { input: seed, encoding: "utf8" },
+    ).trim();
+  }
+  await page.getByLabel(/^Code:?$/).fill(code);
+  await page.locator("main form").evaluate((form) => form.requestSubmit());
+  await page.waitForURL(new URL("/", origin).href);
+}
+
+async function signOut(page) {
+  await page.locator(".user-menu summary").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+}
+
+async function refreshQueue(page) {
+  await page.evaluate(() => {
+    // Request the same immediate refresh as returning to a visible queue.
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+async function verifyFocusedQueue(browser, page, queueUrl, subject) {
+  const peer = await browser.newPage({ serviceWorkers: "block" });
+  try {
+    await signIn(peer, new URL(queueUrl).origin, {
+      username: required("SHIFT_SMOKE_PEER_USERNAME"),
+      password: required("SHIFT_SMOKE_PEER_PASSWORD"),
+      seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
+    });
+    await peer.goto(queueUrl);
+
+    const add = async () => {
+      await peer.getByRole("button", { name: "Add ticket" }).click();
+      const last = await peer.locator(".board-list .number").last().textContent();
+      const number = last.trim().slice(1);
+      assert.match(number, /^\d+$/);
+      return number;
+    };
+    const call = (tab, number) => tab.getByRole("button", { name: `Call ticket ${number}` });
+    const first = await add();
+    const second = await add();
+    await refreshQueue(page);
+    await call(page, second).waitFor();
+    await call(page, first).focus();
+
+    await call(peer, second).click();
+    await refreshQueue(page);
+    await call(page, second).waitFor({ state: "detached", timeout: 5000 });
+    assert(await call(page, first).evaluate((button) => button === document.activeElement));
+    await call(peer, first).click();
+    await refreshQueue(page);
+    await call(page, first).waitFor({ state: "detached", timeout: 5000 });
+    const fallback = page.getByRole("link", { name: "Update queue" });
+    assert(await fallback.evaluate((link) => link === document.activeElement));
+
+    await add();
+    const next = await add();
+    await refreshQueue(page);
+    const callNext = page.getByRole("button", { name: "Call next" });
+    await callNext.focus();
+    await peer.getByRole("button", { name: "Call next" }).click();
+    await refreshQueue(page);
+    await page
+      .locator(".next-number")
+      .filter({ hasText: new RegExp(`^#${next}$`) })
+      .waitFor({
+        timeout: 5000,
+      });
+    assert(await callNext.evaluate((button) => button === document.activeElement));
+
+    // The operator keeps a coordinator grant so the same queue stays visible.
+    await peer.getByRole("link", { name: "Manage agents" }).click();
+    await peer.getByRole("button", { name: `Remove ${subject} from this location` }).click();
+    await peer.getByRole("button", { name: `Remove ${subject} from this location` }).waitFor({
+      state: "detached",
+    });
+    await refreshQueue(page);
+    await callNext.waitFor({ state: "detached", timeout: 5000 });
+    await page.getByRole("button", { name: "Add ticket" }).waitFor({ state: "detached" });
+    assert(await fallback.evaluate((link) => link === document.activeElement));
+    assert.equal(page.url(), queueUrl);
+
+    await peer.getByRole("link", { name: "Back to queue" }).click();
+    await peer.getByRole("button", { name: "Call next" }).click();
+    const complete = peer.getByRole("button", { name: /^Complete ticket / });
+    assert.equal(await complete.count(), 4);
+    for (let remaining = 4; remaining > 0; remaining -= 1) await complete.first().click();
+    await refreshQueue(page);
+    await page.getByText("No active tickets.", { exact: true }).waitFor();
+  } finally {
+    await peer.context().close();
+  }
+}
+
+async function verifySameUserReauthentication(page, queueUrl, credentials) {
+  const origin = new URL(queueUrl).origin;
+  const context = page.context();
+  const other = await context.newPage();
+  try {
+    const category = page.getByLabel("Category (optional)");
+    await category.selectOption("collection");
+    await category.focus();
+    const updated = page.locator(".board-head time");
+    const previous = await updated.getAttribute("datetime");
+    let hiddenPolls = 0;
+    const snapshotUrl = new URL("snapshot/", queueUrl).href;
+    const countHiddenPoll = (request) => {
+      if (request.url() === snapshotUrl) hiddenPolls += 1;
+    };
+    page.on("request", countHiddenPoll);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    // Observe longer than the 20-second maximum even when reauthentication is quick.
+    const hiddenWindow = new Promise((resolve) => setTimeout(resolve, 21_000));
+
+    await other.goto(origin);
+    await signOut(other);
+    await signIn(other, origin, credentials);
+    await hiddenWindow;
+    assert.equal(hiddenPolls, 0, "Hidden queue must not poll");
+    page.off("request", countHiddenPoll);
+    await page.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.waitForFunction(
+      (previous) => document.querySelector(".board-head time").dateTime !== previous,
+      previous,
+    );
+    assert.equal(page.url(), queueUrl);
+    assert.equal(await category.inputValue(), "collection");
+    assert(await category.evaluate((select) => select === document.activeElement));
+
+    const post = page.waitForResponse(
+      (response) => response.url() === queueUrl && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Add ticket" }).click();
+    assert.equal((await post).status(), 302, "Fresh queue form must pass Django CSRF validation");
+    await page.locator(".board-list").getByText("Collection", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Call next" }).click();
+    await page.getByRole("button", { name: /^Complete ticket / }).click();
+    await page.getByText("No active tickets.", { exact: true }).waitFor();
+  } finally {
+    await other.close();
+  }
+}
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -126,6 +292,8 @@ async function smoke() {
   const password = required("SHIFT_SMOKE_PASSWORD");
   const seed = required("SHIFT_SMOKE_TOTP_SEED");
   const location = required("SHIFT_SMOKE_LOCATION");
+  const regression = process.env.SHIFT_SMOKE_QUEUE_REGRESSION || "";
+  assert(["", "focus", "csrf"].includes(regression), "Invalid queue regression mode.");
   const rounds = Number(process.env.SHIFT_SMOKE_LOAD_ROUNDS || 0);
   const stores = Number(process.env.SHIFT_SMOKE_LOAD_STORES || 2);
   assert(Number.isInteger(rounds) && rounds >= 0 && rounds <= 25, "Invalid synthetic load rounds.");
@@ -137,24 +305,7 @@ async function smoke() {
   try {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
     const page = await context.newPage();
-    await page.goto(url.origin);
-    await page.getByRole("link", { name: "Staff sign-in" }).click();
-    await assertCredentialOrigin(page, url.origin, "/sign-in/");
-    await page.getByLabel("Username").fill(username);
-    await page.getByLabel(/^Password:?$/).fill(password);
-    await page.getByRole("button", { name: "Continue" }).click();
-
-    // Start near the beginning of a TOTP period to leave time for submission.
-    const age = Math.floor(Date.now() / 1000) % 30;
-    if (age >= 25) await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
-    const code = execFileSync(
-      process.env.SHIFT_SMOKE_PYTHON || ".venv/bin/python",
-      ["-c", "import sys, pyotp; print(pyotp.TOTP(sys.stdin.read().strip()).now())"],
-      { input: seed, encoding: "utf8" },
-    ).trim();
-    await assertCredentialOrigin(page, url.origin, "/sign-in/verify/");
-    await page.getByLabel(/^Code:?$/).fill(code);
-    await page.getByRole("button", { name: "Verify" }).click();
+    await signIn(page, url.origin, { username, password, seed });
     await page.getByRole("link", { name: "Open the queue" }).click();
     if (rounds) await measureStores(page, context, url.origin, rounds, stores);
     await page.getByRole("link", { name: location }).click();
@@ -187,9 +338,16 @@ async function smoke() {
     assert.equal(recovered.status(), 200);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
 
+    if (regression === "focus") await verifyFocusedQueue(browser, page, queueUrl, username);
+    if (regression === "csrf") {
+      await verifySameUserReauthentication(page, queueUrl, {
+        username,
+        password,
+        recovery: required("SHIFT_SMOKE_REAUTH_RECOVERY"),
+      });
+    }
     await page.goto(url.origin);
-    await page.locator(".user-menu summary").click();
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await signOut(page);
     const redirected = await page.goto(queueUrl);
     assert.equal(new URL(redirected.url()).pathname, "/sign-in/");
     const cachedUrls = await page.evaluate(async () => {
@@ -203,14 +361,15 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v4/icon-192.png",
-        "/assets/v4/icon-512.png",
-        "/assets/v4/shell.css",
-        "/assets/v4/shell.js",
+        "/assets/v5/icon-192.png",
+        "/assets/v5/icon-512.png",
+        "/assets/v5/shell.css",
+        "/assets/v5/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);
     await assertOfflineQueue(page, queueUrl);
+    if (regression) console.log(`Queue regression passed (${regression}).`);
     console.log("Synthetic MFA, queue, authenticated offline recovery and logout smoke passed.");
   } finally {
     await browser.close();

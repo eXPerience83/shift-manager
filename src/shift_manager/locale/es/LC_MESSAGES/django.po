@@ -51,9 +51,6 @@ msgstr "Finalizar"
 msgid "Complete ticket %(number)s"
 msgstr "Finalizar turno %(number)s"
 
-msgid "Connection restored. Update the queue to resume."
-msgstr "Conexión recuperada. Actualiza la cola para volver a operar."
-
 msgid "Continue"
 msgstr "Continuar"
 
@@ -216,3 +213,12 @@ msgstr "No tienes atenciones abiertas."
 
 msgid "Your locations"
 msgstr "Tus tiendas"
+
+msgid "Queue out of date. Refreshing before actions resume."
+msgstr "Cola desactualizada. Se está actualizando antes de reanudar las acciones."
+
+msgid "Wait:"
+msgstr "Espera:"
+
+msgid "Enter a valid IANA time zone."
+msgstr "Introduce una zona horaria IANA válida."

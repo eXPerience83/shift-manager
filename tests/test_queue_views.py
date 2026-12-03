@@ -1,12 +1,15 @@
 """Browser-facing queue endpoints protect scoped data and mutations."""
 
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
 import pytest
 from cryptography.fernet import Fernet
 from django.test import Client
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
-from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.accounts.sessions import IDLE_SECONDS, VERIFIED, session_time
 from shift_manager.queue.models import Interaction, QueueEntry
 
 
@@ -125,3 +128,77 @@ def test_queue_validation_error_is_translated(signed_agent, command):
     assert response.headers["Content-Language"] == "es"
     assert "Comprueba el turno y la categoría y vuelve a intentarlo." in response.text
     assert not store.queueentry_set.exists()
+
+
+@pytest.mark.django_db
+def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_agent, monkeypatch):
+    client, actor = signed_agent
+    owner = Organization.objects.create(name="Fictional Stores")
+    store = Location.objects.create(organization=owner, name="Synthetic North")
+    other = Location.objects.create(organization=owner, name="Synthetic South")
+    grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/snapshot/"
+    seen = client.session[VERIFIED]["seen"]
+    now = seen + IDLE_SECONDS - 1
+    monkeypatch.setattr("shift_manager.accounts.sessions.session_time", lambda: now)
+
+    assert Client().get(path, secure=True).status_code == 302
+    assert client.get(f"/queue/{other.pk}/snapshot/", secure=True).status_code == 403
+    response = client.get(path, secure=True)
+    assert response.status_code == 200
+    assert "no-store" in response.headers["Cache-Control"]
+    assert f'data-queue-snapshot="{actor.pk}"' in response.text
+    assert client.session[VERIFIED]["seen"] == seen
+    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 405
+    assert not store.queueentry_set.exists()
+    grant.role = LocationGrant.Role.LOCATION_ADMIN
+    grant.save(update_fields=["role"])
+    assert b"Serve walk-in" not in client.get(path, secure=True).content
+    grant.delete()
+    assert client.get(path, secure=True).status_code == 403
+    grant.save()
+    now += 1
+    assert client.get(path, secure=True).status_code == 302
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("hour", "offset"),
+    [(0, "+02:00"), (1, "+01:00")],
+)
+def test_queue_metrics_across_pages_and_repeated_local_hour(
+    signed_agent, monkeypatch, hour, offset
+):
+    client, actor = signed_agent
+    org = Organization.objects.create(name="Fictional Stores")
+    store = Location.objects.create(
+        organization=org, name="Synthetic North", timezone_name="Europe/Madrid"
+    )
+    other = Location.objects.create(organization=org, name="Synthetic South")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    captured = datetime(2026, 10, 25, hour, 15, tzinfo=UTC)
+    arrival = captured - timedelta(minutes=10)
+    monkeypatch.setattr("shift_manager.queue.views.timezone", SimpleNamespace(now=lambda: captured))
+    QueueEntry.objects.bulk_create(
+        QueueEntry(location=store, number=number, created_by=actor, arrived_at=arrival)
+        for number in range(1, 55)
+    )
+    QueueEntry.objects.create(location=other, number=1, created_by=actor, arrived_at=arrival)
+    entries = {entry.number: entry for entry in store.queueentry_set.filter(number__gte=53)}
+    Interaction.objects.create(
+        entry=entries[53], agent=actor, started_at=arrival + timedelta(minutes=3)
+    )
+    Interaction.objects.create(
+        entry=entries[54], agent=actor, started_at=arrival, completed_at=captured
+    )
+
+    full = client.get(f"/queue/{store.pk}/", secure=True)
+    fragment = client.get(f"/queue/{store.pk}/snapshot/?page=2", secure=True)
+    for response in (full, fragment):
+        assert response.status_code == 200
+        assert response.context["counts"] == {"waiting": 52, "serving": 1}
+        assert f'datetime="2026-10-25T02:15:00{offset}"' in response.text
+        assert "Wait: 10 minutes" in response.text
+        assert "Wait: 3 minutes" in response.text
+        assert "Complete ticket 53" in response.text
+    assert [ticket.number for ticket in fragment.context["page"]] == [51, 52]
