@@ -114,3 +114,10 @@ A database downgrade refuses to drop the optional details table once it contains
 Retain those records using a compatible version or a separately reviewed recovery procedure.
 The visibility migration also refuses downgrade once an organization customizes
 which visit fields are visible.
+
+Personal visit CSV is scoped to the agent's own closed visits and selected local
+closing date. The spreadsheet text prefix for formula-like cells keeps leading
+symbols in identifiers, phone numbers and notes. This CSV is for manual use;
+its spreadsheet representation does not define an external integration format.
+The export restriction migration refuses downgrade after a policy or its audit
+history has been recorded.

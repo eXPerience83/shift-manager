@@ -8,7 +8,7 @@ from django.views.i18n import set_language
 from shift_manager import health, shell
 from shift_manager.accounts import grants, platform, staff
 from shift_manager.accounts import views as account_views
-from shift_manager.queue import catalog, details, reports
+from shift_manager.queue import catalog, details, exports, reports
 from shift_manager.queue import views as queue_views
 
 urlpatterns = [
@@ -33,6 +33,16 @@ urlpatterns = [
         "organizations/<int:organization_id>/visit-fields/",
         details.configure_fields,
         name="visit-fields",
+    ),
+    path(
+        "organizations/<int:organization_id>/visit-exports/",
+        exports.restrictions,
+        name="export-restrictions",
+    ),
+    path(
+        "organizations/<int:organization_id>/visit-exports/<int:restriction_id>/lift/",
+        exports.lift_restriction,
+        name="lift-export-restriction",
     ),
     path("catalogs/", catalog.catalog_index, name="category-catalogs"),
     path("catalogs/<int:organization_id>/", catalog.catalog, name="organization-catalog"),
@@ -60,6 +70,11 @@ urlpatterns = [
         name="my-visit",
     ),
     path("queue/<int:location_id>/reports/", reports.daily_report, name="daily-report"),
+    path(
+        "queue/<int:location_id>/visits/export/",
+        exports.export_my_visits,
+        name="export-my-visits",
+    ),
     path("manifest.webmanifest", shell.manifest, name="manifest"),
     path("service-worker.js", shell.worker, name="service-worker"),
     path("health/live/", health.live, name="live"),

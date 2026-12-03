@@ -10,6 +10,7 @@ from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.debug import SafeExceptionReporterFilter
@@ -17,7 +18,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
-from shift_manager.accounts.models import LocationGrant, Organization
+from shift_manager.accounts.models import LocationGrant, Organization, VisitExportRestriction
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue.models import Interaction, ServiceCategory, VisitDetails
 from shift_manager.queue.service import QueueConflict, _location, complete_service
@@ -95,6 +96,12 @@ class FollowUpForm(forms.Form):
         super().__init__(*args, **kwargs)
         if "next_contact" in hidden:
             self.fields.pop("next_contact")
+
+
+class ExportDateForm(forms.Form):
+    day = forms.DateField(
+        label=gettext_lazy("Closure date"), widget=forms.DateInput(attrs={"type": "date"})
+    )
 
 
 class FieldSettingsForm(forms.Form):
@@ -273,6 +280,15 @@ def _my_visits(request, location_id, interaction_id):
             searching=searching,
             show_customer_name=searching and "customer_name" in fields,
             show_next_contact=pending and "next_contact" not in hidden,
+            export_form=(
+                None
+                if VisitExportRestriction.denies(store.organization_id, store.pk, request.user.pk)
+                else ExportDateForm(
+                    initial={
+                        "day": timezone.localdate(timezone=context["store_timezone"]).isoformat()
+                    }
+                )
+            ),
         )
         return render(request, "queue/my_visits.html", context, status=400 if invalid else 200)
 

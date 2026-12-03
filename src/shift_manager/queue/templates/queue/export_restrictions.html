@@ -1,0 +1,36 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Visit export restrictions" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  <h1>{% translate "Visit export restrictions" %}</h1>
+  <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
+</header>
+<section class="panel">
+  <form method="post" class="stack">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Restrict export" %}</button>
+  </form>
+</section>
+<ul class="location-list">
+  {% for restriction in restrictions %}
+    <li class="panel">
+      {% if restriction.location %}
+        {{ restriction.location.name }}
+      {% elif restriction.user %}
+        {{ restriction.user.get_username }}
+      {% else %}
+        {% translate "Entire organization" %}
+      {% endif %}
+      <form method="post" action="{% url 'lift-export-restriction' organization.pk restriction.pk %}">
+        {% csrf_token %}
+        <button class="button" type="submit">{% translate "Lift restriction" %}</button>
+      </form>
+    </li>
+  {% empty %}
+    <li class="panel">{% translate "No active export restrictions." %}</li>
+  {% endfor %}
+</ul>
+{% endblock %}
