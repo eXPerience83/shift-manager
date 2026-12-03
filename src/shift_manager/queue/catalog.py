@@ -2,17 +2,15 @@
 
 from django import forms
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
-from shift_manager.accounts.models import Factor, Organization, User
-from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.accounts.models import Organization
+from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue.models import ServiceCategory
 
 
@@ -25,14 +23,9 @@ class CategoryForm(forms.ModelForm):
 @never_cache
 @require_safe
 @login_required
-def organizations(request):
-    if not request.user.is_superuser:
-        raise Http404
-    return render(
-        request,
-        "queue/catalogs.html",
-        {"organizations": Organization.objects.order_by("name")},
-    )
+def catalog_index(request):
+    require_platform_admin(request)
+    return redirect("platform-organizations")
 
 
 @never_cache
@@ -40,29 +33,14 @@ def organizations(request):
 @login_required
 @transaction.atomic
 def catalog(request, organization_id, category_id=None):
-    if not request.user.is_superuser:
-        raise Http404
     editing = request.method == "POST"
+    require_platform_admin(request, writing=editing)
     organizations = Organization.objects.all()
     if editing:
-        if (
-            not User.objects.select_for_update()
-            .filter(pk=request.user.pk, is_active=True, is_superuser=True)
-            .exists()
-        ):
-            raise Http404
         organizations = organizations.select_for_update(no_key=True)
     organization = get_object_or_404(organizations, pk=organization_id)
     if editing:
-        marker = request.session.get(VERIFIED)
-        if (
-            not marker
-            or not 0 <= session_time() - marker["start"] < 300
-            or not Factor.objects.filter(
-                user=request.user, generation=marker["generation"]
-            ).exists()
-        ):
-            raise PermissionDenied(_("Sign out and sign back in to manage categories."))
+        require_recent_platform_factor(request)
     categories = ServiceCategory.objects.filter(organization=organization)
     category = (
         get_object_or_404(categories, pk=category_id)

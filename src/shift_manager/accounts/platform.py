@@ -1,0 +1,122 @@
+"""Platform administration for organizations and their stores."""
+
+from django import forms
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+
+from shift_manager.accounts.models import Factor, Location, Organization, User
+from shift_manager.accounts.sessions import VERIFIED, session_time
+
+
+def require_platform_admin(request, *, writing=False):
+    if not request.user.is_superuser:
+        raise Http404
+    if (
+        writing
+        and not User.objects.select_for_update()
+        .filter(pk=request.user.pk, is_active=True, is_superuser=True)
+        .exists()
+    ):
+        raise Http404
+
+
+def require_recent_platform_factor(request):
+    """Call under the user lock, after any organization lock has been acquired."""
+    marker = request.session.get(VERIFIED)
+    if (
+        not marker
+        or not 0 <= session_time() - marker["start"] < 300
+        or not Factor.objects.filter(user=request.user, generation=marker["generation"]).exists()
+    ):
+        raise PermissionDenied(_("Sign out and sign back in to change platform settings."))
+
+
+class OrganizationForm(forms.ModelForm):
+    class Meta:
+        model = Organization
+        fields = ["name"]
+        labels = {"name": gettext_lazy("Name")}
+
+
+class StoreForm(forms.ModelForm):
+    class Meta:
+        model = Location
+        fields = ["name", "timezone_name"]
+        labels = {"name": gettext_lazy("Name"), "timezone_name": gettext_lazy("Time zone")}
+        help_texts = {
+            "timezone_name": gettext_lazy("Use an IANA time zone such as Europe/Madrid or UTC.")
+        }
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def organizations(request):
+    editing = request.method == "POST"
+    require_platform_admin(request, writing=editing)
+    if editing:
+        require_recent_platform_factor(request)
+    form = OrganizationForm(request.POST if editing else None)
+    if editing and form.is_valid():
+        try:
+            with transaction.atomic():
+                organization = form.save()
+        except IntegrityError:
+            if not Organization.objects.filter(name=form.cleaned_data["name"]).exists():
+                raise
+            form.add_error("name", _("An organization with this name already exists."))
+        else:
+            return redirect("platform-stores", organization_id=organization.pk)
+    return render(
+        request,
+        "accounts/organizations.html",
+        {"form": form, "organizations": Organization.objects.order_by("name")},
+        status=400 if editing else 200,
+    )
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def stores(request, organization_id):
+    editing = request.method == "POST"
+    require_platform_admin(request, writing=editing)
+    organizations = Organization.objects.all()
+    if editing:
+        organizations = organizations.select_for_update(no_key=True)
+    organization = get_object_or_404(organizations, pk=organization_id)
+    if editing:
+        require_recent_platform_factor(request)
+
+    locations = Location.objects.filter(organization=organization)
+    form = StoreForm(
+        request.POST if editing else None,
+        instance=Location(organization=organization),
+    )
+    if editing and form.is_valid():
+        if locations.filter(name=form.cleaned_data["name"]).exists():
+            form.add_error("name", _("This organization already has a store with this name."))
+        else:
+            form.save()
+            return redirect("platform-stores", organization_id=organization.pk)
+    return render(
+        request,
+        "accounts/organization_stores.html",
+        {
+            "form": form,
+            "organization": organization,
+            "locations": locations.order_by("name"),
+            "language_return_url": reverse("platform-stores", args=[organization.pk]),
+        },
+        status=400 if editing else 200,
+    )

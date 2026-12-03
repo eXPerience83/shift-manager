@@ -1,0 +1,25 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{{ organization.name }} · {% translate "Organization stores" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  <h1>{% translate "Organization stores" %}</h1>
+  <a href="{% url 'organization-catalog' organization.pk %}">{% translate "Category catalog" %}</a>
+</header>
+<ul class="location-list">
+  {% for location in locations %}
+    <li class="panel"><strong>{{ location.name }}</strong> · <span class="muted">{{ location.timezone_name }}</span></li>
+  {% empty %}
+    <li class="panel">{% translate "This organization has no stores." %}</li>
+  {% endfor %}
+</ul>
+<section class="panel">
+  <h2>{% translate "Add store" %}</h2>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Save store" %}</button>
+  </form>
+</section>
+{% endblock %}
