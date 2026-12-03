@@ -7,12 +7,14 @@ from unittest.mock import patch
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import close_old_connections, connection, connections
+from django.utils import timezone
 
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.permissions import locations_for
-from shift_manager.queue.models import Interaction
+from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
 from shift_manager.queue.service import (
     QueueConflict,
+    change_queue_disposition,
     complete_service,
     enqueue,
     entries_for,
@@ -140,3 +142,95 @@ def test_queue_write_rechecks_grant_after_location_lock(stores):
     ):
         start_service(actor, store.pk, entry_id=entry.pk)
     assert not Interaction.objects.filter(entry=entry).exists()
+
+
+@pytest.mark.django_db
+def test_restored_tickets_keep_number_and_arrival_but_rejoin_at_tail(stores):
+    store, _, _ = stores
+    agent = staff("synthetic-agent", store)
+    peer = staff("synthetic-peer", store)
+    first, second, cancelled = [enqueue(agent, store.pk) for _ in range(3)]
+    arrived_at = first.arrived_at
+    action = QueueEvent.Action
+    change_queue_disposition(agent, store.pk, entry_id=first.pk, action=action.ABSENT)
+    change_queue_disposition(peer, store.pk, entry_id=cancelled.pk, action=action.CANCEL)
+    for entry in (first, cancelled):
+        with pytest.raises(QueueConflict):
+            start_service(agent, store.pk, entry_id=entry.pk)
+    with pytest.raises(QueueConflict):
+        change_queue_disposition(agent, store.pk, entry_id=cancelled.pk, action=action.RESTORE)
+    assert not Interaction.objects.exists()
+
+    now = timezone.now()
+    with patch("shift_manager.queue.service.timezone.now", return_value=now):
+        change_queue_disposition(peer, store.pk, entry_id=first.pk, action=action.RESTORE)
+    with pytest.raises(QueueConflict):
+        change_queue_disposition(peer, store.pk, entry_id=first.pk, action=action.RESTORE)
+    fourth = enqueue(agent, store.pk)
+    first.refresh_from_db()
+    cancelled.refresh_from_db()
+    assert first.number == 1
+    assert fourth.number == 4
+    assert cancelled.inactive_reason == QueueEntry.InactiveReason.CANCELLED
+    assert first.arrived_at == arrived_at
+    assert first.rejoined_at == now
+    assert list(first.events.order_by("pk").values_list("action", "actor_id")) == [
+        (action.ABSENT, agent.pk),
+        (action.RESTORE, peer.pk),
+    ]
+    assert cancelled.events.get().action == action.CANCEL
+    assert cancelled.events.get().actor == peer
+
+    for entry in (second, first, fourth):
+        service = start_service(agent, store.pk)
+        assert service.entry == entry
+        for command in (action.ABSENT, action.CANCEL):
+            with pytest.raises(QueueConflict):
+                change_queue_disposition(peer, store.pk, entry_id=entry.pk, action=command)
+        complete_service(agent, store.pk, entry_id=entry.pk)
+
+
+@pytest.mark.django_db
+def test_disposition_checks_agent_grant_and_ticket_store(stores):
+    store, _, other = stores
+    agent = staff("synthetic-agent", store)
+    coordinator = staff("synthetic-coordinator", store, LocationGrant.Role.COORDINATOR)
+    remote = staff("synthetic-remote", other)
+    local_entry = enqueue(agent, store.pk)
+    remote_entry = enqueue(remote, other.pk)
+    for action in QueueEvent.Action.values:
+        with pytest.raises(PermissionDenied):
+            change_queue_disposition(coordinator, store.pk, entry_id=local_entry.pk, action=action)
+        with pytest.raises(PermissionDenied):
+            change_queue_disposition(agent, other.pk, entry_id=remote_entry.pk, action=action)
+        with pytest.raises(QueueConflict):
+            change_queue_disposition(agent, store.pk, entry_id=remote_entry.pk, action=action)
+    assert not QueueEvent.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("action", [QueueEvent.Action.ABSENT, QueueEvent.Action.CANCEL])
+def test_postgresql_serializes_claim_against_disposition(stores, action):
+    assert connection.vendor == "postgresql"
+    store, _, _ = stores
+    agent = staff("synthetic-agent", store)
+    peer = staff("synthetic-peer", store)
+    entry = enqueue(agent, store.pk)
+    ready = Barrier(2, timeout=10)
+
+    def attempt(operation, user, **kwargs):
+        close_old_connections()
+        try:
+            ready.wait()
+            operation(user, store.pk, entry_id=entry.pk, **kwargs)
+            return True
+        except QueueConflict:
+            return False
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        claim = pool.submit(attempt, start_service, agent)
+        disposition = pool.submit(attempt, change_queue_disposition, peer, action=action)
+        assert claim.result() != disposition.result()
+    assert Interaction.objects.filter(entry=entry).exists() != entry.events.exists()

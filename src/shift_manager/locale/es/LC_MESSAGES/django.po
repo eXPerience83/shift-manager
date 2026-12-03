@@ -263,3 +263,46 @@ msgstr "Cierra sesión y vuelve a iniciarla para gestionar el equipo."
 
 msgid "To change the roster, sign in again if your last verification was more than five minutes ago."
 msgstr "Para modificar el equipo, vuelve a iniciar sesión si tu última verificación fue hace más de cinco minutos."
+
+msgid "Absent"
+msgstr "Ausente"
+
+msgid "Absent tickets"
+msgstr "Turnos ausentes"
+
+msgid "Cancel ticket"
+msgstr "Cancelar turno"
+
+#, python-format
+msgid "Cancel ticket %(number)s"
+msgstr "Cancelar turno %(number)s"
+
+#, python-format
+msgid "Cancel ticket %(number)s permanently?"
+msgstr "¿Cancelar definitivamente el turno %(number)s?"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Mark absent"
+msgstr "Marcar ausente"
+
+#, python-format
+msgid "Mark ticket %(number)s absent"
+msgstr "Marcar el turno %(number)s como ausente"
+
+msgid "No absent tickets."
+msgstr "No hay turnos ausentes."
+
+msgid "Restore"
+msgstr "Recuperar"
+
+msgid "Restore ticket"
+msgstr "Recuperar turno"
+
+#, python-format
+msgid "Restore ticket %(number)s"
+msgstr "Recuperar turno %(number)s"
+
+msgid "That ticket cannot be changed from its current state."
+msgstr "Ese turno no admite este cambio en su estado actual."
