@@ -390,18 +390,26 @@ async function verifyTransfer(browser, page, queueUrl) {
 
     const second = await addAndCall();
     await recipient.selectOption({ label: peerName });
+    // Keep the submitted values independently of the live region that refresh can replace.
+    const revokedTransfer = await transfer.evaluate((button) => [
+      ...new FormData(button.form, button),
+    ]);
     await revoke(302);
-    page.once("dialog", (dialog) => dialog.accept());
-    const rejected = page.waitForResponse(
-      (response) => response.url() === queueUrl && response.request().method() === "POST",
-    );
-    await transfer.click();
-    assert.equal((await rejected).status(), 409);
-    await page
-      .getByRole("alert")
-      .getByText("That agent is no longer available for transfer.")
-      .waitFor();
-    assert.equal(await transfer.count(), 0);
+    await refreshQueue(page);
+    await transfer.waitFor({ state: "detached" });
+    const rejected = await page.evaluate(async (fields) => {
+      const body = new URLSearchParams(fields);
+      const response = await fetch(window.location.href, { method: "POST", body });
+      const html = new DOMParser().parseFromString(await response.text(), "text/html");
+      return {
+        status: response.status,
+        alert: html.querySelector('[role="alert"]')?.textContent.trim(),
+      };
+    }, revokedTransfer);
+    assert.deepEqual(rejected, {
+      status: 409,
+      alert: "That agent is no longer available for transfer.",
+    });
     await action(page, `Complete ticket ${second}`).click();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
   } finally {
