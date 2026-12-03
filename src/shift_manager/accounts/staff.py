@@ -94,7 +94,7 @@ def revoke_agent(request, location_id, grant_id):
     if grant.user_id == request.user.pk:
         raise Http404
     if Interaction.objects.filter(
-        entry__location=store, agent_id=grant.user_id, completed_at__isnull=True
+        entry__location=store, agent_id=grant.user_id, ended_at__isnull=True
     ).exists():
         return _staff_page(
             request,

@@ -189,7 +189,7 @@ def test_queue_metrics_across_pages_and_repeated_local_hour(
         entry=entries[53], agent=actor, started_at=arrival + timedelta(minutes=3)
     )
     Interaction.objects.create(
-        entry=entries[54], agent=actor, started_at=arrival, completed_at=captured
+        entry=entries[54], agent=actor, started_at=arrival, ended_at=captured
     )
 
     full = client.get(f"/queue/{store.pk}/", secure=True)
@@ -241,3 +241,56 @@ def test_absent_board_and_snapshot_keep_active_counts_and_hide_cancellations(sig
     assert restored.status_code == 302
     assert restored["Location"] == f"{path}?view=absent"
     assert client.get(path, secure=True).context["counts"] == {"waiting": 1, "serving": 0}
+
+
+@pytest.mark.django_db
+def test_transferred_visit_moves_to_recipient_snapshot_without_duplicate_counts(signed_agent):
+    client, sender = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"), name="Synthetic North"
+    )
+    LocationGrant.objects.create(user=sender, location=store, role=LocationGrant.Role.AGENT)
+    recipient = User.objects.create_user(username="eligible-agent")
+    enroll(recipient)
+    observer = User.objects.create_user(username="read-only-coordinator")
+    LocationGrant.objects.create(user=recipient, location=store, role=LocationGrant.Role.AGENT)
+    LocationGrant.objects.create(user=observer, location=store, role=LocationGrant.Role.COORDINATOR)
+    path = f"/queue/{store.pk}/"
+    selected = QueueEntry.objects.create(location=store, number=1, created_by=sender)
+    QueueEntry.objects.create(location=store, number=2, created_by=sender)
+    first = Interaction.objects.create(entry=selected, agent=sender)
+
+    legacy = client.get(f"{path}snapshot/?lifecycle=1", secure=True)
+    updated = client.get(f"{path}snapshot/?lifecycle=1&transfer=1", secure=True)
+    assert 'value="transfer"' not in legacy.text
+    assert f'name="interaction" value="{first.pk}"' in legacy.text
+    assert 'value="transfer"' in updated.text
+    assert "eligible-agent" in updated.text
+    assert "read-only-coordinator" not in updated.text
+    assert (
+        client.post(path, {"action": "transfer", "entry": selected.pk}, secure=True).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            path,
+            {
+                "action": "transfer",
+                "entry": selected.pk,
+                "interaction": first.pk,
+                "recipient": recipient.pk,
+            },
+            secure=True,
+        ).status_code
+        == 302
+    )
+
+    snapshot = client.get(f"{path}snapshot/?lifecycle=1&transfer=1", secure=True)
+    assert not list(snapshot.context["own"])
+    assert snapshot.context["counts"] == {"waiting": 1, "serving": 1}
+    assert [ticket.number for ticket in snapshot.context["page"]] == [1, 2]
+    assert snapshot.context["page"][0].first_service_at == first.started_at
+    assert (
+        client.post(path, {"action": "finish", "entry": selected.pk}, secure=True).status_code
+        == 409
+    )

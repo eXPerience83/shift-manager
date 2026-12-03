@@ -5,12 +5,23 @@ from threading import Barrier
 from unittest.mock import patch
 
 import pytest
+from cryptography.fernet import Fernet
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import close_old_connections, connection, connections
+from django.db import IntegrityError, close_old_connections, connection, connections, transaction
+from django.test import RequestFactory
 from django.utils import timezone
 
-from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.models import (
+    Location,
+    LocationGrant,
+    LocationGrantEvent,
+    Organization,
+    User,
+)
 from shift_manager.accounts.permissions import locations_for
+from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.accounts.staff import revoke_agent
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
 from shift_manager.queue.service import (
     QueueConflict,
@@ -19,6 +30,7 @@ from shift_manager.queue.service import (
     enqueue,
     entries_for,
     start_service,
+    transfer_service,
 )
 
 
@@ -59,7 +71,7 @@ def test_fifo_manual_immediate_and_completion(stores):
     with pytest.raises(QueueConflict):
         complete_service(peer, store.pk, entry_id=second.pk)
     finished = complete_service(agent, store.pk, entry_id=second.pk)
-    assert finished.completed_at >= finished.started_at
+    assert finished.ended_at >= finished.started_at
     with pytest.raises(QueueConflict):
         complete_service(agent, store.pk, entry_id=second.pk)
 
@@ -234,3 +246,151 @@ def test_postgresql_serializes_claim_against_disposition(stores, action):
         disposition = pool.submit(attempt, change_queue_disposition, peer, action=action)
         assert claim.result() != disposition.result()
     assert Interaction.objects.filter(entry=entry).exists() != entry.events.exists()
+
+
+@pytest.mark.django_db
+def test_transfers_keep_one_visit_with_successive_interventions(stores, settings):
+    store, _, other = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store)
+    third = staff("synthetic-third", store)
+    foreign = staff("synthetic-foreign", other)
+    viewer = staff("synthetic-viewer", store, LocationGrant.Role.COORDINATOR)
+    disabled = staff("synthetic-disabled", store)
+    unenrolled = staff("synthetic-unenrolled", store)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    for actor in (sender, recipient, foreign, viewer, disabled):
+        enroll(actor)
+    disabled.is_active = False
+    disabled.save(update_fields=["is_active"])
+    entry = enqueue(sender, store.pk)
+    original_number, original_arrival = entry.number, entry.arrived_at
+    first = start_service(sender, store.pk)
+
+    for ineligible in (sender, foreign, viewer, disabled, unenrolled):
+        with pytest.raises(QueueConflict):
+            transfer_service(
+                sender,
+                store.pk,
+                entry_id=entry.pk,
+                interaction_id=first.pk,
+                recipient_id=ineligible.pk,
+            )
+    with pytest.raises(QueueConflict):
+        transfer_service(
+            third, store.pk, entry_id=entry.pk, interaction_id=first.pk, recipient_id=recipient.pk
+        )
+    with pytest.raises(PermissionDenied):
+        transfer_service(
+            viewer, store.pk, entry_id=entry.pk, interaction_id=first.pk, recipient_id=recipient.pk
+        )
+
+    second = transfer_service(
+        sender, store.pk, entry_id=entry.pk, interaction_id=first.pk, recipient_id=recipient.pk
+    )
+    first.refresh_from_db()
+    assert first.transferred and first.ended_at == second.started_at
+    assert (first.agent, second.agent) == (sender, recipient)
+    with pytest.raises(QueueConflict):
+        complete_service(sender, store.pk, entry_id=entry.pk)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Interaction.objects.create(entry=entry, agent=third)
+    final = transfer_service(
+        recipient, store.pk, entry_id=entry.pk, interaction_id=second.pk, recipient_id=sender.pk
+    )
+    for stale_id in (None, first.pk):
+        with pytest.raises(QueueConflict):
+            complete_service(sender, store.pk, entry_id=entry.pk, interaction_id=stale_id)
+    with pytest.raises(QueueConflict):
+        transfer_service(
+            sender,
+            store.pk,
+            entry_id=entry.pk,
+            interaction_id=first.pk,
+            recipient_id=recipient.pk,
+        )
+    complete_service(sender, store.pk, entry_id=entry.pk, interaction_id=final.pk)
+    second.refresh_from_db()
+    final.refresh_from_db()
+    entry.refresh_from_db()
+    assert second.transferred and second.ended_at == final.started_at
+    assert final.ended_at is not None and not final.transferred
+    assert (entry.number, entry.arrived_at) == (original_number, original_arrival)
+    assert entry.interactions.count() == 3
+    assert entry.interactions.filter(ended_at__isnull=False, transferred=False).count() == 1
+    assert not entry.interactions.filter(ended_at__isnull=True).exists()
+    with pytest.raises(QueueConflict):
+        start_service(third, store.pk, entry_id=entry.pk)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("competitor", ["completion", "recipient_revocation", "sender_revocation"])
+def test_postgresql_serializes_transfer_against_closure_and_revocation(
+    stores, competitor, settings
+):
+    assert connection.vendor == "postgresql"
+    store, _, _ = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    enroll(recipient)
+    manager = staff("synthetic-manager", store, LocationGrant.Role.LOCATION_ADMIN)
+    subject = sender if competitor == "sender_revocation" else recipient
+    grant = LocationGrant.objects.get(user=subject, location=store)
+    entry = enqueue(sender, store.pk)
+    original = start_service(sender, store.pk)
+    ready = Barrier(2, timeout=10)
+
+    def transfer():
+        transfer_service(
+            sender,
+            store.pk,
+            entry_id=entry.pk,
+            interaction_id=original.pk,
+            recipient_id=recipient.pk,
+        )
+        return True
+
+    def compete():
+        if competitor == "completion":
+            complete_service(sender, store.pk, entry_id=entry.pk, interaction_id=original.pk)
+            return True
+        request = RequestFactory().post("/")
+        request.user = manager
+        request.session = {VERIFIED: {"start": session_time()}}
+        response = revoke_agent(request, store.pk, grant.pk)
+        assert response.status_code in (302, 409)
+        return response.status_code == 302
+
+    def attempt(operation):
+        close_old_connections()
+        try:
+            ready.wait()
+            return operation()
+        except QueueConflict:
+            return False
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        transfer_future = pool.submit(attempt, transfer)
+        competing_future = pool.submit(attempt, compete)
+        transferred, competed = transfer_future.result(), competing_future.result()
+
+    active = entry.interactions.filter(ended_at__isnull=True)
+    if competitor == "sender_revocation":
+        assert transferred
+        assert active.get().agent == recipient
+        assert LocationGrant.objects.filter(pk=grant.pk).exists() != competed
+    elif competitor == "recipient_revocation":
+        assert transferred != competed
+        assert active.get().agent == (recipient if transferred else sender)
+        assert LocationGrant.objects.filter(pk=grant.pk).exists() == transferred
+    else:
+        assert transferred != competed
+        assert list(active.values_list("agent_id", flat=True)) == (
+            [recipient.pk] if transferred else []
+        )
+    assert entry.interactions.count() == (2 if transferred else 1)
+    if competitor != "completion":
+        assert LocationGrantEvent.objects.filter(subject=subject).exists() == competed

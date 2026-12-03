@@ -1,4 +1,4 @@
-"""A visit enters the queue once and may have one service interaction in the pilot."""
+"""A visit enters the queue once and may have successive service interactions."""
 
 from django.conf import settings
 from django.db import models
@@ -68,18 +68,28 @@ class QueueEvent(models.Model):
 
 
 class Interaction(models.Model):
-    entry = models.OneToOneField(QueueEntry, on_delete=models.PROTECT)
+    entry = models.ForeignKey(QueueEntry, on_delete=models.PROTECT, related_name="interactions")
     agent = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     started_at = models.DateTimeField(default=timezone.now, editable=False)
-    completed_at = models.DateTimeField(null=True, editable=False)
+    ended_at = models.DateTimeField(null=True, editable=False)
+    transferred = models.BooleanField(default=False, editable=False)
     out_of_order = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(completed_at__isnull=True)
-                | models.Q(completed_at__gte=models.F("started_at")),
-                name="interaction_completion_after_start",
+                condition=models.Q(ended_at__isnull=True)
+                | models.Q(ended_at__gte=models.F("started_at")),
+                name="interaction_end_after_start",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(transferred=False) | models.Q(ended_at__isnull=False),
+                name="transferred_interaction_has_ended",
+            ),
+            models.UniqueConstraint(
+                fields=["entry"],
+                condition=models.Q(ended_at__isnull=True),
+                name="one_active_interaction_per_entry",
             ),
         ]
 

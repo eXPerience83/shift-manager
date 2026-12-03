@@ -27,6 +27,8 @@ from shift_manager.queue.service import (
     enqueue,
     entries_for,
     start_service,
+    transfer_recipients,
+    transfer_service,
 )
 
 
@@ -34,10 +36,19 @@ class QueueCommand(forms.Form):
     action = forms.ChoiceField(
         choices=[
             (value, value)
-            for value in ("enqueue", "start", "immediate", "finish", *QueueEvent.Action.values)
+            for value in (
+                "enqueue",
+                "start",
+                "immediate",
+                "finish",
+                "transfer",
+                *QueueEvent.Action.values,
+            )
         ]
     )
     entry = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
+    interaction = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
+    recipient = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     category = forms.ChoiceField(
         required=False,
         choices=[("", gettext_lazy("No category")), *QueueEntry.Category.choices],
@@ -98,29 +109,39 @@ def snapshot(request, location_id):
     return render(
         request,
         "queue/snapshot.html",
-        _queue_context(request, store, entries, lifecycle_controls=lifecycle_controls),
+        _queue_context(
+            request,
+            store,
+            entries,
+            lifecycle_controls=lifecycle_controls,
+            transfer_controls=request.GET.get("transfer") == "1",
+        ),
     )
 
 
-def _queue_context(request, store, entries, *, lifecycle_controls=True):
+def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer_controls=True):
     active = entries.filter(
-        Q(interaction__isnull=True) | Q(interaction__completed_at__isnull=True), inactive_reason=""
+        Q(first_service_at__isnull=True) | Q(active_agent_id__isnull=False), inactive_reason=""
     )
     user = request.user
     roles = set(
         LocationGrant.objects.filter(location=store, user=user).values_list("role", flat=True)
     )
     can_serve = Role.AGENT in roles
-    own = active.filter(interaction__agent=user) if can_serve else active.none()
-    board = active.exclude(interaction__agent=user) if can_serve else active
+    own = active.filter(active_agent_id=user.pk) if can_serve else active.none()
+    board = (
+        active.filter(Q(active_agent_id__isnull=True) | ~Q(active_agent_id=user.pk))
+        if can_serve
+        else active
+    )
     show_absent = lifecycle_controls and request.GET.get("view") == "absent"
     if show_absent:
         board = entries.filter(inactive_reason=QueueEntry.InactiveReason.ABSENT)
     page = Paginator(board, 50).get_page(request.GET.get("page"))
-    next_ticket = active.filter(interaction__isnull=True).first()
+    next_ticket = active.filter(first_service_at__isnull=True).first()
     counts = active.aggregate(
-        waiting=Count("pk", filter=Q(interaction__isnull=True)),
-        serving=Count("pk", filter=Q(interaction__isnull=False)),
+        waiting=Count("pk", filter=Q(first_service_at__isnull=True)),
+        serving=Count("pk", filter=Q(active_agent_id__isnull=False)),
     )
     captured_at = timezone.now()
     return {
@@ -130,6 +151,7 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True):
         "lifecycle_controls": lifecycle_controls,
         "next_ticket": next_ticket,
         "own": own,
+        "recipients": transfer_recipients(user, store) if transfer_controls and own else (),
         "captured_at": captured_at,
         "updated_at": captured_at.astimezone(ZoneInfo(store.timezone_name)),
         "counts": counts,
@@ -153,7 +175,19 @@ def _run_command(user, location_id, command):
         case "finish":
             if entry is None:
                 raise ValidationError("Select an active ticket.")
-            complete_service(user, location_id, entry_id=entry)
+            complete_service(
+                user, location_id, entry_id=entry, interaction_id=command["interaction"]
+            )
+        case "transfer":
+            if entry is None or command["interaction"] is None or command["recipient"] is None:
+                raise ValidationError("Select an active ticket and recipient.")
+            transfer_service(
+                user,
+                location_id,
+                entry_id=entry,
+                interaction_id=command["interaction"],
+                recipient_id=command["recipient"],
+            )
         case "absent" | "cancel" | "restore":
             if entry is None:
                 raise ValidationError("Select a ticket.")

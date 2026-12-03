@@ -66,6 +66,7 @@ if (connection) {
   const updateLink = snapshot.querySelector("[data-queue-refresh]");
   const endpoint = new URL(connection.dataset.snapshotUrl, location.href);
   endpoint.searchParams.set("lifecycle", "1");
+  endpoint.searchParams.set("transfer", "1");
   const params = new URL(location.href).searchParams;
   if (params.get("view") === "absent") endpoint.searchParams.set("view", "absent");
   if (params.has("page")) endpoint.searchParams.set("page", params.get("page"));
@@ -143,18 +144,23 @@ if (connection) {
       }
 
       const focused = document.activeElement;
-      const category = snapshot.querySelector("#category");
-      const selection = category?.value;
+      const selection = new Map(
+        Array.from(snapshot.querySelectorAll("select[data-queue-focus]"), (select) => [
+          select.dataset.queueFocus,
+          select.value,
+        ]),
+      );
+      for (const button of next.querySelectorAll('button[value="transfer"]')) {
+        button.disabled = false;
+      }
       for (const [index, region] of current.entries()) {
         if (!region.isEqualNode(incoming[index])) region.replaceWith(incoming[index]);
       }
-      const updatedCategory = snapshot.querySelector("#category");
-      if (
-        updatedCategory !== category &&
-        updatedCategory &&
-        Array.from(updatedCategory.options).some((option) => option.value === selection)
-      ) {
-        updatedCategory.value = selection;
+      for (const select of snapshot.querySelectorAll("select[data-queue-focus]")) {
+        const previous = selection.get(select.dataset.queueFocus);
+        if (Array.from(select.options).some((option) => option.value === previous)) {
+          select.value = previous;
+        }
       }
       if (focused && !focused.isConnected) {
         const key = focused.dataset.queueFocus;
