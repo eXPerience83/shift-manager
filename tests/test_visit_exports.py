@@ -1,10 +1,13 @@
 """Keep authorized visits, restriction precedence and spreadsheet safety separate."""
 
 import csv
+from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
+from threading import Event
 
 import pytest
 from cryptography.fernet import Fernet
+from django.db import close_old_connections, connection, connections, transaction
 from django.urls import reverse
 from django.utils import timezone
 from test_visit_details import sign_in
@@ -16,6 +19,7 @@ from shift_manager.accounts.models import (
     User,
     VisitExportRestriction,
 )
+from shift_manager.queue import exports
 from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails
 
 
@@ -135,3 +139,49 @@ def test_export_scopes_restrictions_and_reviewed_consultation(settings):
     client.handler.enforce_csrf_checks = False
     LocationGrant.objects.filter(location=first, user=agent).delete()
     assert client.post(url, day, secure=True).status_code == 403
+
+
+@pytest.mark.django_db(transaction=True)
+def test_postgresql_serializes_export_and_new_store_restriction(settings, monkeypatch):
+    assert connection.vendor == "postgresql"
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    parent = Organization.objects.create(name="Synthetic A")
+    store = Location.objects.create(organization=parent, name="Synthetic North")
+    actor = User.objects.create_user(username="synthetic-commercial")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    LocationGrant.objects.create(location=store, user=actor, role=LocationGrant.Role.AGENT)
+    agent = sign_in(actor)
+    admin = sign_in(root)
+    entered = Event()
+    lock_location = exports._location
+
+    def mark_location_locked(*args, **kwargs):
+        location = lock_location(*args, **kwargs)
+        entered.set()
+        return location
+
+    def request_file():
+        close_old_connections()
+        try:
+            return agent.post(
+                reverse("export-my-visits", args=[store.pk]),
+                {"day": timezone.localdate().isoformat()},
+                secure=True,
+            ).status_code
+        finally:
+            connections.close_all()
+
+    monkeypatch.setattr(exports, "_location", mark_location_locked)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            Organization.objects.select_for_update(no_key=True).get(pk=parent.pk)
+            result = pool.submit(request_file)
+            assert entered.wait(10)
+            response = admin.post(
+                reverse("export-restrictions", args=[parent.pk]),
+                {"scope": "location", "location": store.pk},
+                secure=True,
+            )
+            assert response.status_code == 302
+        assert result.result(timeout=10) == 403
+    assert VisitExportRestriction.objects.filter(location=store, lifted_at=None).exists()
