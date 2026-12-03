@@ -398,3 +398,34 @@ msgstr "Añadir tienda"
 
 msgid "Save store"
 msgstr "Guardar tienda"
+
+msgid "Existing username"
+msgstr "Nombre de usuario existente"
+
+msgid "Role"
+msgstr "Rol"
+
+msgid "No active account matches this username."
+msgstr "Ninguna cuenta activa coincide con este nombre de usuario."
+
+msgid "Coordinator"
+msgstr "Coordinador"
+
+msgid "Location administrator"
+msgstr "Administrador de tienda"
+
+msgid "Administrative roles"
+msgstr "Roles administrativos"
+
+msgid "Assign role"
+msgstr "Asignar rol"
+
+msgid "Remove role"
+msgstr "Retirar rol"
+
+msgid "No administrative roles assigned."
+msgstr "No hay roles administrativos asignados."
+
+#, python-format
+msgid "Remove role %(role)s from %(username)s"
+msgstr "Retirar rol %(role)s a %(username)s"

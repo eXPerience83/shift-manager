@@ -6,7 +6,7 @@ from django.views.decorators.http import require_POST
 from django.views.i18n import set_language
 
 from shift_manager import health, shell
-from shift_manager.accounts import platform, staff
+from shift_manager.accounts import grants, platform, staff
 from shift_manager.accounts import views as account_views
 from shift_manager.queue import catalog
 from shift_manager.queue import views as queue_views
@@ -19,6 +19,16 @@ urlpatterns = [
     path("sign-out/", account_views.sign_out, name="sign-out"),
     path("organizations/", platform.organizations, name="platform-organizations"),
     path("organizations/<int:organization_id>/", platform.stores, name="platform-stores"),
+    path(
+        "organizations/<int:organization_id>/stores/<int:location_id>/roles/",
+        grants.manage,
+        name="platform-roles",
+    ),
+    path(
+        "organizations/<int:organization_id>/stores/<int:location_id>/roles/<int:grant_id>/revoke/",
+        grants.revoke,
+        name="revoke-platform-role",
+    ),
     path("catalogs/", catalog.catalog_index, name="category-catalogs"),
     path("catalogs/<int:organization_id>/", catalog.catalog, name="organization-catalog"),
     path(

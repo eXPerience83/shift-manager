@@ -43,8 +43,8 @@ class Location(models.Model):
 
 class LocationGrant(models.Model):
     class Role(models.TextChoices):
-        COORDINATOR = "coordinator", "Coordinator"
-        LOCATION_ADMIN = "location_admin", "Location administrator"
+        COORDINATOR = "coordinator", _("Coordinator")
+        LOCATION_ADMIN = "location_admin", _("Location administrator")
         AGENT = "agent", "Agent"
 
     location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="grants")
@@ -108,13 +108,17 @@ class FactorEvent(models.Model):
 class LocationGrantEvent(models.Model):
     class Action(models.TextChoices):
         CREATED = "created", "Agent created"
-        REVOKED = "revoked", "Agent grant revoked"
+        ASSIGNED = "assigned", "Role assigned"
+        REVOKED = "revoked", "Role revoked"
 
     location = models.ForeignKey(Location, on_delete=models.PROTECT)
     actor = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
     subject = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    role = models.CharField(
+        max_length=16, choices=LocationGrant.Role.choices, default=LocationGrant.Role.AGENT
+    )
     action = models.CharField(max_length=8, choices=Action.choices)
     at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return f"Agent grant {self.action} at location {self.location_id}"
+        return f"{self.role} grant {self.action} at location {self.location_id}"

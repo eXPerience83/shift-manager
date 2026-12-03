@@ -1,0 +1,32 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{{ managed_store.name }} · {% translate "Administrative roles" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ managed_store.organization.name }} · {{ managed_store.name }}</p>
+  <h1>{% translate "Administrative roles" %}</h1>
+  <a href="{% url 'platform-stores' managed_store.organization_id %}">{% translate "Organization stores" %}</a>
+</header>
+<section class="panel">
+  <h2>{% translate "Assign role" %}</h2>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Assign role" %}</button>
+  </form>
+</section>
+<ul class="location-list">
+  {% for grant in grants %}
+    <li class="panel">
+      <strong>{{ grant.user.get_username }}</strong> · {{ grant.get_role_display }}
+      <form method="post" action="{% url 'revoke-platform-role' managed_store.organization_id managed_store.pk grant.pk %}">
+        {% csrf_token %}
+        <button class="button" type="submit"
+                aria-label="{% blocktranslate with role=grant.get_role_display username=grant.user.get_username %}Remove role {{ role }} from {{ username }}{% endblocktranslate %}">{% translate "Remove role" %}</button>
+      </form>
+    </li>
+  {% empty %}
+    <li class="panel">{% translate "No administrative roles assigned." %}</li>
+  {% endfor %}
+</ul>
+{% endblock %}
