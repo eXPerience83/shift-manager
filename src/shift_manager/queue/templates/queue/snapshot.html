@@ -31,6 +31,7 @@
       {% if next_ticket %}
         <p class="next-number number">#{{ next_ticket.number }}</p>
         {% if next_ticket.category %}<p>{{ next_ticket.get_category_display }}</p>{% endif %}
+        {% include "queue/wait.html" with ticket=next_ticket until=captured_at %}
       {% else %}
         <p>{% translate "No tickets are waiting." %}</p>
       {% endif %}
