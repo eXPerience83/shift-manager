@@ -13,6 +13,7 @@ def preserve_visit_details(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
+        ("accounts", "0007_organization_hidden_visit_fields"),
         ("queue", "0004_organization_categories"),
     ]
 

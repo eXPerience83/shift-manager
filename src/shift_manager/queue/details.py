@@ -5,13 +5,15 @@ from zoneinfo import ZoneInfo
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db import transaction
-from django.http import Http404
+from django.db import DatabaseError, transaction
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
+from django.views.debug import SafeExceptionReporterFilter
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.models import LocationGrant, Organization
@@ -110,11 +112,27 @@ def configure_fields(request, organization_id):
     )
 
 
+class PrivateVisitReporter(SafeExceptionReporterFilter):
+    def get_traceback_frame_variables(self, request, tb_frame):
+        # ORM exception frames may hold parameter values as well as request.POST.
+        return ()
+
+
+@sensitive_post_parameters()
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 @login_required
-@transaction.atomic
 def close_with_details(request, location_id, entry_id, interaction_id):
+    request.exception_reporter_filter = PrivateVisitReporter()
+    try:
+        return _close_with_details(request, location_id, entry_id, interaction_id)
+    except DatabaseError:
+        # Database exceptions can include a copy of the rejected row.
+        return HttpResponse(_("The visit could not be saved. Try again."), status=503)
+
+
+@transaction.atomic
+def _close_with_details(request, location_id, entry_id, interaction_id):
     writing = request.method == "POST"
     store = _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=writing)
     active = (
@@ -174,6 +192,7 @@ def close_with_details(request, location_id, entry_id, interaction_id):
 @require_safe
 @login_required
 def my_visits(request, location_id, interaction_id=None):
+    request.exception_reporter_filter = PrivateVisitReporter()
     store = _location(request.user, location_id, roles=[LocationGrant.Role.AGENT])
     hidden = store.organization.hidden_visit_fields
     interventions = Interaction.objects.filter(

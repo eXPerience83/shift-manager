@@ -112,3 +112,5 @@ a schema that cannot preserve which role changed.
 Optional visit details are stored separately from operational visits and interventions.
 A database downgrade refuses to drop the optional details table once it contains data.
 Retain those records using a compatible version or a separately reviewed recovery procedure.
+The visibility migration also refuses downgrade once an organization customizes
+which visit fields are visible.

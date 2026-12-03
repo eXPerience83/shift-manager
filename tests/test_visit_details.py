@@ -2,6 +2,9 @@
 
 import pytest
 from cryptography.fernet import Fernet
+from django.db import DatabaseError, connection
+from django.db.migrations.exceptions import IrreversibleError
+from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.urls import reverse
 
@@ -162,3 +165,40 @@ def test_only_platform_admin_configures_fields_and_capture_obeys_current_configu
         client.post(close, {"email": "fictional@example.invalid"}, secure=True).status_code == 302
     )
     assert not VisitDetails.objects.exists()
+
+
+@pytest.mark.django_db
+def test_database_failure_rolls_back_closure_and_hides_submitted_values(scenario, monkeypatch):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    ticket = enqueue(actor, store.pk)
+    intervention = start_service(actor, store.pk)
+    url = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+
+    def fail(*args, **kwargs):
+        raise DatabaseError("Rejected row contained PRIVATE-SYNTHETIC")
+
+    monkeypatch.setattr(VisitDetails, "save", fail)
+    response = client.post(url, {"notes": "PRIVATE-SYNTHETIC"}, secure=True)
+    assert response.status_code == 503
+    assert b"PRIVATE-SYNTHETIC" not in response.content
+    assert response.wsgi_request.sensitive_post_parameters == "__ALL__"
+    assert not VisitDetails.objects.exists()
+    intervention.refresh_from_db()
+    assert intervention.ended_at is None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_downgrade_preserves_field_visibility(scenario):
+    store, _, _, _ = scenario
+    organization = store.organization
+    organization.hidden_visit_fields = ["email"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    try:
+        with pytest.raises(IrreversibleError, match="field visibility"):
+            MigrationExecutor(connection).migrate([("accounts", "0006_audit_administrative_roles")])
+    finally:
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
+    organization.refresh_from_db()
+    assert organization.hidden_visit_fields == ["email"]

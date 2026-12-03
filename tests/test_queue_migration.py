@@ -39,7 +39,8 @@ def test_successive_interactions_migration_preserves_existing_rows():
             )
             ids.append((interaction.pk, ticket.pk))
     finally:
-        MigrationExecutor(connection).migrate([("queue", "0004_organization_categories")])
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
 
     apps = MigrationExecutor(connection).loader.project_state([latest]).apps
     interactions = apps.get_model("queue", "Interaction")
@@ -78,7 +79,8 @@ def test_category_migration_retains_optional_labels_and_organization_identity():
                 )
                 expected[ticket.pk] = (code, label, organization.pk, ticket.arrived_at)
     finally:
-        MigrationExecutor(connection).migrate([latest])
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
 
     apps = MigrationExecutor(connection).loader.project_state([latest]).apps
     entries = apps.get_model("queue", "QueueEntry")
@@ -103,4 +105,5 @@ def test_category_migration_retains_optional_labels_and_organization_identity():
             old_apps.get_model("queue", "QueueEntry").objects.values_list("pk", "category")
         ) == {pk: values[0] for pk, values in expected.items()}
     finally:
-        MigrationExecutor(connection).migrate([latest])
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
