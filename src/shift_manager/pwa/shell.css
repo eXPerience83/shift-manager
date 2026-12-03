@@ -466,6 +466,12 @@ main {
 .my-service .ticket-list li {
   padding-inline: 0;
 }
+.transfer-ticket {
+  max-inline-size: 15rem;
+}
+.transfer-ticket select {
+  inline-size: 100%;
+}
 .ticket-info {
   min-width: 0;
   display: grid;

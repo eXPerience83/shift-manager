@@ -309,7 +309,7 @@ async function verifyQueueLifecycle(page, queueUrl) {
 
   await page.getByRole("link", { name: "Absent tickets", exact: true }).click();
   assert.deepEqual(await boardNumbers(), [`#${first}`]);
-  const snapshot = new URL("snapshot/?lifecycle=1&view=absent", queueUrl).href;
+  const snapshot = new URL("snapshot/?lifecycle=1&transfer=1&view=absent", queueUrl).href;
   const refreshed = page.waitForResponse(snapshot);
   await refreshQueue(page);
   assert.equal((await refreshed).status(), 200);
@@ -328,6 +328,69 @@ async function verifyQueueLifecycle(page, queueUrl) {
   await page.getByText("No active tickets.", { exact: true }).waitFor();
 }
 
+async function verifyTransfer(browser, page, queueUrl) {
+  const peerName = required("SHIFT_SMOKE_PEER_USERNAME");
+  const peer = await browser.newPage({ serviceWorkers: "block" });
+  const roster = await page.context().newPage();
+  const action = (tab, name) => tab.getByRole("button", { name, exact: true });
+  const transfer = action(page, "Transfer");
+  const recipient = page.locator('select[name="recipient"]');
+  async function addAndCall() {
+    await action(page, "Add ticket").click();
+    await action(page, "Call next").click();
+    return (await page.locator(".my-service .number").textContent()).trim().slice(1);
+  }
+  async function revoke(expected) {
+    const response = roster.waitForResponse(
+      (res) => res.url().endsWith("/revoke/") && res.request().method() === "POST",
+    );
+    await action(roster, `Remove ${peerName} from this location`).click();
+    assert.equal((await response).status(), expected);
+  }
+  try {
+    await signIn(peer, new URL(queueUrl).origin, {
+      username: peerName,
+      password: required("SHIFT_SMOKE_PEER_PASSWORD"),
+      seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
+    });
+    await peer.goto(queueUrl);
+    const first = await addAndCall();
+    await recipient.selectOption({ label: peerName });
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await transfer.click();
+    assert.equal(await action(page, `Complete ticket ${first}`).count(), 1);
+    page.once("dialog", (dialog) => dialog.accept());
+    await transfer.click();
+    assert.equal(await action(page, `Complete ticket ${first}`).count(), 0);
+
+    const peerFinish = action(peer, `Complete ticket ${first}`);
+    await peerFinish.waitFor({ timeout: 25_000 });
+    await roster.goto(new URL("staff/", queueUrl).href);
+    await revoke(409);
+    await peerFinish.click();
+
+    const second = await addAndCall();
+    await recipient.selectOption({ label: peerName });
+    await revoke(302);
+    page.once("dialog", (dialog) => dialog.accept());
+    const rejected = page.waitForResponse(
+      (response) => response.url() === queueUrl && response.request().method() === "POST",
+    );
+    await transfer.click();
+    assert.equal((await rejected).status(), 409);
+    await page
+      .getByRole("alert")
+      .getByText("That agent is no longer available for transfer.")
+      .waitFor();
+    assert.equal(await transfer.count(), 0);
+    await action(page, `Complete ticket ${second}`).click();
+    await page.getByText("No active tickets.", { exact: true }).waitFor();
+  } finally {
+    await roster.close();
+    await peer.context().close();
+  }
+}
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -336,7 +399,10 @@ async function smoke() {
   const seed = required("SHIFT_SMOKE_TOTP_SEED");
   const location = required("SHIFT_SMOKE_LOCATION");
   const regression = process.env.SHIFT_SMOKE_QUEUE_REGRESSION || "";
-  assert(["", "focus", "csrf", "lifecycle"].includes(regression), "Invalid queue regression mode.");
+  assert(
+    ["", "focus", "csrf", "lifecycle", "transfer"].includes(regression),
+    "Invalid queue regression mode.",
+  );
   const rounds = Number(process.env.SHIFT_SMOKE_LOAD_ROUNDS || 0);
   const stores = Number(process.env.SHIFT_SMOKE_LOAD_STORES || 2);
   assert(Number.isInteger(rounds) && rounds >= 0 && rounds <= 25, "Invalid synthetic load rounds.");
@@ -383,6 +449,7 @@ async function smoke() {
 
     if (regression === "focus") await verifyFocusedQueue(browser, page, queueUrl, username);
     if (regression === "lifecycle") await verifyQueueLifecycle(page, queueUrl);
+    if (regression === "transfer") await verifyTransfer(browser, page, queueUrl);
     if (regression === "csrf") {
       await verifySameUserReauthentication(page, queueUrl, {
         username,
@@ -405,10 +472,10 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v6/icon-192.png",
-        "/assets/v6/icon-512.png",
-        "/assets/v6/shell.css",
-        "/assets/v6/shell.js",
+        "/assets/v7/icon-192.png",
+        "/assets/v7/icon-512.png",
+        "/assets/v7/shell.css",
+        "/assets/v7/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);

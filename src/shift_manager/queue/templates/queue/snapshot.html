@@ -13,13 +13,27 @@
                 <strong class="number">#{{ ticket.number }}</strong>
                 <span class="status serving">{% translate "In service" %}</span>
                 {% if ticket.category %}<p class="muted">{{ ticket.get_category_display }}</p>{% endif %}
-                {% include "queue/wait.html" with until=ticket.interaction.started_at %}
+                {% include "queue/wait.html" with until=ticket.first_service_at %}
               </div>
-              <form method="post" data-queue-write>
-                {% csrf_token %}
-                <input type="hidden" name="entry" value="{{ ticket.pk }}">
-                <button class="primary" type="submit" name="action" value="finish" data-queue-focus="finish-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
-              </form>
+              <div class="stack">
+                <form method="post" data-queue-write>
+                  {% csrf_token %}
+                  <input type="hidden" name="entry" value="{{ ticket.pk }}">
+                  <button class="primary" type="submit" name="action" value="finish" data-queue-focus="finish-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
+                </form>
+                {% if recipients %}
+                  <form method="post" data-queue-write class="stack transfer-ticket">
+                    {% csrf_token %}
+                    <input type="hidden" name="entry" value="{{ ticket.pk }}">
+                    <label class="sr" for="recipient-{{ ticket.pk|unlocalize }}">{% blocktranslate with number=ticket.number %}Recipient for ticket {{ number }}{% endblocktranslate %}</label>
+                    <select id="recipient-{{ ticket.pk|unlocalize }}" name="recipient" data-queue-focus="recipient-{{ ticket.pk|unlocalize }}" required>
+                      <option value="">{% translate "Choose an agent" %}</option>
+                      {% for agent in recipients %}<option value="{{ agent.pk|unlocalize }}">{{ agent.username }}</option>{% endfor %}
+                    </select>
+                    <button type="submit" name="action" value="transfer" data-queue-focus="transfer-{{ ticket.pk|unlocalize }}" data-confirm="{% blocktranslate with number=ticket.number %}Transfer ticket {{ number }} to the selected agent now?{% endblocktranslate %}" disabled>{% translate "Transfer" %}</button>
+                  </form>
+                {% endif %}
+              </div>
             </li>
           {% empty %}
             <li class="muted">{% translate "You have no open visits." %}</li>
@@ -92,15 +106,15 @@
               <span class="muted category">{{ ticket.get_category_display|default:"—" }}</span>
               {% if show_absent %}
                 <span class="status">{% translate "Absent" %}</span>
-              {% elif ticket.interaction %}
+              {% elif ticket.active_agent_id %}
                 <span class="status serving">{% translate "In service" %}</span>
-                {% include "queue/wait.html" with until=ticket.interaction.started_at %}
+                {% include "queue/wait.html" with until=ticket.first_service_at %}
               {% else %}
                 <span class="status">{% translate "Waiting" %}</span>
                 {% include "queue/wait.html" with until=captured_at %}
               {% endif %}
             </div>
-            {% if can_serve and not ticket.interaction %}
+            {% if can_serve and not ticket.active_agent_id %}
               <form method="post" class="ticket-actions" data-queue-write>
                 {% csrf_token %}
                 <input type="hidden" name="entry" value="{{ ticket.pk }}">

@@ -306,3 +306,20 @@ msgstr "Recuperar turno %(number)s"
 
 msgid "That ticket cannot be changed from its current state."
 msgstr "Ese turno no admite este cambio en su estado actual."
+
+msgid "Choose an agent"
+msgstr "Elige un comercial"
+
+#, python-format
+msgid "Recipient for ticket %(number)s"
+msgstr "Destinatario del turno %(number)s"
+
+msgid "That agent is no longer available for transfer."
+msgstr "Ese comercial ya no está disponible para el traspaso."
+
+msgid "Transfer"
+msgstr "Traspasar"
+
+#, python-format
+msgid "Transfer ticket %(number)s to the selected agent now?"
+msgstr "¿Traspasar ahora el turno %(number)s al comercial seleccionado?"
