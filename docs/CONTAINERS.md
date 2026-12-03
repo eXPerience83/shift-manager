@@ -104,3 +104,7 @@ The organization catalog migration carries the built-in categories into each exi
 organization and preserves the label and category reference on each historical ticket.
 Use a verified pre-migration backup for rollback after catalog customization. A downgrade
 refuses to discard customized categories or historical labels.
+
+The administrative-role migration labels prior store grant audit events as agent events.
+After an administrative role change has been audited, the migration refuses downgrade to
+a schema that cannot preserve which role changed.

@@ -21,7 +21,7 @@ def require_platform_admin(request, *, writing=False):
         raise Http404
     if (
         writing
-        and not User.objects.select_for_update()
+        and not User.objects.select_for_update(no_key=True)
         .filter(pk=request.user.pk, is_active=True, is_superuser=True)
         .exists()
     ):

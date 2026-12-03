@@ -3,13 +3,24 @@
 import pytest
 from cryptography.fernet import Fernet
 from django.core.exceptions import PermissionDenied
+from django.db import connection
+from django.db.migrations.exceptions import IrreversibleError
+from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, RequestFactory
 
 from shift_manager.accounts.factors import enroll
-from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.grants import manage
+from shift_manager.accounts.models import (
+    Location,
+    LocationGrant,
+    LocationGrantEvent,
+    Organization,
+    User,
+)
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.catalog import catalog
-from shift_manager.queue.models import QueueEntry, ServiceCategory
+from shift_manager.queue.models import Interaction, QueueEntry, ServiceCategory
+from shift_manager.queue.service import enqueue, start_service
 
 
 @pytest.fixture
@@ -204,3 +215,162 @@ def test_only_platform_admin_can_create_organizations_and_stores(organizations):
     )
     assert not LocationGrant.objects.filter(location=north).exists()
     assert client.get(f"/queue/{north.pk}/", secure=True).status_code == 403
+
+
+def _role_url(store):
+    return f"/organizations/{store.organization_id}/stores/{store.pk}/roles/"
+
+
+@pytest.mark.django_db
+def test_only_platform_admin_can_manage_roles_for_existing_identities(organizations):
+    parent, other = organizations
+    north = Location.objects.create(organization=parent, name="North")
+    south = Location.objects.create(organization=parent, name="South")
+    outside = Location.objects.create(organization=other, name="Outside")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    staff = User.objects.create_user(username="synthetic-staff")
+    form = {"username": staff.username, "role": LocationGrant.Role.COORDINATOR}
+
+    old = sign_in(root, age=301)
+    assert old.get(_role_url(north), secure=True).status_code == 200
+    assert old.post(_role_url(north), form, secure=True).status_code == 403
+    client = sign_in(root)
+    assert (
+        client.post(
+            f"/organizations/{parent.pk}/stores/{outside.pk}/roles/", form, secure=True
+        ).status_code
+        == 404
+    )
+    for invalid in (
+        {**form, "role": LocationGrant.Role.AGENT},
+        {**form, "username": "not-an-account"},
+    ):
+        assert client.post(_role_url(north), invalid, secure=True).status_code == 400
+    assert User.objects.count() == 2
+
+    for store in (north, south, north):
+        assert client.post(_role_url(store), form, secure=True).status_code == 302
+    assert (
+        client.post(
+            _role_url(north), {**form, "role": LocationGrant.Role.LOCATION_ADMIN}, secure=True
+        ).status_code
+        == 302
+    )
+    assert (
+        LocationGrantEvent.objects.filter(
+            actor=root, subject=staff, action=LocationGrantEvent.Action.ASSIGNED
+        ).count()
+        == 3
+    )
+
+    staff_client = sign_in(staff)
+    coordinator = LocationGrant.objects.get(user=staff, location=south)
+    revoke_coordinator = f"{_role_url(south)}{coordinator.pk}/revoke/"
+    assert staff_client.get(_role_url(north), secure=True).status_code == 404
+    assert staff_client.post(_role_url(south), form, secure=True).status_code == 404
+    assert staff_client.post(revoke_coordinator, secure=True).status_code == 404
+    assert staff_client.get(f"/queue/{south.pk}/", secure=True).status_code == 200
+    assert staff_client.get(f"/queue/{outside.pk}/", secure=True).status_code == 403
+
+    entry = enqueue(staff, north.pk)
+    assert (
+        staff_client.post(
+            f"/queue/{north.pk}/", {"action": "start", "entry": entry.pk}, secure=True
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(f"{_role_url(north)}{coordinator.pk}/revoke/", secure=True).status_code == 404
+    )
+    assert client.get(revoke_coordinator, secure=True).status_code == 405
+    assert client.post(revoke_coordinator, secure=True).status_code == 302
+    assert staff_client.get(f"/queue/{south.pk}/", secure=True).status_code == 403
+    assert staff_client.get(f"/queue/{north.pk}/staff/", secure=True).status_code == 200
+    assert LocationGrantEvent.objects.filter(
+        actor=root,
+        location=south,
+        subject=staff,
+        action=LocationGrantEvent.Action.REVOKED,
+        role=LocationGrant.Role.COORDINATOR,
+    ).exists()
+
+    agent = LocationGrant.objects.create(user=staff, location=north, role=LocationGrant.Role.AGENT)
+    admin = LocationGrant.objects.get(
+        user=staff, location=north, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    start_service(staff, north.pk, entry_id=entry.pk)
+    intervention = Interaction.objects.get(entry=entry)
+    assert client.post(f"{_role_url(north)}{agent.pk}/revoke/", secure=True).status_code == 404
+    assert client.post(f"{_role_url(north)}{admin.pk}/revoke/", secure=True).status_code == 302
+    assert staff_client.get(f"/queue/{north.pk}/staff/", secure=True).status_code == 404
+    assert staff_client.get(f"/queue/{north.pk}/", secure=True).status_code == 200
+    assert LocationGrant.objects.filter(pk=agent.pk).exists()
+    assert (
+        staff_client.post(
+            f"/queue/{north.pk}/",
+            {"action": "finish", "entry": entry.pk, "interaction": intervention.pk},
+            secure=True,
+        ).status_code
+        == 302
+    )
+
+
+@pytest.mark.django_db
+def test_role_write_rechecks_factor_after_authentication(organizations):
+    parent, _ = organizations
+    store = Location.objects.create(organization=parent, name="North")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    client = sign_in(root)
+    request = RequestFactory().post(
+        _role_url(store),
+        {"username": root.username, "role": LocationGrant.Role.COORDINATOR},
+        secure=True,
+    )
+    request.user = root
+    request.session = client.session
+    enroll(root)
+    with pytest.raises(PermissionDenied):
+        manage(request, parent.pk, store.pk)
+    assert not store.grants.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_role_audit_migration_preserves_existing_events_and_guards_downgrade():
+    previous = ("accounts", "0005_location_timezone")
+    current = ("accounts", "0006_audit_administrative_roles")
+    executor = MigrationExecutor(connection)
+    executor.migrate([previous])
+    try:
+        accounts = executor.loader.project_state([previous]).apps
+        organization = accounts.get_model("accounts", "Organization").objects.create(
+            name="Synthetic"
+        )
+        store = accounts.get_model("accounts", "Location").objects.create(
+            name="Synthetic North", organization=organization
+        )
+        user = accounts.get_model("accounts", "User")
+        root = user.objects.create(username="synthetic-root")
+        staff = user.objects.create(username="synthetic-staff")
+        old_event = accounts.get_model("accounts", "LocationGrantEvent").objects.create(
+            location=store, actor=root, subject=staff, action="revoked"
+        )
+    finally:
+        MigrationExecutor(connection).migrate([current])
+    event = LocationGrantEvent.objects.get(pk=old_event.pk)
+    assert (event.action, event.role, event.actor_id, event.subject_id, event.at) == (
+        "revoked",
+        LocationGrant.Role.AGENT,
+        root.pk,
+        staff.pk,
+        old_event.at,
+    )
+    LocationGrantEvent.objects.create(
+        location_id=store.pk,
+        actor_id=root.pk,
+        subject_id=staff.pk,
+        action=LocationGrantEvent.Action.ASSIGNED,
+        role=LocationGrant.Role.COORDINATOR,
+    )
+    with pytest.raises(IrreversibleError, match="administrative audit events"):
+        MigrationExecutor(connection).migrate([previous])
+    assert LocationGrantEvent.objects.count() == 2
