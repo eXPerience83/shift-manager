@@ -323,3 +323,6 @@ msgstr "Traspasar"
 #, python-format
 msgid "Transfer ticket %(number)s to the selected agent now?"
 msgstr "¿Traspasar ahora el turno %(number)s al comercial seleccionado?"
+
+msgid "The active intervention changed. Update the queue and try again."
+msgstr "La intervención activa ha cambiado. Actualiza la cola y vuelve a intentarlo."

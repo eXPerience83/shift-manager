@@ -39,13 +39,13 @@ def _location(user, location_id, *, roles, lock=False):
 def entries_for(user, location_id):
     location = _location(user, location_id, roles=QUEUE_READ_ROLES)
     interactions = Interaction.objects.filter(entry=OuterRef("pk"))
+    active = interactions.filter(ended_at__isnull=True)
     return (
         QueueEntry.objects.filter(location=location)
         .annotate(
             first_service_at=Subquery(interactions.order_by("pk").values("started_at")[:1]),
-            active_agent_id=Subquery(
-                interactions.filter(ended_at__isnull=True).values("agent_id")[:1]
-            ),
+            active_agent_id=Subquery(active.values("agent_id")[:1]),
+            active_interaction_id=Subquery(active.values("pk")[:1]),
         )
         .order_by(QUEUE_ORDER, "number")
     )
@@ -119,19 +119,28 @@ def start_service(user, location_id, *, entry_id=None, immediate=False, category
     )
 
 
-def _owned_interaction(user, location, entry_id):
-    interaction = Interaction.objects.filter(
+def _owned_interaction(user, location, entry_id, interaction_id):
+    active = Interaction.objects.filter(
         entry__location=location, entry_id=entry_id, agent=user, ended_at__isnull=True
-    ).first()
+    )
+    if interaction_id is not None:
+        active = active.filter(pk=interaction_id)
+    interaction = active.first()
     if interaction is None:
         raise QueueConflict(_("That ticket has no active service assigned to you."))
+    # Forms already open before the upgrade may identify only the original intervention.
+    if (
+        interaction_id is None
+        and Interaction.objects.filter(entry_id=entry_id, pk__lt=interaction.pk).exists()
+    ):
+        raise QueueConflict(_("The active intervention changed. Update the queue and try again."))
     return interaction
 
 
 @transaction.atomic
-def complete_service(user, location_id, *, entry_id):
+def complete_service(user, location_id, *, entry_id, interaction_id=None):
     location = _location(user, location_id, roles=[Role.AGENT], lock=True)
-    interaction = _owned_interaction(user, location, entry_id)
+    interaction = _owned_interaction(user, location, entry_id, interaction_id)
     interaction.ended_at = max(timezone.now(), interaction.started_at)
     interaction.save(update_fields=["ended_at"])
     return interaction
@@ -140,7 +149,10 @@ def complete_service(user, location_id, *, entry_id):
 def transfer_recipients(user, location):
     return (
         User.objects.filter(
-            is_active=True, locationgrant__location=location, locationgrant__role=Role.AGENT
+            is_active=True,
+            factor__isnull=False,
+            locationgrant__location=location,
+            locationgrant__role=Role.AGENT,
         )
         .exclude(pk=user.pk)
         .order_by("username")
@@ -148,9 +160,11 @@ def transfer_recipients(user, location):
 
 
 @transaction.atomic
-def transfer_service(user, location_id, *, entry_id, recipient_id):
+def transfer_service(user, location_id, *, entry_id, interaction_id, recipient_id):
     location = _location(user, location_id, roles=[Role.AGENT], lock=True)
-    interaction = _owned_interaction(user, location, entry_id)
+    if interaction_id is None:
+        raise ValidationError("Select an active intervention.")
+    interaction = _owned_interaction(user, location, entry_id, interaction_id)
     if not transfer_recipients(user, location).filter(pk=recipient_id).exists():
         raise QueueConflict(_("That agent is no longer available for transfer."))
     at = max(timezone.now(), interaction.started_at)

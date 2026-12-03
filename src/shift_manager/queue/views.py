@@ -47,6 +47,7 @@ class QueueCommand(forms.Form):
         ]
     )
     entry = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
+    interaction = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     recipient = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     category = forms.ChoiceField(
         required=False,
@@ -174,11 +175,19 @@ def _run_command(user, location_id, command):
         case "finish":
             if entry is None:
                 raise ValidationError("Select an active ticket.")
-            complete_service(user, location_id, entry_id=entry)
+            complete_service(
+                user, location_id, entry_id=entry, interaction_id=command["interaction"]
+            )
         case "transfer":
-            if entry is None or command["recipient"] is None:
+            if entry is None or command["interaction"] is None or command["recipient"] is None:
                 raise ValidationError("Select an active ticket and recipient.")
-            transfer_service(user, location_id, entry_id=entry, recipient_id=command["recipient"])
+            transfer_service(
+                user,
+                location_id,
+                entry_id=entry,
+                interaction_id=command["interaction"],
+                recipient_id=command["recipient"],
+            )
         case "absent" | "cancel" | "restore":
             if entry is None:
                 raise ValidationError("Select a ticket.")

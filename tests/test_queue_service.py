@@ -5,11 +5,13 @@ from threading import Barrier
 from unittest.mock import patch
 
 import pytest
+from cryptography.fernet import Fernet
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, close_old_connections, connection, connections, transaction
 from django.test import RequestFactory
 from django.utils import timezone
 
+from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
     Location,
     LocationGrant,
@@ -247,7 +249,7 @@ def test_postgresql_serializes_claim_against_disposition(stores, action):
 
 
 @pytest.mark.django_db
-def test_transfers_keep_one_visit_with_successive_interventions(stores):
+def test_transfers_keep_one_visit_with_successive_interventions(stores, settings):
     store, _, other = stores
     sender = staff("synthetic-sender", store)
     recipient = staff("synthetic-recipient", store)
@@ -255,21 +257,37 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores):
     foreign = staff("synthetic-foreign", other)
     viewer = staff("synthetic-viewer", store, LocationGrant.Role.COORDINATOR)
     disabled = staff("synthetic-disabled", store)
+    unenrolled = staff("synthetic-unenrolled", store)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    for actor in (sender, recipient, foreign, viewer, disabled):
+        enroll(actor)
     disabled.is_active = False
     disabled.save(update_fields=["is_active"])
     entry = enqueue(sender, store.pk)
     original_number, original_arrival = entry.number, entry.arrived_at
     first = start_service(sender, store.pk)
 
-    for ineligible in (sender, foreign, viewer, disabled):
+    for ineligible in (sender, foreign, viewer, disabled, unenrolled):
         with pytest.raises(QueueConflict):
-            transfer_service(sender, store.pk, entry_id=entry.pk, recipient_id=ineligible.pk)
+            transfer_service(
+                sender,
+                store.pk,
+                entry_id=entry.pk,
+                interaction_id=first.pk,
+                recipient_id=ineligible.pk,
+            )
     with pytest.raises(QueueConflict):
-        transfer_service(third, store.pk, entry_id=entry.pk, recipient_id=recipient.pk)
+        transfer_service(
+            third, store.pk, entry_id=entry.pk, interaction_id=first.pk, recipient_id=recipient.pk
+        )
     with pytest.raises(PermissionDenied):
-        transfer_service(viewer, store.pk, entry_id=entry.pk, recipient_id=recipient.pk)
+        transfer_service(
+            viewer, store.pk, entry_id=entry.pk, interaction_id=first.pk, recipient_id=recipient.pk
+        )
 
-    second = transfer_service(sender, store.pk, entry_id=entry.pk, recipient_id=recipient.pk)
+    second = transfer_service(
+        sender, store.pk, entry_id=entry.pk, interaction_id=first.pk, recipient_id=recipient.pk
+    )
     first.refresh_from_db()
     assert first.transferred and first.ended_at == second.started_at
     assert (first.agent, second.agent) == (sender, recipient)
@@ -277,8 +295,21 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores):
         complete_service(sender, store.pk, entry_id=entry.pk)
     with pytest.raises(IntegrityError), transaction.atomic():
         Interaction.objects.create(entry=entry, agent=third)
-    final = transfer_service(recipient, store.pk, entry_id=entry.pk, recipient_id=third.pk)
-    complete_service(third, store.pk, entry_id=entry.pk)
+    final = transfer_service(
+        recipient, store.pk, entry_id=entry.pk, interaction_id=second.pk, recipient_id=sender.pk
+    )
+    for stale_id in (None, first.pk):
+        with pytest.raises(QueueConflict):
+            complete_service(sender, store.pk, entry_id=entry.pk, interaction_id=stale_id)
+    with pytest.raises(QueueConflict):
+        transfer_service(
+            sender,
+            store.pk,
+            entry_id=entry.pk,
+            interaction_id=first.pk,
+            recipient_id=recipient.pk,
+        )
+    complete_service(sender, store.pk, entry_id=entry.pk, interaction_id=final.pk)
     second.refresh_from_db()
     final.refresh_from_db()
     entry.refresh_from_db()
@@ -294,25 +325,35 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores):
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("competitor", ["completion", "recipient_revocation", "sender_revocation"])
-def test_postgresql_serializes_transfer_against_closure_and_revocation(stores, competitor):
+def test_postgresql_serializes_transfer_against_closure_and_revocation(
+    stores, competitor, settings
+):
     assert connection.vendor == "postgresql"
     store, _, _ = stores
     sender = staff("synthetic-sender", store)
     recipient = staff("synthetic-recipient", store)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    enroll(recipient)
     manager = staff("synthetic-manager", store, LocationGrant.Role.LOCATION_ADMIN)
     subject = sender if competitor == "sender_revocation" else recipient
     grant = LocationGrant.objects.get(user=subject, location=store)
     entry = enqueue(sender, store.pk)
-    start_service(sender, store.pk)
+    original = start_service(sender, store.pk)
     ready = Barrier(2, timeout=10)
 
     def transfer():
-        transfer_service(sender, store.pk, entry_id=entry.pk, recipient_id=recipient.pk)
+        transfer_service(
+            sender,
+            store.pk,
+            entry_id=entry.pk,
+            interaction_id=original.pk,
+            recipient_id=recipient.pk,
+        )
         return True
 
     def compete():
         if competitor == "completion":
-            complete_service(sender, store.pk, entry_id=entry.pk)
+            complete_service(sender, store.pk, entry_id=entry.pk, interaction_id=original.pk)
             return True
         request = RequestFactory().post("/")
         request.user = manager

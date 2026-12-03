@@ -19,12 +19,14 @@
                 <form method="post" data-queue-write>
                   {% csrf_token %}
                   <input type="hidden" name="entry" value="{{ ticket.pk }}">
+                  <input type="hidden" name="interaction" value="{{ ticket.active_interaction_id|unlocalize }}">
                   <button class="primary" type="submit" name="action" value="finish" data-queue-focus="finish-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
                 </form>
                 {% if recipients %}
                   <form method="post" data-queue-write class="stack transfer-ticket">
                     {% csrf_token %}
                     <input type="hidden" name="entry" value="{{ ticket.pk }}">
+                  <input type="hidden" name="interaction" value="{{ ticket.active_interaction_id|unlocalize }}">
                     <label class="sr" for="recipient-{{ ticket.pk|unlocalize }}">{% blocktranslate with number=ticket.number %}Recipient for ticket {{ number }}{% endblocktranslate %}</label>
                     <select id="recipient-{{ ticket.pk|unlocalize }}" name="recipient" data-queue-focus="recipient-{{ ticket.pk|unlocalize }}" required>
                       <option value="">{% translate "Choose an agent" %}</option>

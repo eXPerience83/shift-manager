@@ -355,6 +355,10 @@ async function verifyTransfer(browser, page, queueUrl) {
     });
     await peer.goto(queueUrl);
     const first = await addAndCall();
+    const stale = await action(page, `Complete ticket ${first}`).evaluate((button) => {
+      const fields = new FormData(button.form);
+      return { entry: fields.get("entry"), interaction: fields.get("interaction") };
+    });
     await recipient.selectOption({ label: peerName });
     page.once("dialog", (dialog) => dialog.dismiss());
     await transfer.click();
@@ -367,7 +371,22 @@ async function verifyTransfer(browser, page, queueUrl) {
     await peerFinish.waitFor({ timeout: 25_000 });
     await roster.goto(new URL("staff/", queueUrl).href);
     await revoke(409);
-    await peerFinish.click();
+    await peer.locator('select[name="recipient"]').selectOption({
+      label: required("SHIFT_SMOKE_USERNAME"),
+    });
+    peer.once("dialog", (dialog) => dialog.accept());
+    await action(peer, "Transfer").click();
+    await refreshQueue(page);
+    const returned = action(page, `Complete ticket ${first}`);
+    await returned.waitFor();
+    const staleStatus = await returned.evaluate(async (button, previous) => {
+      const body = new FormData(button.form, button);
+      body.set("entry", previous.entry);
+      body.set("interaction", previous.interaction);
+      return (await fetch(button.form.action, { method: "POST", body })).status;
+    }, stale);
+    assert.equal(staleStatus, 409);
+    await returned.click();
 
     const second = await addAndCall();
     await recipient.selectOption({ label: peerName });

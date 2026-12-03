@@ -251,6 +251,7 @@ def test_transferred_visit_moves_to_recipient_snapshot_without_duplicate_counts(
     )
     LocationGrant.objects.create(user=sender, location=store, role=LocationGrant.Role.AGENT)
     recipient = User.objects.create_user(username="eligible-agent")
+    enroll(recipient)
     observer = User.objects.create_user(username="read-only-coordinator")
     LocationGrant.objects.create(user=recipient, location=store, role=LocationGrant.Role.AGENT)
     LocationGrant.objects.create(user=observer, location=store, role=LocationGrant.Role.COORDINATOR)
@@ -262,6 +263,7 @@ def test_transferred_visit_moves_to_recipient_snapshot_without_duplicate_counts(
     legacy = client.get(f"{path}snapshot/?lifecycle=1", secure=True)
     updated = client.get(f"{path}snapshot/?lifecycle=1&transfer=1", secure=True)
     assert 'value="transfer"' not in legacy.text
+    assert f'name="interaction" value="{first.pk}"' in legacy.text
     assert 'value="transfer"' in updated.text
     assert "eligible-agent" in updated.text
     assert "read-only-coordinator" not in updated.text
@@ -272,7 +274,12 @@ def test_transferred_visit_moves_to_recipient_snapshot_without_duplicate_counts(
     assert (
         client.post(
             path,
-            {"action": "transfer", "entry": selected.pk, "recipient": recipient.pk},
+            {
+                "action": "transfer",
+                "entry": selected.pk,
+                "interaction": first.pk,
+                "recipient": recipient.pk,
+            },
             secure=True,
         ).status_code
         == 302
