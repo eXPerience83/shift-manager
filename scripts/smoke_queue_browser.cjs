@@ -240,20 +240,24 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
     await category.focus();
     const updated = page.locator(".board-head time");
     const previous = await updated.getAttribute("datetime");
+    let hiddenPolls = 0;
+    const snapshotUrl = new URL("snapshot/", queueUrl).href;
+    const countHiddenPoll = (request) => {
+      if (request.url() === snapshotUrl) hiddenPolls += 1;
+    };
+    page.on("request", countHiddenPoll);
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { configurable: true, value: true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    let hiddenPolls = 0;
-    const countHiddenPoll = (request) => {
-      if (request.url() === new URL("snapshot/", queueUrl).href) hiddenPolls += 1;
-    };
-    page.on("request", countHiddenPoll);
+    // Observe longer than the 20-second maximum even when reauthentication is quick.
+    const hiddenWindow = new Promise((resolve) => setTimeout(resolve, 21_000));
 
     await other.goto(origin);
     await signOut(other);
     await signIn(other, origin, credentials);
-    assert.equal(hiddenPolls, 0);
+    await hiddenWindow;
+    assert.equal(hiddenPolls, 0, "Hidden queue must not poll");
     page.off("request", countHiddenPoll);
     await page.evaluate(() => {
       delete document.hidden;
