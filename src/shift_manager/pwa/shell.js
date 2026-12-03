@@ -65,6 +65,7 @@ if (connection) {
   const snapshot = document.querySelector("[data-queue-snapshot]");
   const updateLink = snapshot.querySelector("[data-queue-refresh]");
   const endpoint = new URL(connection.dataset.snapshotUrl, location.href);
+  endpoint.searchParams.set("lifecycle", "1");
   const params = new URL(location.href).searchParams;
   if (params.get("view") === "absent") endpoint.searchParams.set("view", "absent");
   if (params.has("page")) endpoint.searchParams.set("page", params.get("page"));

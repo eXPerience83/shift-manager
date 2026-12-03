@@ -93,10 +93,16 @@ def location_queue(request, location_id):
 def snapshot(request, location_id):
     entries = entries_for(request.user, location_id)
     store = get_object_or_404(locations_for(request.user, roles=QUEUE_READ_ROLES), pk=location_id)
-    return render(request, "queue/snapshot.html", _queue_context(request, store, entries))
+    # Older pages may still be polling with the previous shell and no cancellation prompt.
+    lifecycle_controls = request.GET.get("lifecycle") == "1"
+    return render(
+        request,
+        "queue/snapshot.html",
+        _queue_context(request, store, entries, lifecycle_controls=lifecycle_controls),
+    )
 
 
-def _queue_context(request, store, entries):
+def _queue_context(request, store, entries, *, lifecycle_controls=True):
     active = entries.filter(
         Q(interaction__isnull=True) | Q(interaction__completed_at__isnull=True), inactive_reason=""
     )
@@ -107,7 +113,7 @@ def _queue_context(request, store, entries):
     can_serve = Role.AGENT in roles
     own = active.filter(interaction__agent=user) if can_serve else active.none()
     board = active.exclude(interaction__agent=user) if can_serve else active
-    show_absent = request.GET.get("view") == "absent"
+    show_absent = lifecycle_controls and request.GET.get("view") == "absent"
     if show_absent:
         board = entries.filter(inactive_reason=QueueEntry.InactiveReason.ABSENT)
     page = Paginator(board, 50).get_page(request.GET.get("page"))
@@ -121,6 +127,7 @@ def _queue_context(request, store, entries):
         "store": store,
         "page": page,
         "show_absent": show_absent,
+        "lifecycle_controls": lifecycle_controls,
         "next_ticket": next_ticket,
         "own": own,
         "captured_at": captured_at,

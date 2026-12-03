@@ -64,7 +64,7 @@
       <div class="actions">
         {% if show_absent %}
           <a class="button" href="{% url 'location-queue' store.pk %}">{% translate "Active tickets" %}</a>
-        {% else %}
+        {% elif lifecycle_controls %}
           <a class="button" href="?view=absent">{% translate "Absent tickets" %}</a>
         {% endif %}
         <a class="button" href="{% url 'location-queue' store.pk %}{% if show_absent %}?view=absent{% if page.number > 1 %}&amp;page={{ page.number }}{% endif %}{% elif page.number > 1 %}?page={{ page.number }}{% endif %}" data-queue-refresh>{% translate "Update queue" %}</a>
@@ -108,8 +108,10 @@
                   <button type="submit" name="action" value="restore" data-queue-focus="restore-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Restore ticket {{ number }}{% endblocktranslate %}">{% translate "Restore" %}</button>
                 {% else %}
                   <button type="submit" name="action" value="start" data-queue-focus="start-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Call ticket {{ number }}{% endblocktranslate %}">{% translate "Call" %}</button>
-                  <button type="submit" name="action" value="absent" data-queue-focus="absent-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Mark ticket {{ number }} absent{% endblocktranslate %}">{% translate "Mark absent" %}</button>
-                  <button type="submit" name="action" value="cancel" data-queue-focus="cancel-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Cancel ticket {{ number }}{% endblocktranslate %}" data-confirm="{% blocktranslate with number=ticket.number %}Cancel ticket {{ number }} permanently?{% endblocktranslate %}">{% translate "Cancel ticket" %}</button>
+                  {% if lifecycle_controls %}
+                    <button type="submit" name="action" value="absent" data-queue-focus="absent-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Mark ticket {{ number }} absent{% endblocktranslate %}">{% translate "Mark absent" %}</button>
+                    <button type="submit" name="action" value="cancel" data-queue-focus="cancel-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Cancel ticket {{ number }}{% endblocktranslate %}" data-confirm="{% blocktranslate with number=ticket.number %}Cancel ticket {{ number }} permanently?{% endblocktranslate %}">{% translate "Cancel ticket" %}</button>
+                  {% endif %}
                 {% endif %}
               </form>
             {% endif %}

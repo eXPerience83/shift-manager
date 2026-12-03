@@ -241,9 +241,9 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
     const updated = page.locator(".board-head time");
     const previous = await updated.getAttribute("datetime");
     let hiddenPolls = 0;
-    const snapshotUrl = new URL("snapshot/", queueUrl).href;
+    const snapshotPath = new URL("snapshot/", queueUrl).pathname;
     const countHiddenPoll = (request) => {
-      if (request.url() === snapshotUrl) hiddenPolls += 1;
+      if (new URL(request.url()).pathname === snapshotPath) hiddenPolls += 1;
     };
     page.on("request", countHiddenPoll);
     await page.evaluate(() => {
@@ -309,7 +309,7 @@ async function verifyQueueLifecycle(page, queueUrl) {
 
   await page.getByRole("link", { name: "Absent tickets", exact: true }).click();
   assert.deepEqual(await boardNumbers(), [`#${first}`]);
-  const snapshot = new URL("snapshot/?view=absent", queueUrl).href;
+  const snapshot = new URL("snapshot/?lifecycle=1&view=absent", queueUrl).href;
   const refreshed = page.waitForResponse(snapshot);
   await refreshQueue(page);
   assert.equal((await refreshed).status(), 200);

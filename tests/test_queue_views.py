@@ -216,6 +216,12 @@ def test_absent_board_and_snapshot_keep_active_counts_and_hide_cancellations(sig
         QueueEntry.objects.create(location=store, number=number, created_by=actor)
         for number in (1, 2)
     ]
+    legacy = client.get(f"{path}snapshot/", secure=True)
+    assert 'value="start"' in legacy.text
+    for value in ("absent", "cancel", "restore"):
+        assert f'value="{value}"' not in legacy.text
+    updated = client.get(f"{path}snapshot/?lifecycle=1", secure=True)
+    assert 'value="cancel"' in updated.text
     assert (
         client.post(path, {"action": "absent", "entry": first.pk}, secure=True).status_code == 302
     )
@@ -223,7 +229,7 @@ def test_absent_board_and_snapshot_keep_active_counts_and_hide_cancellations(sig
         client.post(path, {"action": "cancel", "entry": second.pk}, secure=True).status_code == 302
     )
     snapshot = client.get(
-        f"{path}snapshot/?view=absent", secure=True, headers={"Accept-Language": "es"}
+        f"{path}snapshot/?lifecycle=1&view=absent", secure=True, headers={"Accept-Language": "es"}
     )
     assert snapshot.context["counts"] == {"waiting": 0, "serving": 0}
     assert [entry.number for entry in snapshot.context["page"]] == [1]
