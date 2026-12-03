@@ -10,13 +10,13 @@ from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.translation import gettext, gettext_lazy
+from django.utils.translation import gettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.accounts.permissions import locations_for
-from shift_manager.queue.models import QueueEntry, QueueEvent
+from shift_manager.queue.models import QueueEntry, QueueEvent, ServiceCategory
 from shift_manager.queue.service import (
     QUEUE_CREATE_ROLES,
     QUEUE_READ_ROLES,
@@ -49,10 +49,7 @@ class QueueCommand(forms.Form):
     entry = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     interaction = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     recipient = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
-    category = forms.ChoiceField(
-        required=False,
-        choices=[("", gettext_lazy("No category")), *QueueEntry.Category.choices],
-    )
+    category = forms.CharField(required=False, max_length=19)
 
 
 @never_cache
@@ -162,7 +159,13 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         "can_create": not roles.isdisjoint(QUEUE_CREATE_ROLES),
         "can_manage_staff": Role.LOCATION_ADMIN in roles,
         "can_serve": can_serve,
-        "categories": QueueEntry.Category.choices,
+        "categories": (
+            ServiceCategory.objects.filter(
+                organization_id=store.organization_id, active=True
+            ).order_by("name", "pk")
+            if not roles.isdisjoint(QUEUE_CREATE_ROLES)
+            else ()
+        ),
     }
 
 

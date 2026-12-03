@@ -3,23 +3,57 @@
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from django.utils.translation import gettext, gettext_noop
 from django.utils.translation import gettext_lazy as _
 
-from shift_manager.accounts.models import Location
+from shift_manager.accounts.models import Location, Organization
+
+BUILT_IN_CATEGORY_NAMES = {
+    "general": gettext_noop("General enquiry"),
+    "collection": gettext_noop("Collection"),
+}
+
+
+class ServiceCategory(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    name = models.CharField(max_length=120, verbose_name=_("Name"))
+    active = models.BooleanField(default=True, verbose_name=_("Active"))
+    legacy_code = models.CharField(max_length=16, blank=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "name"], name="unique_category_name"),
+            models.UniqueConstraint(
+                fields=["organization", "legacy_code"],
+                condition=~models.Q(legacy_code=""),
+                name="unique_legacy_category_code",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def display_label(self, label):
+        if label == BUILT_IN_CATEGORY_NAMES.get(self.legacy_code):
+            return gettext(label)
+        return label
+
+    def display_name(self):
+        return self.display_label(self.name)
+
+    def option_value(self):
+        return self.legacy_code or self.pk
 
 
 class QueueEntry(models.Model):
-    class Category(models.TextChoices):
-        GENERAL = "general", _("General enquiry")
-        COLLECTION = "collection", _("Collection")
-
     class InactiveReason(models.TextChoices):
         ABSENT = "absent", _("Absent")
         CANCELLED = "cancelled", _("Cancelled")
 
     location = models.ForeignKey(Location, on_delete=models.PROTECT)
     number = models.PositiveBigIntegerField()
-    category = models.CharField(max_length=16, choices=Category.choices, blank=True)
+    service_category = models.ForeignKey(ServiceCategory, on_delete=models.PROTECT, null=True)
+    category_label = models.CharField(max_length=120, blank=True, editable=False)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     arrived_at = models.DateTimeField(default=timezone.now, editable=False)
     inactive_reason = models.CharField(max_length=9, choices=InactiveReason.choices, blank=True)
@@ -34,14 +68,15 @@ class QueueEntry(models.Model):
                 condition=models.Q(inactive_reason__in=["", "absent", "cancelled"]),
                 name="valid_queue_inactive_reason",
             ),
-            models.CheckConstraint(
-                condition=models.Q(category__in=["", "general", "collection"]),
-                name="valid_queue_category",
-            ),
         ]
 
     def __str__(self):
         return f"Location {self.location_id}, ticket {self.number}"
+
+    def get_category_display(self):
+        if self.service_category_id:
+            return self.service_category.display_label(self.category_label)
+        return ""
 
 
 class QueueEvent(models.Model):

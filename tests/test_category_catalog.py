@@ -1,0 +1,130 @@
+"""Verify catalog administration, activation and the immutable ticket label."""
+
+import pytest
+from cryptography.fernet import Fernet
+from django.test import Client
+
+from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.models import QueueEntry, ServiceCategory
+
+
+@pytest.fixture
+def organizations(settings):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    return (
+        Organization.objects.create(name="Fictional Stores A"),
+        Organization.objects.create(name="Fictional Stores B"),
+    )
+
+
+def sign_in(actor, *, age=0):
+    enroll(actor)
+    actor.refresh_from_db()
+    client = Client()
+    client.force_login(actor)
+    session = client.session
+    now = session_time()
+    session[VERIFIED] = {
+        "start": now - age,
+        "seen": now,
+        "generation": str(actor.factor.generation),
+    }
+    session.save()
+    return client
+
+
+@pytest.mark.django_db
+def test_only_recent_mfa_platform_admin_can_change_catalog(organizations):
+    parent, other = organizations
+    store = Location.objects.create(organization=parent, name="North")
+    outside = ServiceCategory.objects.create(organization=other, name="Other")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    old = sign_in(root, age=301)
+    url = f"/catalogs/{parent.pk}/"
+    assert old.get(url, secure=True).status_code == 200
+    assert old.post(url, {"name": "Repairs", "active": "on"}, secure=True).status_code == 403
+    for role in LocationGrant.Role:
+        actor = User.objects.create_user(username=f"synthetic-{role}")
+        LocationGrant.objects.create(user=actor, location=store, role=role)
+        client = sign_in(actor)
+        assert client.get(url, secure=True).status_code == 404
+        assert client.post(url, {"name": "Repairs", "active": "on"}, secure=True).status_code == 404
+    assert not ServiceCategory.objects.filter(organization=parent).exists()
+
+    client = sign_in(root)
+    assert client.post(url, {"name": "Repairs", "active": "on"}, secure=True).status_code == 302
+    category = ServiceCategory.objects.get(organization=parent)
+    assert category.active and category.name == "Repairs"
+    assert client.post(url, {"name": "Repairs", "active": "on"}, secure=True).status_code == 400
+    assert client.post(f"{url}{outside.pk}/", {"name": "Wrong"}, secure=True).status_code == 404
+    outside.refresh_from_db()
+    assert outside.name == "Other"
+    assert client.post(f"{url}{category.pk}/", {"name": "Repairs"}, secure=True).status_code == 302
+    category.refresh_from_db()
+    assert not category.active
+    assert client.get(f"/queue/{store.pk}/", secure=True).status_code == 403
+
+
+@pytest.mark.django_db
+def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organizations):
+    parent, other = organizations
+    stores = [
+        Location.objects.create(organization=parent, name=name) for name in ("North", "South")
+    ]
+    category = ServiceCategory.objects.create(organization=parent, name="Repairs")
+    outside = ServiceCategory.objects.create(organization=other, name="Other")
+    agent = User.objects.create_user(username="synthetic-agent")
+    for store in stores:
+        LocationGrant.objects.create(user=agent, location=store, role=LocationGrant.Role.AGENT)
+    agent_client = sign_in(agent)
+    for store in stores:
+        url = f"/queue/{store.pk}/"
+        assert b"Repairs" in agent_client.get(url, secure=True).content
+        assert b"Other" not in agent_client.get(url, secure=True).content
+        assert (
+            agent_client.post(
+                url, {"action": "enqueue", "category": outside.pk}, secure=True
+            ).status_code
+            == 400
+        )
+        assert (
+            agent_client.post(
+                url, {"action": "enqueue", "category": category.pk}, secure=True
+            ).status_code
+            == 302
+        )
+
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    root_client = sign_in(root)
+    url = f"/catalogs/{parent.pk}/{category.pk}/"
+    assert root_client.post(url, {"name": "Maintenance"}, secure=True).status_code == 302
+    queue = f"/queue/{stores[0].pk}/"
+    page = agent_client.get(queue, secure=True).content
+    assert b"Repairs" in page and b"Maintenance" not in page
+    assert (
+        agent_client.post(
+            queue, {"action": "enqueue", "category": category.pk}, secure=True
+        ).status_code
+        == 400
+    )
+    assert agent_client.post(queue, {"action": "enqueue"}, secure=True).status_code == 302
+    assert (
+        root_client.post(url, {"name": "Maintenance", "active": "on"}, secure=True).status_code
+        == 302
+    )
+    assert (
+        agent_client.post(
+            queue, {"action": "enqueue", "category": category.pk}, secure=True
+        ).status_code
+        == 302
+    )
+    assert list(
+        QueueEntry.objects.order_by("pk").values_list("service_category_id", "category_label")
+    ) == [
+        (category.pk, "Repairs"),
+        (category.pk, "Repairs"),
+        (None, ""),
+        (category.pk, "Maintenance"),
+    ]

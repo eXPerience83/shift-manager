@@ -326,3 +326,45 @@ msgstr "¿Traspasar ahora el turno %(number)s al comercial seleccionado?"
 
 msgid "The active intervention changed. Update the queue and try again."
 msgstr "La intervención activa ha cambiado. Actualiza la cola y vuelve a intentarlo."
+
+msgid "Category catalogs"
+msgstr "Catálogos de categorías"
+
+msgid "Category catalog"
+msgstr "Catálogo de categorías"
+
+msgid "There are no organizations."
+msgstr "No hay organizaciones."
+
+msgid "There are no categories."
+msgstr "No hay categorías."
+
+msgid "Edit category"
+msgstr "Editar categoría"
+
+msgid "Back to category catalog"
+msgstr "Volver al catálogo de categorías"
+
+msgid "Add category"
+msgstr "Añadir categoría"
+
+msgid "Save category"
+msgstr "Guardar categoría"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Active"
+msgstr "Activa"
+
+msgid "Inactive"
+msgstr "Inactiva"
+
+msgid "Select a valid category."
+msgstr "Selecciona una categoría válida."
+
+msgid "Sign out and sign back in to manage categories."
+msgstr "Cierra la sesión y vuelve a iniciarla para gestionar categorías."
+
+msgid "This organization already has a category with this name."
+msgstr "Esta organización ya tiene una categoría con ese nombre."

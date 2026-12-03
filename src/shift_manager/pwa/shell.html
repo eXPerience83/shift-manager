@@ -28,6 +28,9 @@
       {% if user.is_authenticated %}
         <nav id="primary-nav" aria-label="{% translate 'Main navigation' %}">
           <a href="{% url 'queue-locations' %}" {% if request.resolver_match.url_name == 'queue-locations' %}aria-current="page"{% endif %}>{% translate "Stores" %}</a>
+          {% if user.is_superuser %}
+            <a href="{% url 'category-catalogs' %}" {% if request.resolver_match.url_name == 'category-catalogs' %}aria-current="page"{% endif %}>{% translate "Category catalogs" %}</a>
+          {% endif %}
           {% if store %}
             <a href="{% url 'location-queue' store.pk %}" {% if request.resolver_match.url_name == 'location-queue' %}aria-current="page"{% endif %}>{% translate "Queue" %}</a>
             {% if can_manage_staff or request.resolver_match.url_name == 'manage-staff' %}

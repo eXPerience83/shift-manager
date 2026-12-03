@@ -1,0 +1,15 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Category catalogs" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{% translate "Category catalogs" %}</h1>
+</header>
+<ul class="location-list">
+  {% for organization in organizations %}
+    <li><a class="panel store-card" href="{% url 'organization-catalog' organization.pk %}"><strong>{{ organization.name }}</strong></a></li>
+  {% empty %}
+    <li class="panel">{% translate "There are no organizations." %}</li>
+  {% endfor %}
+</ul>
+{% endblock %}

@@ -22,7 +22,7 @@ from shift_manager.accounts.models import (
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.accounts.staff import revoke_agent
-from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
+from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent, ServiceCategory
 from shift_manager.queue.service import (
     QueueConflict,
     change_queue_disposition,
@@ -57,7 +57,8 @@ def test_fifo_manual_immediate_and_completion(stores):
     peer = staff("synthetic-peer", store)
     desk = staff("synthetic-desk", store, LocationGrant.Role.LOCATION_ADMIN)
     first = enqueue(desk, store.pk)
-    second = enqueue(agent, store.pk, category="general")
+    category = ServiceCategory.objects.create(organization=store.organization, name="General")
+    second = enqueue(agent, store.pk, category=str(category.pk))
     assert [first.number, second.number] == [1, 2]
 
     with pytest.raises(ValidationError):
@@ -81,7 +82,8 @@ def test_fifo_manual_immediate_and_completion(stores):
 
     walk_in = start_service(agent, store.pk, immediate=True)
     assert walk_in.entry.number == 3
-    assert walk_in.entry.category == ""
+    assert walk_in.entry.service_category_id is None
+    assert walk_in.entry.category_label == ""
     assert not walk_in.out_of_order
     assert list(entries_for(desk, store.pk)) == [first, second, walk_in.entry]
 

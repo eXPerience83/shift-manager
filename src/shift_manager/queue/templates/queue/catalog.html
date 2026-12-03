@@ -1,0 +1,35 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{{ organization.name }} · {% translate "Category catalog" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  {% if category_id %}
+    <h1>{% translate "Edit category" %}</h1>
+    <a href="{% url 'organization-catalog' organization.pk %}">{% translate "Back to category catalog" %}</a>
+  {% else %}
+    <h1>{% translate "Category catalog" %}</h1>
+    <a href="{% url 'category-catalogs' %}">{% translate "Category catalogs" %}</a>
+  {% endif %}
+</header>
+{% if not category_id %}
+  <ul class="location-list">
+    {% for category in categories %}
+      <li><a class="panel store-card" href="{% url 'edit-category' organization.pk category.pk %}">
+        <strong>{{ category.display_name }}</strong>
+        <span class="muted">{% if category.active %}{% translate "Active" %}{% else %}{% translate "Inactive" %}{% endif %}</span>
+      </a></li>
+    {% empty %}
+      <li class="panel">{% translate "There are no categories." %}</li>
+    {% endfor %}
+  </ul>
+{% endif %}
+<section class="panel">
+  {% if not category_id %}<h2>{% translate "Add category" %}</h2>{% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Save category" %}</button>
+  </form>
+</section>
+{% endblock %}

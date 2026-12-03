@@ -39,7 +39,7 @@ def test_successive_interactions_migration_preserves_existing_rows():
             )
             ids.append((interaction.pk, ticket.pk))
     finally:
-        MigrationExecutor(connection).migrate([latest])
+        MigrationExecutor(connection).migrate([("queue", "0004_organization_categories")])
 
     apps = MigrationExecutor(connection).loader.project_state([latest]).apps
     interactions = apps.get_model("queue", "Interaction")
@@ -51,3 +51,56 @@ def test_successive_interactions_migration_preserves_existing_rows():
         (*ids[0], user.pk, started, None, False, False),
         (*ids[1], user.pk, started, ended, False, True),
     ]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_category_migration_retains_optional_labels_and_organization_identity():
+    previous = ("queue", "0003_successive_interactions")
+    latest = ("queue", "0004_organization_categories")
+    executor = MigrationExecutor(connection)
+    executor.migrate([previous])
+    try:
+        apps = executor.loader.project_state([previous]).apps
+        organizations = apps.get_model("accounts", "Organization")
+        locations = apps.get_model("accounts", "Location")
+        entries = apps.get_model("queue", "QueueEntry")
+        actor = apps.get_model("accounts", "User").objects.create(username="synthetic-catalog")
+        first = organizations.objects.create(name="Fictional Stores A")
+        second = organizations.objects.create(name="Fictional Stores B")
+        expected = {}
+        for organization, store_name in [(first, "North"), (first, "South"), (second, "West")]:
+            store = locations.objects.create(organization=organization, name=store_name)
+            for number, (code, label) in enumerate(
+                [("", ""), ("general", "General enquiry"), ("collection", "Collection")], start=1
+            ):
+                ticket = entries.objects.create(
+                    location=store, number=number, created_by=actor, category=code
+                )
+                expected[ticket.pk] = (code, label, organization.pk, ticket.arrived_at)
+    finally:
+        MigrationExecutor(connection).migrate([latest])
+
+    apps = MigrationExecutor(connection).loader.project_state([latest]).apps
+    entries = apps.get_model("queue", "QueueEntry")
+    categories = {}
+    for ticket in entries.objects.select_related("service_category"):
+        code, label, organization_id, arrived = expected[ticket.pk]
+        assert ticket.arrived_at == arrived
+        assert ticket.category_label == label
+        if code:
+            category = ticket.service_category
+            assert (category.organization_id, category.legacy_code) == (organization_id, code)
+            assert categories.setdefault((organization_id, code), category.pk) == category.pk
+        else:
+            assert ticket.service_category_id is None
+    assert len(set(categories.values())) == 4
+
+    executor = MigrationExecutor(connection)
+    executor.migrate([previous])
+    try:
+        old_apps = executor.loader.project_state([previous]).apps
+        assert dict(
+            old_apps.get_model("queue", "QueueEntry").objects.values_list("pk", "category")
+        ) == {pk: values[0] for pk, values in expected.items()}
+    finally:
+        MigrationExecutor(connection).migrate([latest])

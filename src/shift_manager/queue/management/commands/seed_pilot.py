@@ -12,6 +12,7 @@ from shift_manager.accounts.models import (
     User,
     validate_timezone,
 )
+from shift_manager.queue.models import BUILT_IN_CATEGORY_NAMES, ServiceCategory
 
 
 class Command(BaseCommand):
@@ -81,6 +82,10 @@ class Command(BaseCommand):
             raise CommandError("Create active, unprivileged synthetic staff identities first.")
 
         organization = Organization.objects.create(name="Fictional Stores A")
+        ServiceCategory.objects.bulk_create(
+            ServiceCategory(organization=organization, legacy_code=code, name=name)
+            for code, name in BUILT_IN_CATEGORY_NAMES.items()
+        )
         locations = Location.objects.bulk_create(
             Location(
                 organization=organization,
