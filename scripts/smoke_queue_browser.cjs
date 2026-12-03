@@ -383,7 +383,7 @@ async function verifyTransfer(browser, page, queueUrl) {
       const body = new FormData(button.form, button);
       body.set("entry", previous.entry);
       body.set("interaction", previous.interaction);
-      return (await fetch(button.form.action, { method: "POST", body })).status;
+      return (await fetch(window.location.href, { method: "POST", body })).status;
     }, stale);
     assert.equal(staleStatus, 409);
     await returned.click();
