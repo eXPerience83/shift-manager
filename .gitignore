@@ -54,6 +54,7 @@ cover/
 
 # Translations
 *.mo
+!/src/shift_manager/locale/es/LC_MESSAGES/django.mo
 *.pot
 
 # Django stuff:

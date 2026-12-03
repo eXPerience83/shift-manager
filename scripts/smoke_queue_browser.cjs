@@ -188,6 +188,7 @@ async function smoke() {
     await page.getByText("No active tickets.", { exact: true }).waitFor();
 
     await page.goto(url.origin);
+    await page.locator(".user-menu summary").click();
     await page.getByRole("button", { name: "Sign out" }).click();
     const redirected = await page.goto(queueUrl);
     assert.equal(new URL(redirected.url()).pathname, "/sign-in/");
@@ -202,10 +203,10 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v3/icon-192.png",
-        "/assets/v3/icon-512.png",
-        "/assets/v3/shell.css",
-        "/assets/v3/shell.js",
+        "/assets/v4/icon-192.png",
+        "/assets/v4/icon-512.png",
+        "/assets/v4/shell.css",
+        "/assets/v4/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);

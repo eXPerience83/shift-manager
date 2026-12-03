@@ -4,6 +4,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from shift_manager.accounts.models import Location, LocationGrant
 from shift_manager.accounts.permissions import locations_for
@@ -66,14 +67,14 @@ def start_service(user, location_id, *, entry_id=None, immediate=False, category
     first = waiting.first()
     if immediate:
         if first is not None or entry_id is not None:
-            raise QueueConflict("Serve a waiting ticket first.")
+            raise QueueConflict(_("Serve a waiting ticket first."))
         entry = _new_entry(user, location, category)
     elif entry_id is not None:
         entry = waiting.filter(pk=entry_id).first()
     else:
         entry = first
     if entry is None:
-        raise QueueConflict("That ticket is no longer waiting.")
+        raise QueueConflict(_("That ticket is no longer waiting."))
     return Interaction.objects.create(
         entry=entry, agent=user, out_of_order=first is not None and first.pk != entry.pk
     )
@@ -86,7 +87,7 @@ def complete_service(user, location_id, *, entry_id):
         entry__location=location, entry_id=entry_id, agent=user, completed_at__isnull=True
     ).first()
     if interaction is None:
-        raise QueueConflict("That ticket has no active service assigned to you.")
+        raise QueueConflict(_("That ticket has no active service assigned to you."))
     interaction.completed_at = max(timezone.now(), interaction.started_at)
     interaction.save(update_fields=["completed_at"])
     return interaction

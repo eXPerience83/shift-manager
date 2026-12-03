@@ -1,11 +1,11 @@
 // Change the asset URL version and cache name together when editing public assets.
 const prefix = "shift-manager-static-";
-const version = prefix + "v3";
+const version = prefix + "v4";
 const assets = new Set([
-  "/assets/v3/shell.css",
-  "/assets/v3/shell.js",
-  "/assets/v3/icon-192.png",
-  "/assets/v3/icon-512.png",
+  "/assets/v4/shell.css",
+  "/assets/v4/shell.js",
+  "/assets/v4/icon-192.png",
+  "/assets/v4/icon-512.png",
 ]);
 
 self.addEventListener("install", (event) => {

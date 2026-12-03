@@ -6,6 +6,8 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.utils.crypto import constant_time_compare
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
@@ -15,27 +17,31 @@ from shift_manager.accounts.sessions import PENDING, VERIFIED, session_time
 
 
 class FactorForm(forms.Form):
-    code = forms.CharField(max_length=32, widget=forms.PasswordInput)
-    recovery = forms.BooleanField(required=False, label="Use a recovery code")
+    code = forms.CharField(
+        label=gettext_lazy("Code"),
+        max_length=32,
+        widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}),
+    )
+    recovery = forms.BooleanField(required=False, label=gettext_lazy("Use a recovery code"))
 
 
 @never_cache
 @require_http_methods(["GET", "POST"])
 def sign_in(request):
     if not request.is_secure():
-        return HttpResponse("HTTPS is required for staff sign-in.", status=403)
+        return HttpResponse(_("HTTPS is required for staff sign-in."), status=403)
     if request.user.is_authenticated:
         return redirect("home")
     form = AuthenticationForm(request, data=request.POST if request.method == "POST" else None)
     if request.method == "POST":
         if not mfa_configured():
-            return HttpResponse("Sign-in is unavailable.", status=503)
+            return HttpResponse(_("Sign-in is unavailable."), status=503)
         try:
             username = form.fields["username"].clean(request.POST.get("username"))
         except forms.ValidationError:
             username = ""
         if not allow_password_attempt(request.META.get("REMOTE_ADDR", ""), username):
-            return HttpResponse("Too many sign-in attempts. Try again shortly.", status=429)
+            return HttpResponse(_("Too many sign-in attempts. Try again shortly."), status=429)
         if form.is_valid():
             user = form.get_user()
             request.session.flush()
@@ -52,7 +58,7 @@ def sign_in(request):
 @require_http_methods(["GET", "POST"])
 def factor(request):
     if not request.is_secure():
-        return HttpResponse("HTTPS is required for staff sign-in.", status=403)
+        return HttpResponse(_("HTTPS is required for staff sign-in."), status=403)
     if request.user.is_authenticated:
         return redirect("home")
     pending = request.session.get(PENDING)
@@ -76,7 +82,7 @@ def factor(request):
                     "generation": str(generation),
                 }
                 return redirect("home")
-        form.add_error(None, "The code could not be verified.")
+        form.add_error(None, _("The code could not be verified."))
     return render(request, "accounts/factor.html", {"form": form})
 
 

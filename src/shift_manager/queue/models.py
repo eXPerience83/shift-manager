@@ -3,14 +3,15 @@
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from shift_manager.accounts.models import Location
 
 
 class QueueEntry(models.Model):
     class Category(models.TextChoices):
-        GENERAL = "general", "General enquiry"
-        COLLECTION = "collection", "Collection"
+        GENERAL = "general", _("General enquiry")
+        COLLECTION = "collection", _("Collection")
 
     location = models.ForeignKey(Location, on_delete=models.PROTECT)
     number = models.PositiveBigIntegerField()

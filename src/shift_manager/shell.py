@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from django.conf import settings
 from django.http import FileResponse
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
@@ -14,6 +15,10 @@ PUBLIC_ASSETS = {
     "icon-192.png": "image/png",
     "icon-512.png": "image/png",
 }
+
+
+def site_metadata(_request):
+    return {"app_version": settings.APP_VERSION}
 
 
 @require_safe

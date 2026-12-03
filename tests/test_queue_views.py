@@ -7,6 +7,7 @@ from django.test import Client
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.models import Interaction, QueueEntry
 
 
 @pytest.fixture
@@ -74,4 +75,53 @@ def test_queue_mutation_rejects_missing_csrf_token(signed_agent):
     path = f"/queue/{store.pk}/"
     assert client.get(path, secure=True).status_code == 200
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 403
+    assert not store.queueentry_set.exists()
+
+
+@pytest.mark.django_db
+def test_active_visits_remain_visible_beyond_queue_page(signed_agent):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"),
+        name="Synthetic North",
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    QueueEntry.objects.bulk_create(
+        QueueEntry(location=store, number=number, created_by=actor) for number in range(1, 53)
+    )
+    owned = QueueEntry.objects.get(location=store, number=52)
+    Interaction.objects.create(entry=owned, agent=actor)
+    page = client.get(f"/queue/{store.pk}/", secure=True)
+    assert page.status_code == 200
+    assert b"Complete ticket 52" in page.content
+    assert [ticket.number for ticket in page.context["page"]] == list(range(1, 51))
+    assert not page.context["can_manage_staff"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param({"action": "enqueue", "category": "invalid"}, id="invalid-form"),
+        pytest.param({"action": "finish"}, id="invalid-command"),
+    ],
+)
+def test_queue_validation_error_is_translated(signed_agent, command):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"),
+        name="Synthetic North",
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+
+    response = client.post(
+        f"/queue/{store.pk}/",
+        command,
+        secure=True,
+        headers={"Accept-Language": "es"},
+    )
+
+    assert response.status_code == 400
+    assert response.headers["Content-Language"] == "es"
+    assert "Comprueba el turno y la categoría y vuelve a intentarlo." in response.text
     assert not store.queueentry_set.exists()

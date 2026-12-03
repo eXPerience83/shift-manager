@@ -1,11 +1,14 @@
 {% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Verify your sign-in" %} · Shift Manager{% endblock %}
 {% block content %}
-<section class="panel" aria-labelledby="heading">
-  <h1 id="heading">Verify your sign-in</h1>
-  <form method="post">
+<section class="panel auth-panel stack" aria-labelledby="heading">
+  <h1 id="heading">{% translate "Verify your sign-in" %}</h1>
+  <p class="muted">{% translate "Enter your authenticator code or use a recovery code." %}</p>
+  <form method="post" class="stack">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Verify</button>
+    <button class="primary" type="submit">{% translate "Verify" %}</button>
   </form>
 </section>
 {% endblock %}

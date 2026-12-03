@@ -1,6 +1,9 @@
 """Public shell, PWA assets and health endpoints."""
 
 from django.urls import path
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
+from django.views.i18n import set_language
 
 from shift_manager import health, shell
 from shift_manager.accounts import staff
@@ -8,6 +11,7 @@ from shift_manager.accounts import views as account_views
 from shift_manager.queue import views as queue_views
 
 urlpatterns = [
+    path("language/", never_cache(require_POST(set_language)), name="set_language"),
     path("", shell.home, name="home"),
     path("sign-in/", account_views.sign_in, name="sign-in"),
     path("sign-in/verify/", account_views.factor, name="factor"),
@@ -25,7 +29,7 @@ urlpatterns = [
     path("health/live/", health.live, name="live"),
     path("health/ready/", health.ready, name="ready"),
     *(
-        path(f"assets/v3/{name}", shell.public_asset, {"name": name})
+        path(f"assets/v4/{name}", shell.public_asset, {"name": name})
         for name in shell.PUBLIC_ASSETS
     ),
 ]

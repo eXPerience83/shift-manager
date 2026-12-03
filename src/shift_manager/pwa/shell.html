@@ -1,46 +1,103 @@
+{% load i18n %}
+{% get_current_language as current_language %}
 <!doctype html>
-<html lang="en" data-theme="system">
+<html lang="{{ current_language }}" data-theme="system">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#172720">
-  <title>Shift Manager</title>
+  <meta name="theme-color" content="#143329">
+  <title>{% block title %}Shift Manager{% endblock %}</title>
   <link rel="manifest" href="{% url 'manifest' %}">
-  <link rel="icon" href="/assets/v3/icon-192.png">
-  <link rel="stylesheet" href="/assets/v3/shell.css">
-  <script src="/assets/v3/shell.js" defer></script>
+  <link rel="icon" href="/assets/v4/icon-192.png">
+  <link rel="stylesheet" href="/assets/v4/shell.css">
+  <script src="/assets/v4/shell.js" defer></script>
 </head>
 <body>
-  <a class="skip" href="#content">Skip to content</a>
-  <header class="topbar">
-    <a class="brand" href="{% url 'home' %}">
-      <img src="/assets/v3/icon-192.png" width="32" height="32" alt="">
-      Shift Manager
-    </a>
-    <div class="appearance">
-      <label for="theme">Theme</label>
-      <select id="theme">
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </div>
-  </header>
-  <main id="content" tabindex="-1">
-    {% block content %}
-    <section class="panel" aria-labelledby="heading">
-      <h1 id="heading">Shift Manager</h1>
+  <a class="skip" href="#content">{% translate "Skip to content" %}</a>
+  <div class="frame{% if not user.is_authenticated %} guest{% endif %}">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-row">
+        <a class="brand" href="{% url 'home' %}" aria-label="Shift Manager">
+          <img src="/assets/v4/icon-192.png" width="36" height="36" alt="">
+          <span>Shift Manager</span>
+        </a>
+        {% if user.is_authenticated %}
+          <button type="button" class="sidebar-toggle" aria-controls="primary-nav" aria-expanded="true" aria-label="{% translate 'Toggle navigation' %}" hidden>☰</button>
+        {% endif %}
+      </div>
       {% if user.is_authenticated %}
-      <p>You are signed in. <a href="{% url 'queue-locations' %}">Open the queue</a></p>
-      <form method="post" action="{% url 'sign-out' %}">
-        {% csrf_token %}
-        <button type="submit">Sign out</button>
-      </form>
+        <nav id="primary-nav" aria-label="{% translate 'Main navigation' %}">
+          <a href="{% url 'queue-locations' %}" {% if request.resolver_match.url_name == 'queue-locations' %}aria-current="page"{% endif %}>{% translate "Stores" %}</a>
+          {% if store %}
+            <a href="{% url 'location-queue' store.pk %}" {% if request.resolver_match.url_name == 'location-queue' %}aria-current="page"{% endif %}>{% translate "Queue" %}</a>
+            {% if can_manage_staff or request.resolver_match.url_name == 'manage-staff' %}
+              <a href="{% url 'manage-staff' store.pk %}" {% if request.resolver_match.url_name == 'manage-staff' %}aria-current="page"{% endif %}>{% translate "Manage agents" %}</a>
+            {% endif %}
+          {% endif %}
+        </nav>
       {% else %}
-      <p><a href="{% url 'sign-in' %}">Staff sign-in</a></p>
+        <div class="guest-intro">
+          <p class="eyebrow">{% translate "Store operations" %}</p>
+          <p class="guest-title">{% translate "Tickets and service" %}</p>
+        </div>
       {% endif %}
-    </section>
-    {% endblock %}
-  </main>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        {% if user.is_authenticated %}
+          <a class="active-store" href="{% url 'queue-locations' %}">{% if store %}{{ store.name }} <span aria-hidden="true">⌄</span><span class="sr"> · {% translate "Change store" %}</span>{% else %}{% translate "Choose a store" %}{% endif %}</a>
+        {% endif %}
+        <details class="user-menu">
+          <summary>{% if user.is_authenticated %}<span class="avatar" aria-hidden="true">{{ user.get_username|first|upper }}</span><span>{{ user.get_username }}</span><span class="sr">{% translate "User menu" %}</span>{% else %}{% translate "Preferences" %}{% endif %}<span aria-hidden="true">⌄</span></summary>
+          <div class="menu-panel">
+            <label for="theme">{% translate "Theme" %}</label>
+            <select id="theme">
+              <option value="system">{% translate "System" %}</option>
+              <option value="light">{% translate "Light" %}</option>
+              <option value="dark">{% translate "Dark" %}</option>
+            </select>
+            <form method="post" action="{% url 'set_language' %}">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <label for="language">{% translate "Language" %}</label>
+              <div class="actions">
+                <select id="language" name="language">
+                  <option value="en" lang="en" {% if current_language == 'en' %}selected{% endif %}>English</option>
+                  <option value="es" lang="es" {% if current_language == 'es' %}selected{% endif %}>Español</option>
+                </select>
+                <button type="submit">{% translate "Apply" %}</button>
+              </div>
+            </form>
+            {% if user.is_authenticated %}
+              <form method="post" action="{% url 'sign-out' %}">
+                {% csrf_token %}
+                <button type="submit">{% translate "Sign out" %}</button>
+              </form>
+            {% endif %}
+          </div>
+        </details>
+      </header>
+      <main id="content" tabindex="-1">
+        {% block content %}
+          <section class="panel stack" aria-labelledby="heading">
+            <p class="eyebrow">{% translate "Store operations" %}</p>
+            <h1 id="heading">Shift Manager</h1>
+            {% if user.is_authenticated %}
+              <a class="button primary" href="{% url 'queue-locations' %}">{% translate "Open the queue" %}</a>
+            {% else %}
+              <a class="button primary" href="{% url 'sign-in' %}">{% translate "Staff sign-in" %}</a>
+            {% endif %}
+          </section>
+        {% endblock %}
+      </main>
+      <footer class="footer">
+        <span>Shift Manager · {{ app_version }}</span>
+        <details class="about">
+          <summary>{% translate "About" %}</summary>
+          <p>{% translate "Shift Manager manages store queues and service tickets." %}</p>
+        </details>
+      </footer>
+    </div>
+  </div>
 </body>
 </html>
