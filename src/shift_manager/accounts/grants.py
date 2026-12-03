@@ -65,7 +65,7 @@ def manage(request, organization_id, location_id):
         request,
         "accounts/administrative_grants.html",
         {
-            "store": store,
+            "managed_store": store,
             "form": form,
             "grants": store.grants.filter(role__in=ADMIN_ROLES)
             .select_related("user")

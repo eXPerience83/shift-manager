@@ -235,6 +235,9 @@ def test_only_platform_admin_can_manage_roles_for_existing_identities(organizati
     assert old.get(_role_url(north), secure=True).status_code == 200
     assert old.post(_role_url(north), form, secure=True).status_code == 403
     client = sign_in(root)
+    roles_page = client.get(_role_url(north), secure=True)
+    assert roles_page.status_code == 200
+    assert f'href="/queue/{north.pk}/"'.encode() not in roles_page.content
     assert (
         client.post(
             f"/organizations/{parent.pk}/stores/{outside.pk}/roles/", form, secure=True
