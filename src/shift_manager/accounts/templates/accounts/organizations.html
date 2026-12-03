@@ -1,0 +1,23 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Organizations" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{% translate "Organizations" %}</h1>
+</header>
+<ul class="location-list">
+  {% for organization in organizations %}
+    <li><a class="panel store-card" href="{% url 'platform-stores' organization.pk %}"><strong>{{ organization.name }}</strong></a></li>
+  {% empty %}
+    <li class="panel">{% translate "There are no organizations." %}</li>
+  {% endfor %}
+</ul>
+<section class="panel">
+  <h2>{% translate "Add organization" %}</h2>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Save organization" %}</button>
+  </form>
+</section>
+{% endblock %}

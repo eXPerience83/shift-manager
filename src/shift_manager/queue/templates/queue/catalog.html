@@ -9,7 +9,7 @@
     <a href="{% url 'organization-catalog' organization.pk %}">{% translate "Back to category catalog" %}</a>
   {% else %}
     <h1>{% translate "Category catalog" %}</h1>
-    <a href="{% url 'category-catalogs' %}">{% translate "Category catalogs" %}</a>
+    <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
   {% endif %}
 </header>
 {% if not category_id %}

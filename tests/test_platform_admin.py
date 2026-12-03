@@ -147,3 +147,58 @@ def test_catalog_write_rechecks_factor_after_the_request_was_authenticated(organ
     with pytest.raises(PermissionDenied):
         catalog(request, parent.pk)
     assert not ServiceCategory.objects.filter(organization=parent).exists()
+
+
+@pytest.mark.django_db
+def test_only_platform_admin_can_create_organizations_and_stores(organizations):
+    parent, other = organizations
+    admin = User.objects.create_user(username="synthetic-location-admin")
+    LocationGrant.objects.create(
+        user=admin,
+        location=Location.objects.create(organization=other, name="Existing store"),
+        role=LocationGrant.Role.LOCATION_ADMIN,
+    )
+    local = sign_in(admin)
+    path = f"/organizations/{parent.pk}/"
+    assert local.get("/organizations/", secure=True).status_code == 404
+    assert local.post("/organizations/", {"name": "Denied"}, secure=True).status_code == 404
+    assert (
+        local.post(path, {"name": "Denied", "timezone_name": "UTC"}, secure=True).status_code == 404
+    )
+
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    old = sign_in(root, age=301)
+    assert old.get(path, secure=True).status_code == 200
+    assert (
+        old.post(path, {"name": "Expired", "timezone_name": "UTC"}, secure=True).status_code == 403
+    )
+    client = sign_in(root)
+    response = client.post("/organizations/", {"name": "Synthetic New"}, secure=True)
+    created = Organization.objects.get(name="Synthetic New")
+    assert response.status_code == 302 and response.url == f"/organizations/{created.pk}/"
+    assert client.post("/organizations/", {"name": "Synthetic New"}, secure=True).status_code == 400
+    assert (
+        client.post(path, {"name": "North", "timezone_name": "Invalid"}, secure=True).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            path,
+            {"name": "North", "timezone_name": "Europe/Madrid", "organization": other.pk},
+            secure=True,
+        ).status_code
+        == 302
+    )
+    north = Location.objects.get(name="North")
+    assert north.organization == parent and north.timezone_name == "Europe/Madrid"
+    assert (
+        client.post(path, {"name": "North", "timezone_name": "UTC"}, secure=True).status_code == 400
+    )
+    assert (
+        client.post(
+            f"/organizations/{other.pk}/", {"name": "North", "timezone_name": "UTC"}, secure=True
+        ).status_code
+        == 302
+    )
+    assert not LocationGrant.objects.filter(location=north).exists()
+    assert client.get(f"/queue/{north.pk}/", secure=True).status_code == 403

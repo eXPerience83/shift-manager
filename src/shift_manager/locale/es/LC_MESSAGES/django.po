@@ -327,8 +327,8 @@ msgstr "¿Traspasar ahora el turno %(number)s al comercial seleccionado?"
 msgid "The active intervention changed. Update the queue and try again."
 msgstr "La intervención activa ha cambiado. Actualiza la cola y vuelve a intentarlo."
 
-msgid "Category catalogs"
-msgstr "Catálogos de categorías"
+msgid "Organizations"
+msgstr "Organizaciones"
 
 msgid "Category catalog"
 msgstr "Catálogo de categorías"
@@ -363,8 +363,38 @@ msgstr "Inactiva"
 msgid "Select a valid category."
 msgstr "Selecciona una categoría válida."
 
-msgid "Sign out and sign back in to manage categories."
-msgstr "Cierra la sesión y vuelve a iniciarla para gestionar categorías."
+msgid "Sign out and sign back in to change platform settings."
+msgstr "Cierra la sesión y vuelve a iniciarla para cambiar la configuración de la plataforma."
 
 msgid "This organization already has a category with this name."
 msgstr "Esta organización ya tiene una categoría con ese nombre."
+
+msgid "Time zone"
+msgstr "Zona horaria"
+
+msgid "Use an IANA time zone such as Europe/Madrid or UTC."
+msgstr "Usa una zona horaria IANA, como Europe/Madrid o UTC."
+
+msgid "An organization with this name already exists."
+msgstr "Ya existe una organización con ese nombre."
+
+msgid "This organization already has a store with this name."
+msgstr "Esta organización ya tiene una tienda con ese nombre."
+
+msgid "Add organization"
+msgstr "Añadir organización"
+
+msgid "Save organization"
+msgstr "Guardar organización"
+
+msgid "Organization stores"
+msgstr "Tiendas de la organización"
+
+msgid "This organization has no stores."
+msgstr "Esta organización no tiene tiendas."
+
+msgid "Add store"
+msgstr "Añadir tienda"
+
+msgid "Save store"
+msgstr "Guardar tienda"
