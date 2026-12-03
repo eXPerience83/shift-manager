@@ -96,3 +96,32 @@ def test_active_visits_remain_visible_beyond_queue_page(signed_agent):
     assert b"Complete ticket 52" in page.content
     assert [ticket.number for ticket in page.context["page"]] == list(range(1, 51))
     assert not page.context["can_manage_staff"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param({"action": "enqueue", "category": "invalid"}, id="invalid-form"),
+        pytest.param({"action": "finish"}, id="invalid-command"),
+    ],
+)
+def test_queue_validation_error_is_translated(signed_agent, command):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"),
+        name="Synthetic North",
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+
+    response = client.post(
+        f"/queue/{store.pk}/",
+        command,
+        secure=True,
+        headers={"Accept-Language": "es"},
+    )
+
+    assert response.status_code == 400
+    assert response.headers["Content-Language"] == "es"
+    assert "Comprueba el turno y la categoría y vuelve a intentarlo." in response.text
+    assert not store.queueentry_set.exists()

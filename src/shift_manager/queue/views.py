@@ -7,7 +7,7 @@ from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.utils.translation import gettext_lazy
+from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
@@ -65,11 +65,11 @@ def location_queue(request, location_id):
             except QueueConflict as error:
                 status, problem = 409, str(error)
             except ValidationError:
-                status, problem = 400, "Check the ticket and category, then try again."
+                status, problem = 400, gettext("Check the ticket and category, then try again.")
             else:
                 return redirect("location-queue", location_id=location_id)
         else:
-            status, problem = 400, "Check the ticket and category, then try again."
+            status, problem = 400, gettext("Check the ticket and category, then try again.")
 
     active = entries.filter(Q(interaction__isnull=True) | Q(interaction__completed_at__isnull=True))
     user = request.user
