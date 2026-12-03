@@ -312,3 +312,18 @@ if (connection) {
   showConnection();
   schedule();
 }
+
+const visitForm = document.querySelector("[data-visit-form]");
+if (visitForm) {
+  const customer = visitForm.elements.customer_type;
+  const documentType = visitForm.elements.document_type;
+  const businessOnly = documentType?.querySelector('option[value="cif"]');
+  if (businessOnly) {
+    const updateDocumentTypes = () => {
+      businessOnly.disabled = customer?.value !== "business";
+      if (businessOnly.disabled && documentType.value === "cif") documentType.value = "";
+    };
+    customer?.addEventListener("change", updateDocumentTypes);
+    updateDocumentTypes();
+  }
+}

@@ -161,11 +161,13 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         "can_create": not roles.isdisjoint(QUEUE_CREATE_ROLES),
         "can_manage_staff": Role.LOCATION_ADMIN in roles,
         "can_serve": can_serve,
+        "can_choose_category": "category" not in store.organization.hidden_visit_fields,
         "categories": (
             ServiceCategory.objects.filter(
                 organization_id=store.organization_id, active=True
             ).order_by("name", "pk")
-            if not roles.isdisjoint(QUEUE_CREATE_ROLES)
+            if "category" not in store.organization.hidden_visit_fields
+            and not roles.isdisjoint(QUEUE_CREATE_ROLES)
             else ()
         ),
     }

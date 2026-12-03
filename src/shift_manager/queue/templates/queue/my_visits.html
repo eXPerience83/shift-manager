@@ -1,0 +1,34 @@
+{% extends "shell.html" %}
+{% load i18n tz %}
+{% block title %}{% translate "My completed interventions" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ store.name }}</p>
+  <h1>{% translate "My completed interventions" %}</h1>
+  <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
+  {% if show_follow_up %}
+    {% if pending %}
+      <a href="{% url 'my-visits' store.pk %}">{% translate "All completed interventions" %}</a>
+    {% else %}
+      <a href="?pending=1">{% translate "Follow-up pending" %}</a>
+    {% endif %}
+  {% endif %}
+</header>
+<ul class="location-list">
+  {% for intervention in page %}
+    <li class="panel">
+      <a href="{% url 'my-visit' store.pk intervention.pk %}">{% blocktranslate with number=intervention.entry.number %}Ticket {{ number }}{% endblocktranslate %}</a>
+      · {{ intervention.ended_at|timezone:store_timezone }}
+      {% if intervention.transferred %}· {% translate "Transferred" %}{% endif %}
+    </li>
+  {% empty %}
+    <li class="panel">{% translate "No interventions match this view." %}</li>
+  {% endfor %}
+</ul>
+{% if page.has_other_pages %}
+<nav aria-label="{% translate 'Ticket pages' %}">
+  {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if pending %}&amp;pending=1{% endif %}">{% translate "Previous" %}</a>{% endif %}
+  {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if pending %}&amp;pending=1{% endif %}">{% translate "Next" %}</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

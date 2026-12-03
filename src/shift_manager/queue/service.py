@@ -7,7 +7,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
-from shift_manager.accounts.models import Location, LocationGrant, User
+from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.queue.models import (
     BUILT_IN_CATEGORY_NAMES,
@@ -61,6 +61,11 @@ def entries_for(user, location_id):
 def _new_entry(user, location, category):
     selected = None
     if category:
+        organization = Organization.objects.select_for_update(no_key=True).get(
+            pk=location.organization_id
+        )
+        if "category" in organization.hidden_visit_fields:
+            raise ValidationError(_("Select a valid category."))
         categories = ServiceCategory.objects.select_for_update(no_key=True).filter(
             organization_id=location.organization_id, active=True
         )

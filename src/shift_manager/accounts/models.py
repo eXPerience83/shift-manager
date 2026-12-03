@@ -15,6 +15,7 @@ class User(AbstractUser):
 
 class Organization(models.Model):
     name = models.CharField(max_length=120, unique=True)
+    hidden_visit_fields = models.JSONField(default=list, blank=True)
 
     def __str__(self):
         return self.name

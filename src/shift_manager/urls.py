@@ -8,7 +8,7 @@ from django.views.i18n import set_language
 from shift_manager import health, shell
 from shift_manager.accounts import grants, platform, staff
 from shift_manager.accounts import views as account_views
-from shift_manager.queue import catalog
+from shift_manager.queue import catalog, details
 from shift_manager.queue import views as queue_views
 
 urlpatterns = [
@@ -29,6 +29,11 @@ urlpatterns = [
         grants.revoke,
         name="revoke-platform-role",
     ),
+    path(
+        "organizations/<int:organization_id>/visit-fields/",
+        details.configure_fields,
+        name="visit-fields",
+    ),
     path("catalogs/", catalog.catalog_index, name="category-catalogs"),
     path("catalogs/<int:organization_id>/", catalog.catalog, name="organization-catalog"),
     path(
@@ -43,12 +48,23 @@ urlpatterns = [
         staff.revoke_agent,
         name="revoke-agent",
     ),
+    path(
+        "queue/<int:location_id>/visits/<int:entry_id>/<int:interaction_id>/close/",
+        details.close_with_details,
+        name="close-visit-details",
+    ),
+    path("queue/<int:location_id>/visits/", details.my_visits, name="my-visits"),
+    path(
+        "queue/<int:location_id>/visits/<int:interaction_id>/",
+        details.my_visits,
+        name="my-visit",
+    ),
     path("manifest.webmanifest", shell.manifest, name="manifest"),
     path("service-worker.js", shell.worker, name="service-worker"),
     path("health/live/", health.live, name="live"),
     path("health/ready/", health.ready, name="ready"),
     *(
-        path(f"assets/v8/{name}", shell.public_asset, {"name": name})
+        path(f"assets/v9/{name}", shell.public_asset, {"name": name})
         for name in shell.PUBLIC_ASSETS
     ),
 ]

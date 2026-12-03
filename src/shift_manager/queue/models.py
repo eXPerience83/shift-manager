@@ -130,3 +130,38 @@ class Interaction(models.Model):
 
     def __str__(self):
         return f"Service interaction for entry {self.entry_id}"
+
+
+class VisitDetails(models.Model):
+    """Optional data that can be removed without deleting a visit or its interventions."""
+
+    class CustomerType(models.TextChoices):
+        RESIDENTIAL = "residential", _("Residential")
+        BUSINESS = "business", _("Business")
+
+    class DocumentType(models.TextChoices):
+        DNI = "dni", "DNI"
+        NIE = "nie", "NIE"
+        CIF = "cif", "CIF"
+
+    entry = models.OneToOneField(QueueEntry, on_delete=models.CASCADE, related_name="details")
+    customer_type = models.CharField(max_length=11, choices=CustomerType.choices, blank=True)
+    customer_name = models.CharField(max_length=160, blank=True)
+    document_type = models.CharField(max_length=3, choices=DocumentType.choices, blank=True)
+    document_number = models.CharField(max_length=40, blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    email = models.EmailField(blank=True)
+    notes = models.TextField(max_length=2000, blank=True)
+    follow_up = models.BooleanField(default=False)
+    next_contact = models.DateField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(document_type="cif") | models.Q(customer_type="business"),
+                name="visit_cif_only_for_business",
+            )
+        ]
+
+    def __str__(self):
+        return f"Details for ticket {self.entry_id}"

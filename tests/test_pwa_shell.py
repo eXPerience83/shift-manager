@@ -32,18 +32,18 @@ def test_manifest_icons_and_public_asset_allowlist():
     assert data["start_url"] == "/"
     assert data["display"] == "standalone"
     assert [icon["src"] for icon in data["icons"]] == [
-        "/assets/v8/icon-192.png",
-        "/assets/v8/icon-512.png",
+        "/assets/v9/icon-192.png",
+        "/assets/v9/icon-512.png",
     ]
     for asset in (
-        "/assets/v8/shell.css",
-        "/assets/v8/shell.js",
-        "/assets/v8/icon-192.png",
-        "/assets/v8/icon-512.png",
+        "/assets/v9/shell.css",
+        "/assets/v9/shell.js",
+        "/assets/v9/icon-192.png",
+        "/assets/v9/icon-512.png",
     ):
         assert asset.encode() in worker_content
-    assert b'const version = prefix + "v8";' in worker_content
-    for asset in ("/assets/v8/shell.css", "/assets/v8/shell.js", "/assets/v8/icon-192.png"):
+    assert b'const version = prefix + "v9";' in worker_content
+    for asset in ("/assets/v9/shell.css", "/assets/v9/shell.js", "/assets/v9/icon-192.png"):
         assert asset.encode() in shell_content
 
     for icon in data["icons"]:
@@ -55,8 +55,8 @@ def test_manifest_icons_and_public_asset_allowlist():
         size = int.from_bytes(png[16:20])
         assert icon["sizes"] == f"{size}x{size}"
 
-    assert client.get("/assets/v8/shell.html").status_code == 404
-    assert client.get("/assets/v8/worker.js").status_code == 404
+    assert client.get("/assets/v9/shell.html").status_code == 404
+    assert client.get("/assets/v9/worker.js").status_code == 404
     assert client.get("/assets/v3/shell.css").status_code == 404
 
 

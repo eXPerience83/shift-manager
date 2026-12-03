@@ -108,3 +108,7 @@ refuses to discard customized categories or historical labels.
 The administrative-role migration labels prior store grant audit events as agent events.
 After an administrative role change has been audited, the migration refuses downgrade to
 a schema that cannot preserve which role changed.
+
+Optional visit details are stored separately from operational visits and interventions.
+A database downgrade refuses to drop the optional details table once it contains data.
+Retain those records using a compatible version or a separately reviewed recovery procedure.
