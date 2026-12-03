@@ -1,12 +1,16 @@
 """Verify catalog administration, activation and the immutable ticket label."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from cryptography.fernet import Fernet
 from django.core.exceptions import PermissionDenied
+from django.db import OperationalError, connection, connections, transaction
+from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, RequestFactory
 
 from shift_manager.accounts.factors import enroll
-from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.models import Factor, Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.catalog import catalog
 from shift_manager.queue.models import QueueEntry, ServiceCategory
@@ -147,3 +151,84 @@ def test_catalog_write_rechecks_factor_after_the_request_was_authenticated(organ
     with pytest.raises(PermissionDenied):
         catalog(request, parent.pk)
     assert not ServiceCategory.objects.filter(organization=parent).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_catalog_postgresql_lock_excludes_concurrent_enrollment(organizations):
+    assert connection.vendor == "postgresql"
+    org, _ = organizations
+    actor = User.objects.create_user(username="synthetic-superadmin", is_superuser=True)
+    client = sign_in(actor)
+    original = Factor.objects.get(user=actor).generation
+    request = RequestFactory().post("/", {"name": "<b>Synthetic</b>", "active": "on"}, secure=True)
+    request.user, request.session = actor, client.session
+
+    def replace_factor_while_catalog_transaction_is_open():
+        try:
+            with pytest.raises(OperationalError) as failure, transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("SET LOCAL lock_timeout = '300ms'")
+                enroll(actor)
+            assert failure.value.__cause__.sqlstate == "55P03"
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as pool, transaction.atomic():
+        assert catalog(request, org.pk).status_code == 302
+        pool.submit(replace_factor_while_catalog_transaction_is_open).result(timeout=8)
+
+    assert Factor.objects.get(user=actor).generation == original
+    page = client.get(f"/catalogs/{org.pk}/", secure=True)
+    assert b"&lt;b&gt;Synthetic&lt;/b&gt;" in page.content
+    assert b"<b>Synthetic</b>" not in page.content
+    enroll(actor)
+    assert Factor.objects.get(user=actor).generation != original
+    assert ServiceCategory.objects.filter(organization=org, name="<b>Synthetic</b>").exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("change", ["custom", "rename", "disable", "historical_label"])
+def test_category_downgrade_refuses_loss_and_rolls_back(organizations, change):
+    org, _ = organizations
+    store = Location.objects.create(organization=org, name="Synthetic Store")
+    actor = User.objects.create_user(username="synthetic-agent")
+    general = ServiceCategory.objects.create(
+        organization=org, name="General enquiry", legacy_code="general"
+    )
+    collection = ServiceCategory.objects.create(
+        organization=org, name="Collection", legacy_code="collection"
+    )
+    QueueEntry.objects.create(
+        location=store,
+        created_by=actor,
+        number=1,
+        category_label=general.name,
+        service_category=general,
+    )
+    changed_ticket = QueueEntry.objects.create(
+        location=store,
+        created_by=actor,
+        number=2,
+        category_label=collection.name,
+        service_category=collection,
+    )
+    if change == "custom":
+        ServiceCategory.objects.create(organization=org, name="New category")
+    elif change == "rename":
+        collection.name = "Renamed"
+        collection.save(update_fields=["name"])
+    elif change == "disable":
+        collection.active = False
+        collection.save(update_fields=["active"])
+    else:
+        changed_ticket.category_label = "Historical wording"
+        changed_ticket.save(update_fields=["category_label"])
+    events = QueueEntry.objects.order_by("pk")
+    categories = ServiceCategory.objects.order_by("pk")
+    before = list(events.values()), list(categories.values())
+    with pytest.raises(RuntimeError, match="Restore a pre-migration backup"):
+        MigrationExecutor(connection).migrate([("queue", "0003_successive_interactions")])
+    assert (list(events.values()), list(categories.values())) == before
+    assert ("queue", "0004_organization_categories") in MigrationExecutor(
+        connection
+    ).loader.applied_migrations
