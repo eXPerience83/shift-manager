@@ -1,0 +1,29 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Daily operations" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ store.name }}</p>
+  <h1>{% translate "Daily operations" %}</h1>
+  <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
+</header>
+<section class="panel">
+  <form method="get" class="stack">
+    {{ form.as_p }}
+    <button class="button" type="submit">{% translate "View report" %}</button>
+  </form>
+  {% if day %}
+    <h2>{% if own %}{% translate "My interventions" %}{% else %}{% translate "Store activity" %}{% endif %}</h2>
+    <p>{{ day }} · {{ store.timezone_name }}</p>
+    <dl>
+      {% if visits %}
+        <dt>{% translate "Completed visits" %}</dt><dd>{{ visits.completed }}</dd>
+        <dt>{% translate "Average initial wait" %}</dt><dd>{{ visits.initial_wait|default_if_none:"—" }}</dd>
+        <dt>{% translate "Average wait after rejoining" %}</dt><dd>{{ visits.rejoin_wait|default_if_none:"—" }}</dd>
+      {% endif %}
+      <dt>{% translate "Completed interventions" %}</dt><dd>{{ timings.count }}</dd>
+      <dt>{% translate "Average intervention time" %}</dt><dd>{{ timings.duration|default_if_none:"—" }}</dd>
+    </dl>
+  {% endif %}
+</section>
+{% endblock %}

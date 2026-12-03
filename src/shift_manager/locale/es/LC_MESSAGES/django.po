@@ -550,3 +550,36 @@ msgstr "Marcar seguimiento como resuelto"
 
 msgid "The visit could not be loaded or updated. Try again."
 msgstr "No se pudo cargar o actualizar la atención. Vuelve a intentarlo."
+
+msgid "Report date"
+msgstr "Fecha del informe"
+
+msgid "Only my interventions"
+msgstr "Solo mis intervenciones"
+
+msgid "Daily operations"
+msgstr "Operativa diaria"
+
+msgid "View report"
+msgstr "Ver informe"
+
+msgid "My interventions"
+msgstr "Mis intervenciones"
+
+msgid "Store activity"
+msgstr "Actividad de la tienda"
+
+msgid "Completed visits"
+msgstr "Visitas finalizadas"
+
+msgid "Average initial wait"
+msgstr "Espera inicial media"
+
+msgid "Average wait after rejoining"
+msgstr "Espera media tras la reincorporación"
+
+msgid "Completed interventions"
+msgstr "Intervenciones finalizadas"
+
+msgid "Average intervention time"
+msgstr "Duración media de la intervención"
