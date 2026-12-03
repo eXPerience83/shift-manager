@@ -9,10 +9,15 @@
 </header>
 <ul class="location-list">
   {% for location in locations %}
-    <li><a class="panel store-card" href="{% url 'location-queue' location.pk %}">
-      <strong>{{ location.name }}</strong>
-      <span class="muted">{{ location.organization.name }} <span aria-hidden="true">· {% translate "Open queue" %} →</span></span>
-    </a></li>
+    <li class="stack">
+      <a class="panel store-card" href="{% url 'location-queue' location.pk %}">
+        <strong>{{ location.name }}</strong>
+        <span class="muted">{{ location.organization.name }} <span aria-hidden="true">· {% translate "Open queue" %} →</span></span>
+      </a>
+      {% if location.can_manage_staff %}
+        <a class="button" href="{% url 'manage-staff' location.pk %}" aria-label="{% translate 'Manage agents' %} · {{ location.name }}">{% translate "Manage agents" %}</a>
+      {% endif %}
+    </li>
   {% empty %}
     <li class="panel">{% translate "No locations are assigned to your account." %}</li>
   {% endfor %}

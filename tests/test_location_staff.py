@@ -112,3 +112,25 @@ def test_staff_changes_require_recent_mfa(local_admin):
     assert client.get(path, secure=True).status_code == 200
     assert client.post(path, {}, secure=True).status_code == 403
     assert not LocationGrantEvent.objects.exists()
+
+
+@pytest.mark.django_db
+def test_store_selector_links_only_to_scoped_staff_administration(local_admin):
+    client, actor = local_admin
+    org = Organization.objects.create(name="Fictional Stores")
+    managed = Location.objects.create(organization=org, name="Synthetic North")
+    read_only = Location.objects.create(organization=org, name="Synthetic South")
+    unassigned = Location.objects.create(organization=org, name="Synthetic Control")
+    LocationGrant.objects.create(
+        user=actor, location=managed, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    LocationGrant.objects.create(
+        user=actor, location=read_only, role=LocationGrant.Role.COORDINATOR
+    )
+    response = client.get("/queue/", secure=True, headers={"Accept-Language": "es"})
+    assert response.status_code == 200
+    assert f'href="/queue/{managed.pk}/staff/"' in response.text
+    assert "Gestionar comerciales · Synthetic North" in response.text
+    assert f'href="/queue/{read_only.pk}/"' in response.text
+    assert f'href="/queue/{read_only.pk}/staff/"' not in response.text
+    assert f'href="/queue/{unassigned.pk}/"' not in response.text
