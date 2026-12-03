@@ -13,9 +13,10 @@ def test_successive_interactions_migration_preserves_existing_rows():
     previous = ("queue", "0002_inactive_tickets")
     latest = ("queue", "0003_successive_interactions")
     executor = MigrationExecutor(connection)
-    executor.migrate([previous])
+    old_targets = [previous, ("accounts", "0005_location_timezone")]
+    executor.migrate(old_targets)
     try:
-        apps = executor.loader.project_state([previous]).apps
+        apps = executor.loader.project_state(old_targets).apps
         organization = apps.get_model("accounts", "Organization").objects.create(name="Synthetic")
         store = apps.get_model("accounts", "Location").objects.create(
             organization=organization, name="Synthetic North"
@@ -59,9 +60,10 @@ def test_category_migration_retains_optional_labels_and_organization_identity():
     previous = ("queue", "0003_successive_interactions")
     latest = ("queue", "0004_organization_categories")
     executor = MigrationExecutor(connection)
-    executor.migrate([previous])
+    old_targets = [previous, ("accounts", "0005_location_timezone")]
+    executor.migrate(old_targets)
     try:
-        apps = executor.loader.project_state([previous]).apps
+        apps = executor.loader.project_state(old_targets).apps
         organizations = apps.get_model("accounts", "Organization")
         locations = apps.get_model("accounts", "Location")
         entries = apps.get_model("queue", "QueueEntry")
