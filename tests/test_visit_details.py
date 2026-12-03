@@ -202,3 +202,83 @@ def test_downgrade_preserves_field_visibility(scenario):
         restore.migrate(restore.loader.graph.leaf_nodes())
     organization.refresh_from_db()
     assert organization.hidden_visit_fields == ["email"]
+
+
+@pytest.mark.django_db
+def test_search_uses_only_visible_customer_details_on_own_closures(scenario):
+    store, _, actor, colleague = scenario
+    client = sign_in(actor)
+    other_client = sign_in(colleague)
+    visits = []
+    for user, browser in [(actor, client), (colleague, other_client)]:
+        visit = enqueue(user, store.pk)
+        intervention = start_service(user, store.pk)
+        close = reverse("close-visit-details", args=[store.pk, visit.pk, intervention.pk])
+        data = {
+            "customer_name": "Synthetic Example",
+            "document_number": "FICTICIO-42",
+            "phone": "+000123456",
+            "email": "lookup@example.invalid",
+        }
+        assert browser.post(close, data, secure=True).status_code == 302
+        visits.append(intervention)
+    path = reverse("my-visits", args=[store.pk])
+    own, other = (reverse("my-visit", args=[store.pk, visit.pk]).encode() for visit in visits)
+    for term in ("synthetic example", "FICTICIO-42", "123456", "lookup@example.invalid"):
+        result = client.post(path, {"customer": term}, secure=True)
+        assert result.status_code == 200
+        assert own in result.content
+        assert other not in result.content
+        assert "no-store" in result.headers["Cache-Control"]
+        assert not result.wsgi_request.GET
+    assert b"Synthetic Example" not in client.get(path, secure=True).content
+    assert client.post(path, {"customer": "x"}, secure=True).status_code == 400
+    organization = store.organization
+    organization.hidden_visit_fields = ["email"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert own not in client.post(path, {"customer": "lookup@"}, secure=True).content
+    organization.hidden_visit_fields = ["customer_name", "document_number", "phone", "email"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert client.post(path, {"customer": "Synthetic"}, secure=True).status_code == 404
+
+
+@pytest.mark.django_db
+def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(scenario):
+    store, _, actor, colleague = scenario
+    client = sign_in(actor)
+    unauthorized = sign_in(colleague)
+    ticket = enqueue(actor, store.pk)
+    intervention = start_service(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    assert (
+        client.post(close, {"follow_up": "on", "notes": "Synthetic"}, secure=True).status_code
+        == 302
+    )
+    detail = reverse("my-visit", args=[store.pk, intervention.pk])
+    pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
+    reschedule = {"action": "reschedule", "next_contact": "2027-01-19"}
+    assert unauthorized.post(detail, reschedule, secure=True).status_code == 404
+    assert client.post(detail, {**reschedule, "next_contact": "99"}, secure=True).status_code == 400
+    assert client.post(detail, reschedule, secure=True).status_code == 302
+    assert ticket.details.next_contact.isoformat() == "2027-01-19"
+    assert detail.encode() in client.get(pending, secure=True).content
+
+    organization = store.organization
+    organization.hidden_visit_fields = ["next_contact"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert client.post(detail, reschedule, secure=True).status_code == 400
+    assert b'name="next_contact"' not in client.get(detail, secure=True).content
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert client.post(detail, {"action": "resolve"}, secure=True).status_code == 404
+    organization.hidden_visit_fields = []
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert client.post(detail, {"action": "resolve"}, secure=True).status_code == 302
+    ticket.details.refresh_from_db()
+    assert not ticket.details.follow_up
+    assert ticket.details.next_contact is None
+    assert ticket.details.notes == "Synthetic"
+    assert detail.encode() not in client.get(pending, secure=True).content
+    assert client.post(detail, reschedule, secure=True).status_code == 404
+    LocationGrant.objects.filter(user=actor, location=store).delete()
+    assert client.post(detail, reschedule, secure=True).status_code == 403

@@ -14,11 +14,25 @@
     {% endif %}
   {% endif %}
 </header>
+{% if search %}
+<section class="panel">
+  <form id="visit-search" method="post" action="{% url 'my-visits' store.pk %}{% if pending %}?pending=1{% endif %}" class="stack">
+    {% csrf_token %}
+    {{ search.as_p }}
+    <button class="button" type="submit">{% translate "Search visits" %}</button>
+    {% if searching %}
+      <a href="{% url 'my-visits' store.pk %}{% if pending %}?pending=1{% endif %}">{% translate "Clear search" %}</a>
+    {% endif %}
+  </form>
+</section>
+{% endif %}
 <ul class="location-list">
   {% for intervention in page %}
     <li class="panel">
       <a href="{% url 'my-visit' store.pk intervention.pk %}">{% blocktranslate with number=intervention.entry.number %}Ticket {{ number }}{% endblocktranslate %}</a>
       · {{ intervention.ended_at|timezone:store_timezone }}
+      {% if show_customer_name and intervention.entry.details.customer_name %}· {{ intervention.entry.details.customer_name }}{% endif %}
+      {% if show_next_contact and intervention.entry.details.next_contact %}· {% translate "Next contact date" %}: {{ intervention.entry.details.next_contact }}{% endif %}
       {% if intervention.transferred %}· {% translate "Transferred" %}{% endif %}
     </li>
   {% empty %}
@@ -27,8 +41,13 @@
 </ul>
 {% if page.has_other_pages %}
 <nav aria-label="{% translate 'Ticket pages' %}">
+  {% if searching %}
+    {% if page.has_previous %}<button class="button" type="submit" form="visit-search" name="page" value="{{ page.previous_page_number }}">{% translate "Previous" %}</button>{% endif %}
+    {% if page.has_next %}<button class="button" type="submit" form="visit-search" name="page" value="{{ page.next_page_number }}">{% translate "Next" %}</button>{% endif %}
+  {% else %}
   {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if pending %}&amp;pending=1{% endif %}">{% translate "Previous" %}</a>{% endif %}
   {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if pending %}&amp;pending=1{% endif %}">{% translate "Next" %}</a>{% endif %}
+  {% endif %}
 </nav>
 {% endif %}
 {% endblock %}
