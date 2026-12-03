@@ -36,6 +36,12 @@ class MFASessionMiddleware:
                 ).exists()
             ):
                 logout(request)
-            elif now - marker["seen"] >= 30:
-                request.session[VERIFIED] = {**marker, "seen": now}
         return self.get_response(request)
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        # A background queue read must not keep an unattended session alive.
+        if request.resolver_match.url_name != "queue-snapshot":
+            marker = request.session.get(VERIFIED)
+            now = session_time()
+            if marker and request.user.is_authenticated and now - marker["seen"] >= 30:
+                request.session[VERIFIED] = {**marker, "seen": now}

@@ -62,27 +62,125 @@ if (toggle) {
 
 const connection = document.querySelector("[data-connection]");
 if (connection) {
+  const snapshot = document.querySelector("[data-queue-snapshot]");
+  const endpoint = new URL(connection.dataset.snapshotUrl, location.href);
+  const page = new URL(location.href).searchParams.get("page");
+  if (page !== null) endpoint.searchParams.set("page", page);
+
   let needsRefresh = !navigator.onLine;
+  let submitting = false;
+  let timer;
+  let pending;
+  let wake = false;
+  const visibleOnline = () => !document.hidden && navigator.onLine;
   const showConnection = () => {
-    const offline = !navigator.onLine;
-    needsRefresh ||= offline;
     connection.hidden = !needsRefresh;
-    connection.textContent = offline ? connection.dataset.offline : connection.dataset.reconnected;
-    for (const control of document.querySelectorAll("[data-queue-write] button")) {
+    const message = navigator.onLine ? connection.dataset.reconnected : connection.dataset.offline;
+    if (connection.textContent !== message) connection.textContent = message;
+    for (const control of snapshot.querySelectorAll("[data-queue-write] button")) {
       control.disabled = needsRefresh;
     }
   };
-  document.addEventListener("submit", (event) => {
-    if (event.target.matches("[data-queue-write]") && (needsRefresh || !navigator.onLine)) {
-      event.preventDefault();
+
+  function schedule(delay = 15_000 + Math.random() * 5_000) {
+    clearTimeout(timer);
+    if (!pending && !submitting && visibleOnline()) timer = setTimeout(refresh, delay);
+  }
+
+  async function refresh() {
+    if (pending || submitting || !visibleOnline()) return;
+    wake = false;
+    const controller = new AbortController();
+    pending = controller;
+    const timeout = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const response = await fetch(endpoint, {
+        cache: "no-store",
+        mode: "same-origin",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      if (response.type === "opaqueredirect" || response.status === 403) {
+        // Use the full queue URL so sign-in returns to the page, not the fragment.
+        submitting = true;
+        location.replace(snapshot.querySelector("[data-queue-refresh]").href);
+        return;
+      }
+      if (!response.ok) throw new Error("Queue refresh failed");
+      const html = await response.text();
+      if (controller.signal.aborted || !visibleOnline()) return;
+      const view = new DOMParser().parseFromString(html, "text/html");
+      const current = snapshot.querySelectorAll("[data-queue-region]");
+      const incoming = view.querySelectorAll("[data-queue-snapshot] [data-queue-region]");
+      if (incoming.length !== current.length) throw new Error("Invalid queue snapshot");
+
+      // Django masks the same token differently on each render. Use the existing
+      // page token for comparison so unchanged forms keep their DOM state.
+      const token = document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      for (const input of view.querySelectorAll('input[name="csrfmiddlewaretoken"]')) {
+        input.setAttribute("value", token);
+      }
+      for (const [index, region] of current.entries()) {
+        if (
+          (needsRefresh || !region.matches(":focus-within, :has(:active)")) &&
+          !region.isEqualNode(incoming[index])
+        ) {
+          region.replaceWith(incoming[index]);
+        }
+      }
+      needsRefresh = false;
+    } catch {
+      if (!controller.signal.aborted || (visibleOnline() && !submitting)) needsRefresh = true;
+    } finally {
+      clearTimeout(timeout);
+      pending = undefined;
       showConnection();
+      schedule(wake ? 0 : undefined);
     }
+  }
+
+  document.addEventListener("submit", (event) => {
+    if (!event.target.matches("[data-queue-write]")) return;
+    if (needsRefresh || submitting || !navigator.onLine) {
+      event.preventDefault();
+      return;
+    }
+    submitting = true;
+    clearTimeout(timer);
+    pending?.abort();
   });
-  window.addEventListener("online", showConnection);
-  window.addEventListener("offline", showConnection);
-  window.addEventListener("pageshow", (event) => {
-    needsRefresh ||= event.persisted;
+  window.addEventListener("pagehide", () => {
+    submitting = true;
+    clearTimeout(timer);
+    pending?.abort();
+  });
+  window.addEventListener("offline", () => {
+    clearTimeout(timer);
+    pending?.abort();
+    needsRefresh = true;
     showConnection();
   });
+  const refreshOnReturn = () => {
+    wake = true;
+    schedule(0);
+  };
+  window.addEventListener("online", refreshOnReturn);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      clearTimeout(timer);
+      pending?.abort();
+    } else {
+      refreshOnReturn();
+    }
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      submitting = false;
+      needsRefresh = true;
+      showConnection();
+      schedule(0);
+    }
+  });
   showConnection();
+  schedule();
 }

@@ -469,10 +469,13 @@ main {
 .ticket-info {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(3.2rem, auto) minmax(0, 1fr) max-content;
+  grid-template-columns: minmax(3.2rem, auto) minmax(0, 1fr) max-content minmax(5rem, auto);
   align-items: center;
   flex: 1;
   gap: 0.5rem;
+}
+.ticket-wait {
+  font-size: 0.85rem;
 }
 .ticket-info .category {
   overflow-wrap: anywhere;
@@ -559,6 +562,11 @@ main {
   }
   .ticket-info .status {
     grid-column: 2;
-    grid-row: 1 / span 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .ticket-info .ticket-wait {
+    grid-column: 2;
+    grid-row: 2;
   }
 }

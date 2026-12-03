@@ -1,0 +1,2 @@
+{% load i18n %}
+<span class="muted ticket-wait">{% translate "Wait:" %} {{ ticket.arrived_at|timesince:until }}</span>

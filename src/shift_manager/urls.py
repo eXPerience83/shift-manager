@@ -18,6 +18,7 @@ urlpatterns = [
     path("sign-out/", account_views.sign_out, name="sign-out"),
     path("queue/", queue_views.locations, name="queue-locations"),
     path("queue/<int:location_id>/", queue_views.location_queue, name="location-queue"),
+    path("queue/<int:location_id>/snapshot/", queue_views.snapshot, name="queue-snapshot"),
     path("queue/<int:location_id>/staff/", staff.manage_staff, name="manage-staff"),
     path(
         "queue/<int:location_id>/staff/<int:grant_id>/revoke/",
@@ -29,7 +30,7 @@ urlpatterns = [
     path("health/live/", health.live, name="live"),
     path("health/ready/", health.ready, name="ready"),
     *(
-        path(f"assets/v4/{name}", shell.public_asset, {"name": name})
+        path(f"assets/v5/{name}", shell.public_asset, {"name": name})
         for name in shell.PUBLIC_ASSETS
     ),
 ]

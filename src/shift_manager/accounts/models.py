@@ -1,8 +1,12 @@
 """Authentication identities and explicit store grants."""
 
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 
 class User(AbstractUser):
@@ -16,9 +20,17 @@ class Organization(models.Model):
         return self.name
 
 
+def validate_timezone(value):
+    try:
+        ZoneInfo(value)
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        raise ValidationError(_("Enter a valid IANA time zone.")) from error
+
+
 class Location(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     name = models.CharField(max_length=120)
+    timezone_name = models.CharField(max_length=128, default="UTC", validators=[validate_timezone])
 
     class Meta:
         constraints = [

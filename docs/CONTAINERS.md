@@ -79,6 +79,8 @@ docker compose run --rm --no-deps app python -m django seed_pilot \
   --coordinator synthetic-coordinator --location-admin synthetic-location-admin
 ```
 
+Use `--timezone Europe/Madrid` to test a specific IANA time zone in the fictional operating stores. Existing locations and seeds without this option default to UTC. The queue displays the store zone and calculates waiting time from the server timestamps.
+
 The agent receives explicit access to each fictional operating location. The coordinator can view those same locations and the local administrator is restricted to the first location. A separate control organization is created without grants. Use a second dedicated database and project for the 34-location capacity profile so the measurements and fixture history remain distinguishable.
 
 ### Synthetic browser smoke and load
