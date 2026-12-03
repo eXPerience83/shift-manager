@@ -2,11 +2,13 @@
 
 import pytest
 from cryptography.fernet import Fernet
-from django.test import Client
+from django.core.exceptions import PermissionDenied
+from django.test import Client, RequestFactory
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.catalog import catalog
 from shift_manager.queue.models import QueueEntry, ServiceCategory
 
 
@@ -128,3 +130,20 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
         (None, ""),
         (category.pk, "Maintenance"),
     ]
+
+
+@pytest.mark.django_db
+def test_catalog_write_rechecks_factor_after_the_request_was_authenticated(organizations):
+    parent, _ = organizations
+    actor = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    client = sign_in(actor)
+    request = RequestFactory().post(
+        f"/catalogs/{parent.pk}/", {"name": "Repairs", "active": "on"}, secure=True
+    )
+    request.user = actor
+    request.session = client.session
+    # The request passed middleware before the second factor was replaced.
+    enroll(actor)
+    with pytest.raises(PermissionDenied):
+        catalog(request, parent.pk)
+    assert not ServiceCategory.objects.filter(organization=parent).exists()

@@ -11,7 +11,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
-from shift_manager.accounts.models import Organization, User
+from shift_manager.accounts.models import Factor, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.models import ServiceCategory
 
@@ -45,9 +45,6 @@ def catalog(request, organization_id, category_id=None):
     editing = request.method == "POST"
     organizations = Organization.objects.all()
     if editing:
-        marker = request.session.get(VERIFIED)
-        if not marker or not 0 <= session_time() - marker["start"] < 300:
-            raise PermissionDenied(_("Sign out and sign back in to manage categories."))
         if (
             not User.objects.select_for_update()
             .filter(pk=request.user.pk, is_active=True, is_superuser=True)
@@ -56,6 +53,16 @@ def catalog(request, organization_id, category_id=None):
             raise Http404
         organizations = organizations.select_for_update(no_key=True)
     organization = get_object_or_404(organizations, pk=organization_id)
+    if editing:
+        marker = request.session.get(VERIFIED)
+        if (
+            not marker
+            or not 0 <= session_time() - marker["start"] < 300
+            or not Factor.objects.filter(
+                user=request.user, generation=marker["generation"]
+            ).exists()
+        ):
+            raise PermissionDenied(_("Sign out and sign back in to manage categories."))
     categories = ServiceCategory.objects.filter(organization=organization)
     category = (
         get_object_or_404(categories, pk=category_id)
