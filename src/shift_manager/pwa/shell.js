@@ -65,8 +65,9 @@ if (connection) {
   const snapshot = document.querySelector("[data-queue-snapshot]");
   const updateLink = snapshot.querySelector("[data-queue-refresh]");
   const endpoint = new URL(connection.dataset.snapshotUrl, location.href);
-  const page = new URL(location.href).searchParams.get("page");
-  if (page !== null) endpoint.searchParams.set("page", page);
+  const params = new URL(location.href).searchParams;
+  if (params.get("view") === "absent") endpoint.searchParams.set("view", "absent");
+  if (params.has("page")) endpoint.searchParams.set("page", params.get("page"));
 
   let needsRefresh = !navigator.onLine;
   let submitting = false;
@@ -175,6 +176,11 @@ if (connection) {
   document.addEventListener("submit", (event) => {
     if (!event.target.matches("[data-queue-write]")) return;
     if (needsRefresh || submitting || !navigator.onLine) {
+      event.preventDefault();
+      return;
+    }
+    const confirmation = event.submitter?.dataset.confirm;
+    if (confirmation && !window.confirm(confirmation)) {
       event.preventDefault();
       return;
     }

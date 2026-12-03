@@ -13,15 +13,27 @@ class QueueEntry(models.Model):
         GENERAL = "general", _("General enquiry")
         COLLECTION = "collection", _("Collection")
 
+    class InactiveReason(models.TextChoices):
+        ABSENT = "absent", _("Absent")
+        CANCELLED = "cancelled", _("Cancelled")
+
     location = models.ForeignKey(Location, on_delete=models.PROTECT)
     number = models.PositiveBigIntegerField()
     category = models.CharField(max_length=16, choices=Category.choices, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     arrived_at = models.DateTimeField(default=timezone.now, editable=False)
+    inactive_reason = models.CharField(max_length=9, choices=InactiveReason.choices, blank=True)
+    rejoined_at = models.DateTimeField(null=True, editable=False)
+    # Tickets created before recovery was introduced keep their ticket number as position.
+    queue_order = models.PositiveBigIntegerField(null=True, editable=False)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["location", "number"], name="unique_queue_number"),
+            models.CheckConstraint(
+                condition=models.Q(inactive_reason__in=["", "absent", "cancelled"]),
+                name="valid_queue_inactive_reason",
+            ),
             models.CheckConstraint(
                 condition=models.Q(category__in=["", "general", "collection"]),
                 name="valid_queue_category",
@@ -30,6 +42,29 @@ class QueueEntry(models.Model):
 
     def __str__(self):
         return f"Location {self.location_id}, ticket {self.number}"
+
+
+class QueueEvent(models.Model):
+    class Action(models.TextChoices):
+        ABSENT = "absent", _("Mark absent")
+        CANCEL = "cancel", _("Cancel ticket")
+        RESTORE = "restore", _("Restore ticket")
+
+    entry = models.ForeignKey(QueueEntry, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    action = models.CharField(max_length=7, choices=Action.choices)
+    at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(action__in=["absent", "cancel", "restore"]),
+                name="valid_queue_event_action",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Ticket {self.entry_id}, {self.action}"
 
 
 class Interaction(models.Model):

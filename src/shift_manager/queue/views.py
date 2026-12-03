@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.cache import never_cache
@@ -15,12 +16,13 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.accounts.permissions import locations_for
-from shift_manager.queue.models import QueueEntry
+from shift_manager.queue.models import QueueEntry, QueueEvent
 from shift_manager.queue.service import (
     QUEUE_CREATE_ROLES,
     QUEUE_READ_ROLES,
     QueueConflict,
     Role,
+    change_queue_disposition,
     complete_service,
     enqueue,
     entries_for,
@@ -30,7 +32,10 @@ from shift_manager.queue.service import (
 
 class QueueCommand(forms.Form):
     action = forms.ChoiceField(
-        choices=[(value, value) for value in ("enqueue", "start", "immediate", "finish")]
+        choices=[
+            (value, value)
+            for value in ("enqueue", "start", "immediate", "finish", *QueueEvent.Action.values)
+        ]
     )
     entry = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     category = forms.ChoiceField(
@@ -70,7 +75,10 @@ def location_queue(request, location_id):
             except ValidationError:
                 status, problem = 400, gettext("Check the ticket and category, then try again.")
             else:
-                return redirect("location-queue", location_id=location_id)
+                path = reverse("location-queue", args=[location_id])
+                return redirect(
+                    f"{path}?view=absent" if request.GET.get("view") == "absent" else path
+                )
         else:
             status, problem = 400, gettext("Check the ticket and category, then try again.")
 
@@ -89,7 +97,9 @@ def snapshot(request, location_id):
 
 
 def _queue_context(request, store, entries):
-    active = entries.filter(Q(interaction__isnull=True) | Q(interaction__completed_at__isnull=True))
+    active = entries.filter(
+        Q(interaction__isnull=True) | Q(interaction__completed_at__isnull=True), inactive_reason=""
+    )
     user = request.user
     roles = set(
         LocationGrant.objects.filter(location=store, user=user).values_list("role", flat=True)
@@ -97,6 +107,9 @@ def _queue_context(request, store, entries):
     can_serve = Role.AGENT in roles
     own = active.filter(interaction__agent=user) if can_serve else active.none()
     board = active.exclude(interaction__agent=user) if can_serve else active
+    show_absent = request.GET.get("view") == "absent"
+    if show_absent:
+        board = entries.filter(inactive_reason=QueueEntry.InactiveReason.ABSENT)
     page = Paginator(board, 50).get_page(request.GET.get("page"))
     next_ticket = active.filter(interaction__isnull=True).first()
     counts = active.aggregate(
@@ -107,6 +120,7 @@ def _queue_context(request, store, entries):
     return {
         "store": store,
         "page": page,
+        "show_absent": show_absent,
         "next_ticket": next_ticket,
         "own": own,
         "captured_at": captured_at,
@@ -133,3 +147,7 @@ def _run_command(user, location_id, command):
             if entry is None:
                 raise ValidationError("Select an active ticket.")
             complete_service(user, location_id, entry_id=entry)
+        case "absent" | "cancel" | "restore":
+            if entry is None:
+                raise ValidationError("Select a ticket.")
+            change_queue_disposition(user, location_id, entry_id=entry, action=command["action"])

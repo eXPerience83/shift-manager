@@ -202,3 +202,36 @@ def test_queue_metrics_across_pages_and_repeated_local_hour(
         assert "Wait: 3 minutes" in response.text
         assert "Complete ticket 53" in response.text
     assert [ticket.number for ticket in fragment.context["page"]] == [51, 52]
+
+
+@pytest.mark.django_db
+def test_absent_board_and_snapshot_keep_active_counts_and_hide_cancellations(signed_agent):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"), name="Synthetic North"
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/"
+    first, second = [
+        QueueEntry.objects.create(location=store, number=number, created_by=actor)
+        for number in (1, 2)
+    ]
+    assert (
+        client.post(path, {"action": "absent", "entry": first.pk}, secure=True).status_code == 302
+    )
+    assert (
+        client.post(path, {"action": "cancel", "entry": second.pk}, secure=True).status_code == 302
+    )
+    snapshot = client.get(
+        f"{path}snapshot/?view=absent", secure=True, headers={"Accept-Language": "es"}
+    )
+    assert snapshot.context["counts"] == {"waiting": 0, "serving": 0}
+    assert [entry.number for entry in snapshot.context["page"]] == [1]
+    assert "Recuperar turno 1" in snapshot.text
+    assert "turno 2" not in snapshot.text.lower()
+    restored = client.post(
+        f"{path}?view=absent", {"action": "restore", "entry": first.pk}, secure=True
+    )
+    assert restored.status_code == 302
+    assert restored["Location"] == f"{path}?view=absent"
+    assert client.get(path, secure=True).context["counts"] == {"waiting": 1, "serving": 0}

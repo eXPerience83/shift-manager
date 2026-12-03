@@ -285,6 +285,49 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
   }
 }
 
+async function verifyQueueLifecycle(page, queueUrl) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const boardNumbers = () => page.locator(".board-list .number").allTextContents();
+  async function add() {
+    await button("Add ticket").click();
+    return (await boardNumbers()).at(-1).slice(1);
+  }
+  async function finish(number) {
+    await button(`Complete ticket ${number}`).click();
+  }
+  const first = await add();
+  const second = await add();
+  const third = await add();
+  await button(`Mark ticket ${first} absent`).click();
+
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await button(`Cancel ticket ${third}`).click();
+  assert.deepEqual(await boardNumbers(), [`#${second}`, `#${third}`]);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(`Cancel ticket ${third}`).click();
+  assert.deepEqual(await boardNumbers(), [`#${second}`]);
+
+  await page.getByRole("link", { name: "Absent tickets", exact: true }).click();
+  assert.deepEqual(await boardNumbers(), [`#${first}`]);
+  const snapshot = new URL("snapshot/?view=absent", queueUrl).href;
+  const refreshed = page.waitForResponse(snapshot);
+  await refreshQueue(page);
+  assert.equal((await refreshed).status(), 200);
+  await button(`Restore ticket ${first}`).click();
+  await page.getByText("No absent tickets.", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "Active tickets", exact: true }).click();
+  const fourth = await add();
+  assert.deepEqual(await boardNumbers(), [`#${second}`, `#${first}`, `#${fourth}`]);
+
+  await button(`Call ticket ${first}`).click();
+  await finish(first);
+  for (const number of [second, fourth]) {
+    await button("Call next").click();
+    await finish(number);
+  }
+  await page.getByText("No active tickets.", { exact: true }).waitFor();
+}
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -293,7 +336,7 @@ async function smoke() {
   const seed = required("SHIFT_SMOKE_TOTP_SEED");
   const location = required("SHIFT_SMOKE_LOCATION");
   const regression = process.env.SHIFT_SMOKE_QUEUE_REGRESSION || "";
-  assert(["", "focus", "csrf"].includes(regression), "Invalid queue regression mode.");
+  assert(["", "focus", "csrf", "lifecycle"].includes(regression), "Invalid queue regression mode.");
   const rounds = Number(process.env.SHIFT_SMOKE_LOAD_ROUNDS || 0);
   const stores = Number(process.env.SHIFT_SMOKE_LOAD_STORES || 2);
   assert(Number.isInteger(rounds) && rounds >= 0 && rounds <= 25, "Invalid synthetic load rounds.");
@@ -339,6 +382,7 @@ async function smoke() {
     await page.getByText("No active tickets.", { exact: true }).waitFor();
 
     if (regression === "focus") await verifyFocusedQueue(browser, page, queueUrl, username);
+    if (regression === "lifecycle") await verifyQueueLifecycle(page, queueUrl);
     if (regression === "csrf") {
       await verifySameUserReauthentication(page, queueUrl, {
         username,
@@ -361,10 +405,10 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v5/icon-192.png",
-        "/assets/v5/icon-512.png",
-        "/assets/v5/shell.css",
-        "/assets/v5/shell.js",
+        "/assets/v6/icon-192.png",
+        "/assets/v6/icon-512.png",
+        "/assets/v6/shell.css",
+        "/assets/v6/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);

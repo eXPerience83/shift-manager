@@ -3,16 +3,18 @@
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Max
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from shift_manager.accounts.models import Location, LocationGrant
 from shift_manager.accounts.permissions import locations_for
-from shift_manager.queue.models import Interaction, QueueEntry
+from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
 
 Role = LocationGrant.Role
 QUEUE_READ_ROLES = (Role.AGENT, Role.LOCATION_ADMIN, Role.COORDINATOR)
 QUEUE_CREATE_ROLES = (Role.AGENT, Role.LOCATION_ADMIN)
+QUEUE_ORDER = Coalesce("queue_order", "number")
 
 
 class QueueConflict(Exception):
@@ -39,16 +41,22 @@ def entries_for(user, location_id):
     return (
         QueueEntry.objects.filter(location=location)
         .select_related("interaction")
-        .order_by("number")
+        .order_by(QUEUE_ORDER, "number")
     )
 
 
 def _new_entry(user, location, category):
     if category not in ("", *QueueEntry.Category.values):
         raise ValidationError("Select a valid category.")
-    latest = QueueEntry.objects.filter(location=location).aggregate(number=Max("number"))["number"]
+    latest = QueueEntry.objects.filter(location=location).aggregate(
+        latest_number=Max("number"), position=Max(QUEUE_ORDER)
+    )
     return QueueEntry.objects.create(
-        location=location, number=(latest or 0) + 1, category=category, created_by=user
+        location=location,
+        number=(latest["latest_number"] or 0) + 1,
+        queue_order=(latest["position"] or 0) + 1,
+        category=category,
+        created_by=user,
     )
 
 
@@ -59,11 +67,36 @@ def enqueue(user, location_id, *, category=""):
 
 
 @transaction.atomic
+def change_queue_disposition(user, location_id, *, entry_id, action):
+    location = _location(user, location_id, roles=[Role.AGENT], lock=True)
+    reason = QueueEntry.InactiveReason
+    required, resulting = {
+        QueueEvent.Action.ABSENT: ("", reason.ABSENT),
+        QueueEvent.Action.CANCEL: ("", reason.CANCELLED),
+        QueueEvent.Action.RESTORE: (reason.ABSENT, ""),
+    }[action]
+    entries = QueueEntry.objects.filter(location=location)
+    entry = entries.filter(pk=entry_id, inactive_reason=required, interaction__isnull=True).first()
+    if entry is None:
+        raise QueueConflict(_("That ticket cannot be changed from its current state."))
+    at = timezone.now()
+    entry.inactive_reason = resulting
+    fields = ["inactive_reason"]
+    if action == QueueEvent.Action.RESTORE:
+        last = entries.aggregate(position=Max(QUEUE_ORDER))["position"]
+        entry.queue_order = last + 1
+        entry.rejoined_at = at
+        fields.extend(["queue_order", "rejoined_at"])
+    entry.save(update_fields=fields)
+    QueueEvent.objects.create(entry=entry, actor=user, action=action, at=at)
+
+
+@transaction.atomic
 def start_service(user, location_id, *, entry_id=None, immediate=False, category=""):
     location = _location(user, location_id, roles=[Role.AGENT], lock=True)
-    waiting = QueueEntry.objects.filter(location=location, interaction__isnull=True).order_by(
-        "number"
-    )
+    waiting = QueueEntry.objects.filter(
+        location=location, inactive_reason="", interaction__isnull=True
+    ).order_by(QUEUE_ORDER, "number")
     first = waiting.first()
     if immediate:
         if first is not None or entry_id is not None:

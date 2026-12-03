@@ -474,6 +474,12 @@ main {
   flex: 1;
   gap: 0.5rem;
 }
+.ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.3rem;
+}
 .ticket-wait {
   font-size: 0.85rem;
 }
@@ -547,6 +553,10 @@ main {
 @media (max-width: 36rem) {
   .queue-overview {
     grid-template-columns: 1fr;
+  }
+  .ticket-actions {
+    flex-direction: column;
+    align-items: end;
   }
   .board-list li {
     padding-inline: 0.5rem;

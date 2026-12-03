@@ -53,7 +53,7 @@
   <section class="panel board" aria-labelledby="board-title">
     <header class="board-head actions">
       <div>
-        <h2 id="board-title">{% translate "Active tickets" %}</h2>
+        <h2 id="board-title">{% if show_absent %}{% translate "Absent tickets" %}{% else %}{% translate "Active tickets" %}{% endif %}</h2>
         <div data-queue-region>
           <p class="muted">{% translate "Waiting" %} <strong data-waiting>{{ counts.waiting }}</strong> · {% translate "In service" %} <strong data-serving>{{ counts.serving }}</strong></p>
           {% localtime off %}
@@ -61,7 +61,14 @@
           {% endlocaltime %}
         </div>
       </div>
-      <a class="button" href="{% url 'location-queue' store.pk %}{% if page.number > 1 %}?page={{ page.number }}{% endif %}" data-queue-refresh>{% translate "Update queue" %}</a>
+      <div class="actions">
+        {% if show_absent %}
+          <a class="button" href="{% url 'location-queue' store.pk %}">{% translate "Active tickets" %}</a>
+        {% else %}
+          <a class="button" href="?view=absent">{% translate "Absent tickets" %}</a>
+        {% endif %}
+        <a class="button" href="{% url 'location-queue' store.pk %}{% if show_absent %}?view=absent{% if page.number > 1 %}&amp;page={{ page.number }}{% endif %}{% elif page.number > 1 %}?page={{ page.number }}{% endif %}" data-queue-refresh>{% translate "Update queue" %}</a>
+      </div>
     </header>
     <div data-queue-region>
       {% if can_create %}
@@ -83,7 +90,9 @@
             <div class="ticket-info">
               <strong class="number">#{{ ticket.number }}</strong>
               <span class="muted category">{{ ticket.get_category_display|default:"—" }}</span>
-              {% if ticket.interaction %}
+              {% if show_absent %}
+                <span class="status">{% translate "Absent" %}</span>
+              {% elif ticket.interaction %}
                 <span class="status serving">{% translate "In service" %}</span>
                 {% include "queue/wait.html" with until=ticket.interaction.started_at %}
               {% else %}
@@ -92,22 +101,28 @@
               {% endif %}
             </div>
             {% if can_serve and not ticket.interaction %}
-              <form method="post" data-queue-write>
+              <form method="post" class="ticket-actions" data-queue-write>
                 {% csrf_token %}
                 <input type="hidden" name="entry" value="{{ ticket.pk }}">
-                <button type="submit" name="action" value="start" data-queue-focus="start-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Call ticket {{ number }}{% endblocktranslate %}">{% translate "Call" %}</button>
+                {% if show_absent %}
+                  <button type="submit" name="action" value="restore" data-queue-focus="restore-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Restore ticket {{ number }}{% endblocktranslate %}">{% translate "Restore" %}</button>
+                {% else %}
+                  <button type="submit" name="action" value="start" data-queue-focus="start-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Call ticket {{ number }}{% endblocktranslate %}">{% translate "Call" %}</button>
+                  <button type="submit" name="action" value="absent" data-queue-focus="absent-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Mark ticket {{ number }} absent{% endblocktranslate %}">{% translate "Mark absent" %}</button>
+                  <button type="submit" name="action" value="cancel" data-queue-focus="cancel-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Cancel ticket {{ number }}{% endblocktranslate %}" data-confirm="{% blocktranslate with number=ticket.number %}Cancel ticket {{ number }} permanently?{% endblocktranslate %}">{% translate "Cancel ticket" %}</button>
+                {% endif %}
               </form>
             {% endif %}
           </li>
         {% empty %}
-          <li class="muted">{% if own %}{% translate "No other active tickets." %}{% else %}{% translate "No active tickets." %}{% endif %}</li>
+          <li class="muted">{% if show_absent %}{% translate "No absent tickets." %}{% elif own %}{% translate "No other active tickets." %}{% else %}{% translate "No active tickets." %}{% endif %}</li>
         {% endfor %}
       </ul>
       {% if page.has_other_pages %}
         <nav aria-label="{% translate 'Ticket pages' %}" class="actions pagination">
-          {% if page.has_previous %}<a class="button" href="?page={{ page.previous_page_number }}" data-queue-focus="previous">{% translate "Previous" %}</a>{% endif %}
+          {% if page.has_previous %}<a class="button" href="?{% if show_absent %}view=absent&amp;{% endif %}page={{ page.previous_page_number }}" data-queue-focus="previous">{% translate "Previous" %}</a>{% endif %}
           {% blocktranslate with current=page.number total=page.paginator.num_pages %}Page {{ current }} of {{ total }}{% endblocktranslate %}
-          {% if page.has_next %}<a class="button" href="?page={{ page.next_page_number }}" data-queue-focus="next">{% translate "Next" %}</a>{% endif %}
+          {% if page.has_next %}<a class="button" href="?{% if show_absent %}view=absent&amp;{% endif %}page={{ page.next_page_number }}" data-queue-focus="next">{% translate "Next" %}</a>{% endif %}
         </nav>
       {% endif %}
     </div>
