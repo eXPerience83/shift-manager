@@ -1,8 +1,12 @@
 """Verify catalog administration, activation and the immutable ticket label."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 from cryptography.fernet import Fernet
 from django.core.exceptions import PermissionDenied
+from django.db import close_old_connections, connection, connections
 from django.test import Client, RequestFactory
 
 from shift_manager.accounts.factors import enroll
@@ -204,3 +208,29 @@ def test_only_platform_admin_can_create_organizations_and_stores(organizations):
     )
     assert not LocationGrant.objects.filter(location=north).exists()
     assert client.get(f"/queue/{north.pk}/", secure=True).status_code == 403
+
+
+@pytest.mark.django_db(transaction=True)
+def test_postgresql_serializes_duplicate_store_requests(organizations):
+    assert connection.vendor == "postgresql"
+    org, _ = organizations
+    admins = [
+        sign_in(User.objects.create_user(username=f"synthetic-root-{i}", is_superuser=True))
+        for i in range(2)
+    ]
+    ready = Barrier(2, timeout=10)
+    path = f"/organizations/{org.pk}/"
+
+    def create(client):
+        close_old_connections()
+        try:
+            ready.wait()
+            return client.post(
+                path, {"name": "North", "timezone_name": "UTC"}, secure=True
+            ).status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(create, admins)) == [302, 400]
+    assert Location.objects.filter(organization=org, name="North").count() == 1
