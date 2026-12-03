@@ -13,6 +13,7 @@ from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
+from shift_manager.accounts.models import LocationGrant
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.queue.models import QueueEntry
 from shift_manager.queue.service import (
@@ -74,9 +75,6 @@ def location_queue(request, location_id):
             status, problem = 400, gettext("Check the ticket and category, then try again.")
 
     context = _queue_context(request, store, entries)
-    context["can_manage_staff"] = (
-        locations_for(request.user, roles=[Role.LOCATION_ADMIN]).filter(pk=store.pk).exists()
-    )
     context["problem"] = problem
     return render(request, "queue/location.html", context, status=status)
 
@@ -93,7 +91,10 @@ def snapshot(request, location_id):
 def _queue_context(request, store, entries):
     active = entries.filter(Q(interaction__isnull=True) | Q(interaction__completed_at__isnull=True))
     user = request.user
-    can_serve = locations_for(user, roles=[Role.AGENT]).filter(pk=store.pk).exists()
+    roles = set(
+        LocationGrant.objects.filter(location=store, user=user).values_list("role", flat=True)
+    )
+    can_serve = Role.AGENT in roles
     own = active.filter(interaction__agent=user) if can_serve else active.none()
     board = active.exclude(interaction__agent=user) if can_serve else active
     page = Paginator(board, 50).get_page(request.GET.get("page"))
@@ -111,8 +112,8 @@ def _queue_context(request, store, entries):
         "captured_at": captured_at,
         "updated_at": captured_at.astimezone(ZoneInfo(store.timezone_name)),
         "counts": counts,
-        "can_create": can_serve
-        or locations_for(user, roles=QUEUE_CREATE_ROLES).filter(pk=store.pk).exists(),
+        "can_create": not roles.isdisjoint(QUEUE_CREATE_ROLES),
+        "can_manage_staff": Role.LOCATION_ADMIN in roles,
         "can_serve": can_serve,
         "categories": QueueEntry.Category.choices,
     }

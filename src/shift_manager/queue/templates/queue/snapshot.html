@@ -1,5 +1,7 @@
 {% load i18n l10n tz %}
-<div data-queue-snapshot="{{ user.pk|unlocalize }}">
+<div data-queue-snapshot="{{ user.pk|unlocalize }}"
+     data-manage-staff="{{ can_manage_staff|yesno:'yes,no' }}"
+     data-csrf-token="{{ csrf_token }}">
   <div class="queue-overview" data-queue-region>
     {% if can_serve %}
       <section class="panel my-service" aria-labelledby="mine">
@@ -16,7 +18,7 @@
               <form method="post" data-queue-write>
                 {% csrf_token %}
                 <input type="hidden" name="entry" value="{{ ticket.pk }}">
-                <button class="primary" type="submit" name="action" value="finish" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
+                <button class="primary" type="submit" name="action" value="finish" data-queue-focus="finish-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
               </form>
             </li>
           {% empty %}
@@ -39,9 +41,9 @@
         <form method="post" data-queue-write>
           {% csrf_token %}
           {% if next_ticket %}
-            <button type="submit" name="action" value="start">{% translate "Call next" %}</button>
+            <button type="submit" name="action" value="start" data-queue-focus="start-next">{% translate "Call next" %}</button>
           {% else %}
-            <button type="submit" name="action" value="immediate">{% translate "Serve walk-in" %}</button>
+            <button type="submit" name="action" value="immediate" data-queue-focus="immediate">{% translate "Serve walk-in" %}</button>
           {% endif %}
         </form>
       {% endif %}
@@ -66,11 +68,11 @@
         <form class="add-ticket actions" method="post" data-queue-write>
           {% csrf_token %}
           <label for="category">{% translate "Category (optional)" %}</label>
-          <select id="category" name="category">
+          <select id="category" name="category" data-queue-focus="category">
             <option value="">{% translate "No category" %}</option>
             {% for value, label in categories %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
           </select>
-          <button class="primary" type="submit" name="action" value="enqueue">{% translate "Add ticket" %}</button>
+          <button class="primary" type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Add ticket" %}</button>
         </form>
       {% endif %}
     </div>
@@ -93,7 +95,7 @@
               <form method="post" data-queue-write>
                 {% csrf_token %}
                 <input type="hidden" name="entry" value="{{ ticket.pk }}">
-                <button type="submit" name="action" value="start" aria-label="{% blocktranslate with number=ticket.number %}Call ticket {{ number }}{% endblocktranslate %}">{% translate "Call" %}</button>
+                <button type="submit" name="action" value="start" data-queue-focus="start-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Call ticket {{ number }}{% endblocktranslate %}">{% translate "Call" %}</button>
               </form>
             {% endif %}
           </li>
@@ -103,9 +105,9 @@
       </ul>
       {% if page.has_other_pages %}
         <nav aria-label="{% translate 'Ticket pages' %}" class="actions pagination">
-          {% if page.has_previous %}<a class="button" href="?page={{ page.previous_page_number }}">{% translate "Previous" %}</a>{% endif %}
+          {% if page.has_previous %}<a class="button" href="?page={{ page.previous_page_number }}" data-queue-focus="previous">{% translate "Previous" %}</a>{% endif %}
           {% blocktranslate with current=page.number total=page.paginator.num_pages %}Page {{ current }} of {{ total }}{% endblocktranslate %}
-          {% if page.has_next %}<a class="button" href="?page={{ page.next_page_number }}">{% translate "Next" %}</a>{% endif %}
+          {% if page.has_next %}<a class="button" href="?page={{ page.next_page_number }}" data-queue-focus="next">{% translate "Next" %}</a>{% endif %}
         </nav>
       {% endif %}
     </div>

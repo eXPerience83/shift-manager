@@ -63,6 +63,7 @@ if (toggle) {
 const connection = document.querySelector("[data-connection]");
 if (connection) {
   const snapshot = document.querySelector("[data-queue-snapshot]");
+  const updateLink = snapshot.querySelector("[data-queue-refresh]");
   const endpoint = new URL(connection.dataset.snapshotUrl, location.href);
   const page = new URL(location.href).searchParams.get("page");
   if (page !== null) endpoint.searchParams.set("page", page);
@@ -90,7 +91,7 @@ if (connection) {
   function reloadQueue() {
     // Use the full queue URL so sign-in returns to the page, not the fragment.
     submitting = true;
-    location.replace(snapshot.querySelector("[data-queue-refresh]").href);
+    location.replace(updateLink.href);
   }
 
   async function refresh() {
@@ -118,9 +119,10 @@ if (connection) {
       if (!next) throw new Error("Missing queue snapshot");
       if (
         next.dataset.queueSnapshot !== snapshot.dataset.queueSnapshot ||
+        next.dataset.manageStaff !== snapshot.dataset.manageStaff ||
         response.headers.get("Content-Language") !== document.documentElement.lang
       ) {
-        // Another tab can change the signed-in user or shared language preference.
+        // Reload the shell when identity, navigation permissions or language change.
         reloadQueue();
         return;
       }
@@ -128,19 +130,36 @@ if (connection) {
       const incoming = next.querySelectorAll("[data-queue-region]");
       if (incoming.length !== current.length) throw new Error("Invalid queue snapshot");
 
-      // Django masks the same token differently on each render. Use the existing
-      // page token for comparison so unchanged forms keep their DOM state.
-      const token = document.querySelector('input[name="csrfmiddlewaretoken"]').value;
-      for (const input of view.querySelectorAll('input[name="csrfmiddlewaretoken"]')) {
-        input.setAttribute("value", token);
-      }
-      for (const [index, region] of current.entries()) {
-        if (
-          (needsRefresh || !region.matches(":focus-within, :has(:active)")) &&
-          !region.isEqualNode(incoming[index])
-        ) {
-          region.replaceWith(incoming[index]);
+      // Use the server's fresh masked token, including when another tab
+      // signed in as the same user. Normalize both trees for DOM comparison.
+      const token = next.dataset.csrfToken;
+      if (!token || token === "NOTPROVIDED") throw new Error("Missing queue CSRF token");
+      for (const root of [document, next]) {
+        for (const input of root.querySelectorAll('input[name="csrfmiddlewaretoken"]')) {
+          input.value = token;
         }
+      }
+
+      const focused = document.activeElement;
+      const category = snapshot.querySelector("#category");
+      const selection = category?.value;
+      for (const [index, region] of current.entries()) {
+        if (!region.isEqualNode(incoming[index])) region.replaceWith(incoming[index]);
+      }
+      const updatedCategory = snapshot.querySelector("#category");
+      if (
+        updatedCategory !== category &&
+        updatedCategory &&
+        Array.from(updatedCategory.options).some((option) => option.value === selection)
+      ) {
+        updatedCategory.value = selection;
+      }
+      if (focused && !focused.isConnected) {
+        const key = focused.dataset.queueFocus;
+        const replacement =
+          key && snapshot.querySelector(`[data-queue-focus="${CSS.escape(key)}"]`);
+        if (replacement) replacement.focus({ preventScroll: true });
+        else updateLink.focus();
       }
       needsRefresh = false;
     } catch {

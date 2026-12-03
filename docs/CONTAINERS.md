@@ -87,4 +87,9 @@ The agent receives explicit access to each fictional operating location. The coo
 
 Run `node scripts/smoke_queue_browser.cjs` with the existing Playwright installation against an explicitly authorized test HTTPS origin. Set `SHIFT_SMOKE_URL`, `SHIFT_SMOKE_LOCATION`, `SHIFT_SMOKE_USERNAME`, `SHIFT_SMOKE_PASSWORD` and `SHIFT_SMOKE_TOTP_SEED` privately. Use a disposable synthetic agent and an empty queue. The client must trust the origin certificate and have a synchronized clock.
 
+The same runner supports two optional queue regressions on a disposable synthetic store. Run them separately:
+
+- `SHIFT_SMOKE_QUEUE_REGRESSION=csrf` signs out and signs back in as the same agent in another tab. Supply one unused recovery code privately via `SHIFT_SMOKE_REAUTH_RECOVERY`. It checks that the original tab keeps its category and focus and can submit after refreshing.
+- `SHIFT_SMOKE_QUEUE_REGRESSION=focus` requires the first account to have both agent and coordinator grants in the store and a second account to have agent and location administrator grants. Supply `SHIFT_SMOKE_PEER_USERNAME`, `SHIFT_SMOKE_PEER_PASSWORD` and `SHIFT_SMOKE_PEER_TOTP_SEED` privately. It checks retained focus, removal of stale controls and fallback focus on revocation. Restore the first account's agent grant in the synthetic fixture before repeating the test.
+
 For an authorized capacity rehearsal, set `SHIFT_SMOKE_LOAD_ROUNDS` (1–25) and `SHIFT_SMOKE_LOAD_STORES` (1–34) to the exact number of seeded operating locations available to the agent. The client runs concurrent transactions across the locations and checks a competing claim at one location each round. It reports completed tickets, request count, expected conflicts, wall time and HTTP p95. This profile uses one test account and concurrent store transactions. Record server metrics independently and document any multi-user load assumptions. Keep the fixture databases isolated and retain only aggregate measurements.
