@@ -222,3 +222,44 @@ msgstr "Espera:"
 
 msgid "Enter a valid IANA time zone."
 msgstr "Introduce una zona horaria IANA válida."
+
+#, python-format
+msgid "Agents at %(name)s"
+msgstr "Comerciales de %(name)s"
+
+msgid "Ask the operator to provision the second factor before the agent signs in."
+msgstr "Pide al operador que configure el segundo factor antes de que el comercial inicie sesión."
+
+msgid "Assigned agents"
+msgstr "Comerciales asignados"
+
+msgid "Back to queue"
+msgstr "Volver a la cola"
+
+msgid "Choose another username."
+msgstr "Elige otro nombre de usuario."
+
+msgid "Complete the agent's active tickets before removing access."
+msgstr "Finaliza las atenciones activas del comercial antes de retirar el acceso."
+
+msgid "Create a new agent"
+msgstr "Crear un comercial"
+
+msgid "Create agent"
+msgstr "Crear comercial"
+
+msgid "No agents are assigned."
+msgstr "No hay comerciales asignados."
+
+#, python-format
+msgid "Remove %(username)s from this location"
+msgstr "Retirar el acceso de %(username)s a esta tienda"
+
+msgid "Remove access"
+msgstr "Retirar acceso"
+
+msgid "Sign out and sign back in to manage staff."
+msgstr "Cierra sesión y vuelve a iniciarla para gestionar el equipo."
+
+msgid "To change the roster, sign in again if your last verification was more than five minutes ago."
+msgstr "Para modificar el equipo, vuelve a iniciar sesión si tu última verificación fue hace más de cinco minutos."

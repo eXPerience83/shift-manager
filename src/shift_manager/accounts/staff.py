@@ -3,8 +3,10 @@
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.http import Http404, HttpResponse
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
@@ -23,7 +25,7 @@ def _admin_location(request, location_id, *, mutation=False):
     if mutation:
         marker = request.session.get(VERIFIED)
         if not marker or not 0 <= session_time() - marker["start"] < 300:
-            raise PermissionDenied("Sign out and sign back in to manage staff.")
+            raise PermissionDenied(_("Sign out and sign back in to manage staff."))
     roles = [LocationGrant.Role.LOCATION_ADMIN]
     allowed = locations_for(request.user, roles=roles)
     locations = Location.objects.filter(pk__in=allowed.values("pk"))
@@ -56,15 +58,28 @@ def manage_staff(request, location_id):
                     )
                     return redirect("manage-staff", location_id=location_id)
         except IntegrityError:
-            form.add_error("username", "Choose another username.")
-    store = _admin_location(request, location_id)
+            form.add_error("username", _("Choose another username."))
+    return _staff_page(request, _admin_location(request, location_id), form)
+
+
+def _staff_page(request, store, form, *, problem="", status=200):
     grants = (
         LocationGrant.objects.filter(location=store, role=LocationGrant.Role.AGENT)
         .select_related("user")
         .order_by("user__username")
     )
     return render(
-        request, "accounts/manage_staff.html", {"store": store, "grants": grants, "form": form}
+        request,
+        "accounts/manage_staff.html",
+        {
+            "store": store,
+            "grants": grants,
+            "form": form,
+            "problem": problem,
+            "can_manage_staff": True,
+            "language_return_url": reverse("manage-staff", args=[store.pk]),
+        },
+        status=status,
     )
 
 
@@ -81,8 +96,12 @@ def revoke_agent(request, location_id, grant_id):
     if Interaction.objects.filter(
         entry__location=store, agent_id=grant.user_id, completed_at__isnull=True
     ).exists():
-        return HttpResponse(
-            "Complete the agent's active tickets before removing access.", status=409
+        return _staff_page(
+            request,
+            store,
+            AgentForm(),
+            problem=_("Complete the agent's active tickets before removing access."),
+            status=409,
         )
     LocationGrantEvent.objects.create(
         location=store,
