@@ -21,7 +21,8 @@
       <strong>{{ grant.user.get_username }}</strong> · {{ grant.get_role_display }}
       <form method="post" action="{% url 'revoke-platform-role' store.organization_id store.pk grant.pk %}">
         {% csrf_token %}
-        <button class="button" type="submit">{% translate "Remove role" %}</button>
+        <button class="button" type="submit"
+                aria-label="{% blocktranslate with role=grant.get_role_display username=grant.user.get_username %}Remove role {{ role }} from {{ username }}{% endblocktranslate %}">{% translate "Remove role" %}</button>
       </form>
     </li>
   {% empty %}

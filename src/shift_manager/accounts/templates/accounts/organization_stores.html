@@ -11,7 +11,7 @@
   {% for location in locations %}
     <li class="panel">
       <strong>{{ location.name }}</strong> · <span class="muted">{{ location.timezone_name }}</span>
-      <a href="{% url 'platform-roles' organization.pk location.pk %}">{% translate "Administrative roles" %}</a>
+      <a href="{% url 'platform-roles' organization.pk location.pk %}">{% translate "Administrative roles" %}<span class="sr"> · {{ location.name }}</span></a>
     </li>
   {% empty %}
     <li class="panel">{% translate "This organization has no stores." %}</li>

@@ -425,3 +425,7 @@ msgstr "Retirar rol"
 
 msgid "No administrative roles assigned."
 msgstr "No hay roles administrativos asignados."
+
+#, python-format
+msgid "Remove role %(role)s from %(username)s"
+msgstr "Retirar rol %(role)s a %(username)s"
