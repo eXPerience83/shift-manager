@@ -374,6 +374,10 @@ def test_role_audit_migration_preserves_existing_events_and_guards_downgrade():
         action=LocationGrantEvent.Action.ASSIGNED,
         role=LocationGrant.Role.COORDINATOR,
     )
-    with pytest.raises(IrreversibleError, match="administrative audit events"):
-        MigrationExecutor(connection).migrate([previous])
+    try:
+        with pytest.raises(IrreversibleError, match="administrative audit events"):
+            MigrationExecutor(connection).migrate([previous])
+    finally:
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
     assert LocationGrantEvent.objects.count() == 2
