@@ -22,7 +22,7 @@ async function assertCredentialOrigin(page, expected, path) {
 
 async function measureStores(page, context, origin, rounds, concurrency) {
   const links = await page
-    .locator(".location-list a")
+    .locator(".location-list .store-card")
     .evaluateAll((anchors) => anchors.map((anchor) => anchor.href));
   assert.equal(links.length, concurrency, "Seed the requested number of synthetic locations.");
   for (const link of links) {
@@ -444,7 +444,10 @@ async function smoke() {
     await signIn(page, url.origin, { username, password, seed });
     await page.getByRole("link", { name: "Open the queue" }).click();
     if (rounds) await measureStores(page, context, url.origin, rounds, stores);
-    await page.getByRole("link", { name: location }).click();
+    await page
+      .locator(".store-card")
+      .filter({ has: page.getByText(location, { exact: true }) })
+      .click();
     const queueUrl = page.url();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
 

@@ -6,7 +6,7 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -59,12 +59,16 @@ class QueueCommand(forms.Form):
 @require_safe
 @login_required
 def locations(request):
-    stores = locations_for(request.user, roles=QUEUE_READ_ROLES).order_by(
-        "organization__name", "name"
+    staff_grant = LocationGrant.objects.filter(
+        location=OuterRef("pk"), user=request.user, role=Role.LOCATION_ADMIN
     )
-    return render(
-        request, "queue/locations.html", {"locations": stores.select_related("organization")}
+    stores = (
+        locations_for(request.user, roles=QUEUE_READ_ROLES)
+        .annotate(can_manage_staff=Exists(staff_grant))
+        .select_related("organization")
+        .order_by("organization__name", "name")
     )
+    return render(request, "queue/locations.html", {"locations": stores})
 
 
 @never_cache
