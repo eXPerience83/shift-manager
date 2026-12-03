@@ -99,3 +99,8 @@ The same runner supports optional queue regressions on a disposable synthetic st
 - `SHIFT_SMOKE_QUEUE_REGRESSION=transfer` checks dialog dismissal and confirmation, the recipient’s automatic refresh, a stale close after a round trip, and both outcomes of scoped revocation. Give the first synthetic account both agent and location administrator grants on the store. Supply the same peer variables as the focus regression and restore the peer’s agent grant before repeating the test.
 
 For an authorized capacity rehearsal, set `SHIFT_SMOKE_LOAD_ROUNDS` (1–25) and `SHIFT_SMOKE_LOAD_STORES` (1–34) to the exact number of seeded operating locations available to the agent. The client runs concurrent transactions across the locations and checks a competing claim at one location each round. It reports completed tickets, request count, expected conflicts, wall time and HTTP p95. This profile uses one test account and concurrent store transactions. Record server metrics independently and document any multi-user load assumptions. Keep the fixture databases isolated and retain only aggregate measurements.
+
+The organization catalog migration carries the built-in categories into each existing
+organization and preserves the label and category reference on each historical ticket.
+Use a verified pre-migration backup for rollback after catalog customization. A downgrade
+refuses to discard customized categories or historical labels.

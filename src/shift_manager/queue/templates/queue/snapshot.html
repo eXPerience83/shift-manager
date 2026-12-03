@@ -12,7 +12,7 @@
               <div>
                 <strong class="number">#{{ ticket.number }}</strong>
                 <span class="status serving">{% translate "In service" %}</span>
-                {% if ticket.category %}<p class="muted">{{ ticket.get_category_display }}</p>{% endif %}
+                {% if ticket.service_category_id %}<p class="muted">{{ ticket.get_category_display }}</p>{% endif %}
                 {% include "queue/wait.html" with until=ticket.first_service_at %}
               </div>
               <div class="stack">
@@ -48,7 +48,7 @@
       <h2 id="next">{% translate "Next in queue" %}</h2>
       {% if next_ticket %}
         <p class="next-number number">#{{ next_ticket.number }}</p>
-        {% if next_ticket.category %}<p>{{ next_ticket.get_category_display }}</p>{% endif %}
+        {% if next_ticket.service_category_id %}<p>{{ next_ticket.get_category_display }}</p>{% endif %}
         {% include "queue/wait.html" with ticket=next_ticket until=captured_at %}
       {% else %}
         <p>{% translate "No tickets are waiting." %}</p>
@@ -93,7 +93,7 @@
           <label for="category">{% translate "Category (optional)" %}</label>
           <select id="category" name="category" data-queue-focus="category">
             <option value="">{% translate "No category" %}</option>
-            {% for value, label in categories %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
           </select>
           <button class="primary" type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Add ticket" %}</button>
         </form>

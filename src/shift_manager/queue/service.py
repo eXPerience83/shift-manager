@@ -9,7 +9,13 @@ from django.utils.translation import gettext as _
 
 from shift_manager.accounts.models import Location, LocationGrant, User
 from shift_manager.accounts.permissions import locations_for
-from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
+from shift_manager.queue.models import (
+    BUILT_IN_CATEGORY_NAMES,
+    Interaction,
+    QueueEntry,
+    QueueEvent,
+    ServiceCategory,
+)
 
 Role = LocationGrant.Role
 QUEUE_READ_ROLES = (Role.AGENT, Role.LOCATION_ADMIN, Role.COORDINATOR)
@@ -42,6 +48,7 @@ def entries_for(user, location_id):
     active = interactions.filter(ended_at__isnull=True)
     return (
         QueueEntry.objects.filter(location=location)
+        .select_related("service_category")
         .annotate(
             first_service_at=Subquery(interactions.order_by("pk").values("started_at")[:1]),
             active_agent_id=Subquery(active.values("agent_id")[:1]),
@@ -52,8 +59,23 @@ def entries_for(user, location_id):
 
 
 def _new_entry(user, location, category):
-    if category not in ("", *QueueEntry.Category.values):
-        raise ValidationError("Select a valid category.")
+    selected = None
+    if category:
+        categories = ServiceCategory.objects.select_for_update(no_key=True).filter(
+            organization_id=location.organization_id, active=True
+        )
+        if category in BUILT_IN_CATEGORY_NAMES:
+            # Pages open before the migration can still submit a built-in code.
+            selected = categories.filter(legacy_code=category).first()
+        elif (
+            len(category) <= 19
+            and category.isascii()
+            and category.isdecimal()
+            and int(category) <= 2**63 - 1
+        ):
+            selected = categories.filter(pk=int(category)).first()
+        if selected is None:
+            raise ValidationError(_("Select a valid category."))
     latest = QueueEntry.objects.filter(location=location).aggregate(
         latest_number=Max("number"), position=Max(QUEUE_ORDER)
     )
@@ -61,7 +83,8 @@ def _new_entry(user, location, category):
         location=location,
         number=(latest["latest_number"] or 0) + 1,
         queue_order=(latest["position"] or 0) + 1,
-        category=category,
+        service_category=selected,
+        category_label=selected.name if selected else "",
         created_by=user,
     )
 
