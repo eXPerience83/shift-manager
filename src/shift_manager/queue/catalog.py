@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.models import Organization
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
@@ -18,6 +18,14 @@ class CategoryForm(forms.ModelForm):
     class Meta:
         model = ServiceCategory
         fields = ["name", "active"]
+
+
+@never_cache
+@require_safe
+@login_required
+def catalog_index(request):
+    require_platform_admin(request)
+    return redirect("platform-organizations")
 
 
 @never_cache

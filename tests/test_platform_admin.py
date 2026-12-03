@@ -161,6 +161,7 @@ def test_only_platform_admin_can_create_organizations_and_stores(organizations):
     local = sign_in(admin)
     path = f"/organizations/{parent.pk}/"
     assert local.get("/organizations/", secure=True).status_code == 404
+    assert local.get("/catalogs/", secure=True).status_code == 404
     assert local.post("/organizations/", {"name": "Denied"}, secure=True).status_code == 404
     assert (
         local.post(path, {"name": "Denied", "timezone_name": "UTC"}, secure=True).status_code == 404
@@ -173,6 +174,7 @@ def test_only_platform_admin_can_create_organizations_and_stores(organizations):
         old.post(path, {"name": "Expired", "timezone_name": "UTC"}, secure=True).status_code == 403
     )
     client = sign_in(root)
+    assert client.get("/catalogs/", secure=True).url == "/organizations/"
     response = client.post("/organizations/", {"name": "Synthetic New"}, secure=True)
     created = Organization.objects.get(name="Synthetic New")
     assert response.status_code == 302 and response.url == f"/organizations/{created.pk}/"

@@ -19,6 +19,7 @@ urlpatterns = [
     path("sign-out/", account_views.sign_out, name="sign-out"),
     path("organizations/", platform.organizations, name="platform-organizations"),
     path("organizations/<int:organization_id>/", platform.stores, name="platform-stores"),
+    path("catalogs/", catalog.catalog_index, name="category-catalogs"),
     path("catalogs/<int:organization_id>/", catalog.catalog, name="organization-catalog"),
     path(
         "catalogs/<int:organization_id>/<int:category_id>/", catalog.catalog, name="edit-category"
