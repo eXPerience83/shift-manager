@@ -1,15 +1,20 @@
 {% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Your locations" %} · Shift Manager{% endblock %}
 {% block content %}
-<section class="panel" aria-labelledby="heading">
-  <h1 id="heading">Your locations</h1>
-  <ul class="location-list">
-    {% for location in locations %}
-      <li><a href="{% url 'location-queue' location.pk %}">
-        {{ location.name }} <span>{{ location.organization.name }}</span>
-      </a></li>
-    {% empty %}
-      <li>No locations are assigned to your account.</li>
-    {% endfor %}
-  </ul>
-</section>
+<header class="pagehead">
+  <p class="eyebrow">{% translate "Store operations" %}</p>
+  <h1>{% translate "Your locations" %}</h1>
+  <p class="muted">{% translate "Choose one of your assigned stores." %}</p>
+</header>
+<ul class="location-list">
+  {% for location in locations %}
+    <li><a class="panel store-card" href="{% url 'location-queue' location.pk %}">
+      <strong>{{ location.name }}</strong>
+      <span class="muted">{{ location.organization.name }} <span aria-hidden="true">· {% translate "Open queue" %} →</span></span>
+    </a></li>
+  {% empty %}
+    <li class="panel">{% translate "No locations are assigned to your account." %}</li>
+  {% endfor %}
+</ul>
 {% endblock %}

@@ -1,6 +1,8 @@
 """Private-test Django settings for the application shell and health endpoints."""
 
 import os
+import tomllib
+from pathlib import Path
 
 from shift_manager.bootstrap_config import load_config
 
@@ -27,8 +29,9 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "django.middleware.common.CommonMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.locale.LocaleMiddleware",
+    "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "shift_manager.accounts.sessions.MFASessionMiddleware",
@@ -37,7 +40,13 @@ AUTH_USER_MODEL = "accounts.User"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 TIME_ZONE = "UTC"
-LANGUAGE_CODE = "en-us"
+LANGUAGE_CODE = "en"
+LANGUAGES = [("en", "English"), ("es", "Español")]
+LANGUAGE_COOKIE_SECURE = True
+LANGUAGE_COOKIE_SAMESITE = "Lax"
+LOCALE_PATHS = [Path(__file__).with_name("locale")]
+with (Path(__file__).parents[2] / "pyproject.toml").open("rb") as metadata:
+    APP_VERSION = tomllib.load(metadata)["project"]["version"]
 
 DATABASES = {
     "default": {
@@ -69,6 +78,12 @@ TEMPLATES = [
         "BACKEND": "django.template.backends.django.DjangoTemplates",
         "DIRS": [os.path.join(os.path.dirname(__file__), "pwa")],
         "APP_DIRS": True,
-        "OPTIONS": {"context_processors": ["django.contrib.auth.context_processors.auth"]},
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "shift_manager.shell.site_metadata",
+            ],
+        },
     },
 ]

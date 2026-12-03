@@ -32,18 +32,18 @@ def test_manifest_icons_and_public_asset_allowlist():
     assert data["start_url"] == "/"
     assert data["display"] == "standalone"
     assert [icon["src"] for icon in data["icons"]] == [
-        "/assets/v3/icon-192.png",
-        "/assets/v3/icon-512.png",
+        "/assets/v4/icon-192.png",
+        "/assets/v4/icon-512.png",
     ]
     for asset in (
-        "/assets/v3/shell.css",
-        "/assets/v3/shell.js",
-        "/assets/v3/icon-192.png",
-        "/assets/v3/icon-512.png",
+        "/assets/v4/shell.css",
+        "/assets/v4/shell.js",
+        "/assets/v4/icon-192.png",
+        "/assets/v4/icon-512.png",
     ):
         assert asset.encode() in worker_content
-    assert b'const version = prefix + "v3";' in worker_content
-    for asset in ("/assets/v3/shell.css", "/assets/v3/shell.js", "/assets/v3/icon-192.png"):
+    assert b'const version = prefix + "v4";' in worker_content
+    for asset in ("/assets/v4/shell.css", "/assets/v4/shell.js", "/assets/v4/icon-192.png"):
         assert asset.encode() in shell_content
 
     for icon in data["icons"]:
@@ -55,6 +55,29 @@ def test_manifest_icons_and_public_asset_allowlist():
         size = int.from_bytes(png[16:20])
         assert icon["sizes"] == f"{size}x{size}"
 
-    assert client.get("/assets/v3/shell.html").status_code == 404
-    assert client.get("/assets/v3/worker.js").status_code == 404
-    assert client.get("/assets/v2/shell.css").status_code == 404
+    assert client.get("/assets/v4/shell.html").status_code == 404
+    assert client.get("/assets/v4/worker.js").status_code == 404
+    assert client.get("/assets/v3/shell.css").status_code == 404
+
+
+def test_language_switch_uses_post_csrf_and_renders_spanish(settings):
+    client = Client(enforce_csrf_checks=True)
+    response = client.get("/sign-in/", secure=True)
+    assert b"Staff sign-in" in response.content
+    assert settings.APP_VERSION.encode() in response.content
+    csrf = client.cookies["csrftoken"].value
+    assert client.get("/language/?language=es", secure=True).status_code == 405
+    assert client.post("/language/", {"language": "es"}, secure=True).status_code == 403
+    response = client.post(
+        "/language/",
+        {"language": "es", "next": "/sign-in/", "csrfmiddlewaretoken": csrf},
+        secure=True,
+        headers={"Origin": "https://testserver"},
+    )
+    assert response.url == "/sign-in/"
+    assert response.cookies[settings.LANGUAGE_COOKIE_NAME]["secure"]
+    response = client.get(response.url, secure=True)
+    assert response.headers["Content-Language"] == "es"
+    assert b'<html lang="es"' in response.content
+    assert b"Iniciar sesi\xc3\xb3n" in response.content
+    assert "no-store" in response.headers["Cache-Control"]

@@ -7,3 +7,13 @@ Set the seven SHIFT_MANAGER_* variables required by bootstrap_config.py using sy
 GET/HEAD /health/live/ returns generic process liveness; /health/ready/ executes SELECT 1 with a three-second connection and statement timeout (not a hard end-to-end deadline; DNS/network may add latency), returning 503 on database errors. Responses are not cacheable and reveal no exception details. The integration test requests a randomly named nonexistent database from the same disposable PostgreSQL server, restores the original settings and verifies readiness recovery without modifying database contents. Readiness does not establish schema compatibility; migrations are explicit before rollout. No admin exposure. Production deployment, artifact license/SBOM/scanning, ingress, full auth and Docker Compose are not claimed by this slice.
 
 PostgreSQL 19.0 was released on 2026-11-19. Adopt the latest stable major for the pre-deployment baseline, subject to actual PostgreSQL and container validation. Only initialize a fresh disposable volume; never reinterpret or delete an existing 18 volume. Any retained data requires a separately reviewed backup/restore or pg_upgrade procedure and verification. See https://www.postgresql.org/docs/19/release-19.html and https://docs.djangoproject.com/en/6.1/ref/databases/.
+
+## Interface translations and version
+
+The shared shell uses Django's English source strings and the Spanish catalog in
+`src/shift_manager/locale/es/LC_MESSAGES/`. After changing translated strings,
+update `django.po` and regenerate `django.mo` with Django's
+`compilemessages -l es` from `src/shift_manager` in a development environment
+with GNU gettext available. Commit the source and compiled catalog so neither CI
+nor the runtime image needs a new package. `pyproject.toml` supplies the product
+version in the footer. The PWA asset revision is maintained separately.

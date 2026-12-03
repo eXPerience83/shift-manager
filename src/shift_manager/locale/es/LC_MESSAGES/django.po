@@ -1,0 +1,218 @@
+msgid ""
+msgstr "Project-Id-Version: Shift Manager\nLanguage: es\nContent-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "About"
+msgstr "Acerca de"
+
+msgid "Active tickets"
+msgstr "Turnos activos"
+
+msgid "Add ticket"
+msgstr "Añadir turno"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Call"
+msgstr "Llamar"
+
+msgid "Call next"
+msgstr "Llamar siguiente"
+
+#, python-format
+msgid "Call ticket %(number)s"
+msgstr "Llamar turno %(number)s"
+
+msgid "Category (optional)"
+msgstr "Categoría (opcional)"
+
+msgid "Change store"
+msgstr "Cambiar de tienda"
+
+msgid "Check the ticket and category, then try again."
+msgstr "Comprueba el turno y la categoría y vuelve a intentarlo."
+
+msgid "Choose a store"
+msgstr "Elige una tienda"
+
+msgid "Choose one of your assigned stores."
+msgstr "Elige una de tus tiendas asignadas."
+
+msgid "Code"
+msgstr "Código"
+
+msgid "Collection"
+msgstr "Recogida"
+
+msgid "Complete"
+msgstr "Finalizar"
+
+#, python-format
+msgid "Complete ticket %(number)s"
+msgstr "Finalizar turno %(number)s"
+
+msgid "Connection restored. Update the queue to resume."
+msgstr "Conexión recuperada. Actualiza la cola para volver a operar."
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Enter your authenticator code or use a recovery code."
+msgstr "Introduce el código de tu aplicación de autenticación o usa un código de recuperación."
+
+msgid "General enquiry"
+msgstr "Atención general"
+
+msgid "HTTPS is required for staff sign-in."
+msgstr "Se requiere HTTPS para iniciar sesión."
+
+msgid "Have your authenticator app ready to verify sign-in."
+msgstr "Ten a mano tu aplicación de autenticación para verificar el acceso."
+
+msgid "In service"
+msgstr "En atención"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Main navigation"
+msgstr "Navegación principal"
+
+msgid "Manage agents"
+msgstr "Gestionar comerciales"
+
+msgid "My active visits"
+msgstr "Mis atenciones"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "Next in queue"
+msgstr "Siguiente en cola"
+
+msgid "No active tickets."
+msgstr "No hay turnos activos."
+
+msgid "No category"
+msgstr "Sin categoría"
+
+msgid "No locations are assigned to your account."
+msgstr "Tu cuenta no tiene tiendas asignadas."
+
+msgid "No other active tickets."
+msgstr "No hay otros turnos activos."
+
+msgid "No tickets are waiting."
+msgstr "No hay turnos en espera."
+
+msgid "Offline. Queue actions are paused."
+msgstr "Sin conexión. Las acciones de la cola están pausadas."
+
+msgid "Open queue"
+msgstr "Abrir cola"
+
+msgid "Open the queue"
+msgstr "Abrir la cola"
+
+#, python-format
+msgid "Page %(current)s of %(total)s"
+msgstr "Página %(current)s de %(total)s"
+
+msgid "Preferences"
+msgstr "Preferencias"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Queue"
+msgstr "Cola"
+
+msgid "Serve a waiting ticket first."
+msgstr "Atiende primero un turno en espera."
+
+msgid "Serve walk-in"
+msgstr "Atender ahora"
+
+msgid "Shift Manager manages store queues and service tickets."
+msgstr "Shift Manager gestiona las colas de turnos y atenciones de las tiendas."
+
+msgid "Sign out"
+msgstr "Cerrar sesión"
+
+msgid "Sign-in is unavailable."
+msgstr "El inicio de sesión no está disponible."
+
+msgid "Skip to content"
+msgstr "Saltar al contenido"
+
+msgid "Staff sign-in"
+msgstr "Iniciar sesión"
+
+msgid "Store operations"
+msgstr "Operativa de tienda"
+
+msgid "Stores"
+msgstr "Tiendas"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "That ticket has no active service assigned to you."
+msgstr "No tienes asignada una atención activa para ese turno."
+
+msgid "That ticket is no longer waiting."
+msgstr "Ese turno ya no está en espera."
+
+msgid "The code could not be verified."
+msgstr "No se pudo verificar el código."
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Ticket pages"
+msgstr "Páginas de turnos"
+
+msgid "Ticket queue"
+msgstr "Cola de turnos"
+
+msgid "Tickets and service"
+msgstr "Turnos y atenciones"
+
+msgid "Toggle navigation"
+msgstr "Plegar o desplegar navegación"
+
+msgid "Too many sign-in attempts. Try again shortly."
+msgstr "Demasiados intentos de acceso. Vuelve a intentarlo en unos instantes."
+
+msgid "Update queue"
+msgstr "Actualizar cola"
+
+msgid "Updated"
+msgstr "Última actualización"
+
+msgid "Use a recovery code"
+msgstr "Usar un código de recuperación"
+
+msgid "User menu"
+msgstr "Menú de usuario"
+
+msgid "Verify"
+msgstr "Verificar"
+
+msgid "Verify your sign-in"
+msgstr "Verifica el acceso"
+
+msgid "Waiting"
+msgstr "En espera"
+
+msgid "You have no open visits."
+msgstr "No tienes atenciones abiertas."
+
+msgid "Your locations"
+msgstr "Tus tiendas"
