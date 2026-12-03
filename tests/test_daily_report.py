@@ -94,3 +94,26 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
     )
     LocationGrant.objects.filter(user=coordinator, location=store).delete()
     assert decoded.get(url, secure=True).status_code == 403
+
+
+@pytest.mark.django_db
+def test_report_uses_actual_local_date_when_clocks_move_back_across_midnight(settings):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    parent = Organization.objects.create(name="Synthetic A")
+    store = Location.objects.create(
+        organization=parent, name="Synthetic East", timezone_name="America/St_Johns"
+    )
+    actor = User.objects.create_user(username="synthetic-commercial")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    ended = datetime(2010, 11, 7, 2, 32, tzinfo=UTC)  # 23:02 on November 6 after the clock change
+    entry = QueueEntry.objects.create(
+        location=store, number=1, created_by=actor, arrived_at=ended - timedelta(minutes=5)
+    )
+    Interaction.objects.create(
+        entry=entry, agent=actor, started_at=ended - timedelta(minutes=1), ended_at=ended
+    )
+
+    client = sign_in(actor)
+    route = f"/queue/{store.pk}/reports/"
+    assert client.get(route, {"day": "2010-11-06"}, secure=True).context["timings"]["count"] == 1
+    assert client.get(route, {"day": "2010-11-07"}, secure=True).context["timings"]["count"] == 0

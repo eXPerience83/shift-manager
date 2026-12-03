@@ -1,13 +1,12 @@
 """Daily operational counts scoped to a store and the viewer's grants."""
 
-from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Avg, Count, F, OuterRef, Q, Subquery
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, TruncDate
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -43,6 +42,13 @@ def store_report(interventions):
     )
 
 
+def local_day_interventions(interventions, day, zone):
+    # A clock change can move back across local midnight.
+    return interventions.alias(local_end_date=TruncDate("ended_at", tzinfo=zone)).filter(
+        local_end_date=day
+    )
+
+
 @never_cache
 @require_safe
 @login_required
@@ -65,11 +71,9 @@ def daily_report(request, location_id):
     filters = form.cleaned_data if form.is_bound else {}
     day = filters.get("day") or today
     own = not can_compare or filters.get("own", False)
-    start = datetime.combine(day, time.min, tzinfo=zone)
-    interventions = Interaction.objects.filter(entry__location=store, ended_at__gte=start)
-    if day < date.max:
-        end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
-        interventions = interventions.filter(ended_at__lt=end)
+    interventions = local_day_interventions(
+        Interaction.objects.filter(entry__location=store), day, zone
+    )
     if own:
         interventions = interventions.filter(agent=request.user)
     context.update(
