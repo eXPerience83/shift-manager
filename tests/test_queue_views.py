@@ -294,3 +294,21 @@ def test_transferred_visit_moves_to_recipient_snapshot_without_duplicate_counts(
         client.post(path, {"action": "finish", "entry": selected.pk}, secure=True).status_code
         == 409
     )
+
+
+@pytest.mark.django_db
+def test_queue_diagnostics_require_the_synthetic_flag_and_store_access(signed_agent, settings):
+    client, actor = signed_agent
+    parent = Organization.objects.create(name="Fictional Stores")
+    store = Location.objects.create(organization=parent, name="Synthetic North")
+    other = Location.objects.create(organization=parent, name="Synthetic South")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/"
+
+    settings.QUEUE_DIAGNOSTICS = False
+    assert b"data-queue-diagnostics" not in client.get(path, secure=True).content
+
+    settings.QUEUE_DIAGNOSTICS = True
+    assert b"data-queue-diagnostics" in client.get(path, secure=True).content
+    assert b"data-queue-diagnostics" not in client.get(f"{path}snapshot/", secure=True).content
+    assert client.get(f"/queue/{other.pk}/", secure=True).status_code == 403

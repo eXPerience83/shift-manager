@@ -14,4 +14,15 @@
 {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
 
 {% include "queue/snapshot.html" %}
+{% if queue_diagnostics %}
+<details class="panel" data-queue-diagnostics
+         data-version="{{ app_version }}"
+         data-confirm="{% translate 'Download the diagnostic data shown here?' %}">
+  <summary>{% translate "Queue diagnostics" %}</summary>
+  <p>{% translate "Records queue connection changes in this tab. The preview clears when you leave or hide the page." %}</p>
+  <label><input type="checkbox" data-record-diagnostics> {% translate "Record diagnostics" %}</label>
+  <textarea data-diagnostics-preview rows="5" readonly aria-label="{% translate 'Diagnostic preview' %}"></textarea>
+  <button type="button" class="button" data-download-diagnostics disabled>{% translate "Download diagnostics" %}</button>
+</details>
+{% endif %}
 {% endblock %}

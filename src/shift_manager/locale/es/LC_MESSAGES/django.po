@@ -429,3 +429,21 @@ msgstr "No hay roles administrativos asignados."
 #, python-format
 msgid "Remove role %(role)s from %(username)s"
 msgstr "Retirar rol %(role)s a %(username)s"
+
+msgid "Download the diagnostic data shown here?"
+msgstr "¿Descargar los datos de diagnóstico que se muestran aquí?"
+
+msgid "Queue diagnostics"
+msgstr "Diagnóstico de la cola"
+
+msgid "Records queue connection changes in this tab. The preview clears when you leave or hide the page."
+msgstr "Registra cambios de conexión de la cola en esta pestaña. La vista previa se borra al salir u ocultar la página."
+
+msgid "Record diagnostics"
+msgstr "Registrar diagnóstico"
+
+msgid "Diagnostic preview"
+msgstr "Vista previa del diagnóstico"
+
+msgid "Download diagnostics"
+msgstr "Descargar diagnóstico"

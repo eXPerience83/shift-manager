@@ -17,3 +17,14 @@ update `django.po` and regenerate `django.mo` with Django's
 with GNU gettext available. Commit the source and compiled catalog so neither CI
 nor the runtime image needs a new package. `pyproject.toml` supplies the product
 version in the footer. The PWA asset revision is maintained separately.
+
+## Local queue diagnostics
+
+In an isolated synthetic environment, start Django with
+`SHIFT_MANAGER_QUEUE_DIAGNOSTICS=1` to show the optional diagnostics panel on the
+authorized queue page. Recording starts only when enabled in that panel. The
+preview holds up to 32 connection transitions in the visible page's memory,
+clears when the page is hidden or left, and can be downloaded after confirmation.
+The JSON contains the application version and fixed technical codes.
+Run the existing browser smoke with `SHIFT_SMOKE_QUEUE_REGRESSION=diagnostics` to
+check offline/reconnect, safe download and clearing when the page is hidden.
