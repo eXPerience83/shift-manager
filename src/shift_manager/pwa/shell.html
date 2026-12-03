@@ -58,7 +58,7 @@
             </select>
             <form method="post" action="{% url 'set_language' %}">
               {% csrf_token %}
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <input type="hidden" name="next" value="{{ language_return_url|default:request.get_full_path }}">
               <label for="language">{% translate "Language" %}</label>
               <div class="actions">
                 <select id="language" name="language">

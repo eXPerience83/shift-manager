@@ -75,7 +75,18 @@ def test_admin_creates_and_revokes_only_local_agent_roles(local_admin):
         assert client.post(f"{path}{blocked.pk}/revoke/", secure=True).status_code == 404
     entry = enqueue(agent, own.pk)
     start_service(agent, own.pk, entry_id=entry.pk)
-    assert client.post(f"{path}{grant.pk}/revoke/", secure=True).status_code == 409
+    conflict = client.post(
+        f"{path}{grant.pk}/revoke/", secure=True, headers={"Accept-Language": "es"}
+    )
+    assert conflict.status_code == 409
+    assert conflict.headers["Content-Language"] == "es"
+    assert (
+        "Finaliza las atenciones activas del comercial antes de retirar el acceso." in conflict.text
+    )
+    assert "Comerciales de Synthetic North" in conflict.text
+    assert f'<form method="post" action="{path}"' in conflict.text
+    assert f'name="next" value="{path}"' in conflict.text
+    assert 'role="alert"' in conflict.text
     assert LocationGrant.objects.filter(pk=grant.pk).exists()
     complete_service(agent, own.pk, entry_id=entry.pk)
     assert client.post(f"{path}{grant.pk}/revoke/", secure=True).status_code == 302
