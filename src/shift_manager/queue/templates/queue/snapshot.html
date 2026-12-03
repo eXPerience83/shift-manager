@@ -1,5 +1,5 @@
-{% load i18n tz %}
-<div data-queue-snapshot>
+{% load i18n l10n tz %}
+<div data-queue-snapshot="{{ user.pk|unlocalize }}">
   <div class="queue-overview" data-queue-region>
     {% if can_serve %}
       <section class="panel my-service" aria-labelledby="mine">

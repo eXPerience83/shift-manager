@@ -147,12 +147,13 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     response = client.get(path, secure=True)
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
+    assert f'data-queue-snapshot="{actor.pk}"' in response.text
     assert client.session[VERIFIED]["seen"] == seen
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 405
     assert not store.queueentry_set.exists()
     grant.role = LocationGrant.Role.LOCATION_ADMIN
     grant.save(update_fields=["role"])
-    assert b"Call next" not in client.get(path, secure=True).content
+    assert b"Serve walk-in" not in client.get(path, secure=True).content
     grant.delete()
     assert client.get(path, secure=True).status_code == 403
     grant.save()

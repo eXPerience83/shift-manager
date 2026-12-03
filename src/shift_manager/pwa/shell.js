@@ -87,6 +87,12 @@ if (connection) {
     if (!pending && !submitting && visibleOnline()) timer = setTimeout(refresh, delay);
   }
 
+  function reloadQueue() {
+    // Use the full queue URL so sign-in returns to the page, not the fragment.
+    submitting = true;
+    location.replace(snapshot.querySelector("[data-queue-refresh]").href);
+  }
+
   async function refresh() {
     if (pending || submitting || !visibleOnline()) return;
     wake = false;
@@ -101,17 +107,25 @@ if (connection) {
         signal: controller.signal,
       });
       if (response.type === "opaqueredirect" || response.status === 403) {
-        // Use the full queue URL so sign-in returns to the page, not the fragment.
-        submitting = true;
-        location.replace(snapshot.querySelector("[data-queue-refresh]").href);
+        reloadQueue();
         return;
       }
       if (!response.ok) throw new Error("Queue refresh failed");
       const html = await response.text();
       if (controller.signal.aborted || !visibleOnline()) return;
       const view = new DOMParser().parseFromString(html, "text/html");
+      const next = view.querySelector("[data-queue-snapshot]");
+      if (!next) throw new Error("Missing queue snapshot");
+      if (
+        next.dataset.queueSnapshot !== snapshot.dataset.queueSnapshot ||
+        response.headers.get("Content-Language") !== document.documentElement.lang
+      ) {
+        // Another tab can change the signed-in user or shared language preference.
+        reloadQueue();
+        return;
+      }
       const current = snapshot.querySelectorAll("[data-queue-region]");
-      const incoming = view.querySelectorAll("[data-queue-snapshot] [data-queue-region]");
+      const incoming = next.querySelectorAll("[data-queue-region]");
       if (incoming.length !== current.length) throw new Error("Invalid queue snapshot");
 
       // Django masks the same token differently on each render. Use the existing
