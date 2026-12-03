@@ -100,7 +100,12 @@ function queueDiagnostics(panel, connectionState) {
   });
 
   function record(state) {
-    if (!toggle.checked || document.hidden || !states.includes(state) || events.at(-1) === state) {
+    if (
+      !toggle.checked ||
+      document.hidden ||
+      !states.includes(state) ||
+      events[events.length - 1] === state
+    ) {
       return;
     }
     events.push(state);
@@ -129,17 +134,29 @@ if (connection) {
     if (!navigator.onLine) return "offline";
     return needsRefresh ? "refreshing" : "current";
   };
-  const recordConnection = queueDiagnostics(
-    document.querySelector("[data-queue-diagnostics]"),
-    connectionState,
-  );
+  let recordConnection = () => {};
+  try {
+    recordConnection = queueDiagnostics(
+      document.querySelector("[data-queue-diagnostics]"),
+      connectionState,
+    );
+  } catch {
+    // The queue must work even when diagnostic setup fails.
+  }
+  const reportConnection = () => {
+    try {
+      recordConnection(connectionState());
+    } catch {
+      // A diagnostic failure cannot prevent reconnecting or updating controls.
+    }
+  };
   let submitting = false;
   let timer;
   let pending;
   let wake = false;
   const visibleOnline = () => !document.hidden && navigator.onLine;
   const showConnection = () => {
-    recordConnection(connectionState());
+    reportConnection();
     connection.hidden = !needsRefresh;
     const message = navigator.onLine ? connection.dataset.reconnected : connection.dataset.offline;
     if (connection.textContent !== message) connection.textContent = message;
@@ -273,8 +290,8 @@ if (connection) {
     schedule(0);
   };
   window.addEventListener("online", () => {
-    recordConnection(connectionState());
     refreshOnReturn();
+    reportConnection();
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {

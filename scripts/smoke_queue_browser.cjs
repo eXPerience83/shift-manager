@@ -458,6 +458,24 @@ async function verifyDiagnostics(page, context) {
   assert(!(await record.isChecked()));
   assert.equal(await preview.inputValue(), "");
   assert(await download.isDisabled());
+
+  // A diagnostic serializer failure must leave queue reconnect and writes usable.
+  await record.check();
+  await page.evaluate(() => {
+    const stringify = JSON.stringify;
+    JSON.stringify = (value, ...args) => {
+      if (value?.version && Array.isArray(value.events))
+        throw new Error("Synthetic recorder error");
+      return stringify(value, ...args);
+    };
+  });
+  const add = page.getByRole("button", { name: "Add ticket" });
+  await context.setOffline(true);
+  await page.waitForFunction(() => document.querySelector("[data-connection]").hidden === false);
+  assert(await add.isDisabled());
+  await context.setOffline(false);
+  await page.waitForFunction(() => document.querySelector("[data-connection]").hidden === true);
+  assert(await add.isEnabled());
 }
 
 async function smoke() {
