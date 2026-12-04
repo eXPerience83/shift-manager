@@ -35,6 +35,12 @@ The following phases describe integration order, not a requirement to finish eve
 - Use lightweight implementation/review for narrow lint, documentation, translations, tests and isolated styling; stronger independent review for migrations, transaction concurrency, permissions, privacy and deployment. Maintain AGENTS.md merge controls. The roadmap is not a model-specific execution framework.
 - Preserve the public generic core, synthetic fixtures and existing legal/security gates. No mandatory paid software dependency, no release, real data or deployment authorization inferred from roadmap acceptance.
 
+For acceptance, keep the following decisions separate.
+
+- **Technical evidence.** Verify the exact integrated candidate, including the four roles, PostgreSQL and browser regressions, restricted rights, disabled daily expiry and isolated replay. Record the results against #6 and #13. Physical PWA and host cutover evidence remain in #14.
+- **Controller decisions.** Approve which data may be collected, the period, rights ownership and hold disposition, downstream obligations, and the purposes and safeguards for retained statistics in #13.
+- **Operational and deployment decisions.** Prove journal and key custody, encrypted recovery, rollback and monitoring on the approved environment. Require separate authorization for enabling daily expiry with real data, deploying or publishing.
+
 ## IONOS_PILOT_VALIDATED
 
 The earlier `READY_FOR_IONOS` plan prepared a private synthetic pilot and proposed an intermediate TrueNAS rehearsal. On 2026-12-01 the maintainer confirmed the purchase of an IONOS S+ and replaced that rehearsal with the contracted VPS as the sole temporary, isolated laboratory. The contract, host access, host setup, exact-image risk decision, and service startup remain distinct decisions. #14 owns the live status and [installation procedure](TEST_DEPLOYMENT.md). #9 owns residual-risk and license evidence.
@@ -78,6 +84,6 @@ No dates or stable release numbers are committed yet.
 
 ## Current execution checkpoint
 
-- Functional pilot integrated through #42, #47 and #49, with hosted PostgreSQL tests and a local HTTPS browser smoke. #62 extended the local Chromium smoke to authenticated offline navigation, reconnection, logout and four public cached assets using a temporary SQLite fixture. #44 supplies separate fictional agent, coordinator and local administrator identities. #61 and #62 are merged; physical devices, exact VPS image admission and measured VPS load remain pending.
+- Product functionality through #82 passed hosted PostgreSQL and the four-role HTTPS Chromium journey on main. The [synthetic acceptance record in #6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7405071836) includes the capture digest, offline denial, v8-to-v9 update and remaining device checks. Physical devices, exact VPS image admission and measured VPS load remain pending.
 - #43 runs the original Django rule with pinned offline Opengrep. #33 and #41 retain the OCI evidence and exact synthetic-CI security scope. Track off-CI review and the grouped residuals in #9.
 - #14 holds the live progress and remaining acceptance. #46 configures the socket boundary for the private HTTPS proxy. Complete encrypted recovery, rollback, physical install and measured 34-store load on the authorized IONOS lab before assessing its capacity.
