@@ -414,7 +414,8 @@ main {
   color: var(--nav-ink);
   border-color: var(--nav);
 }
-.next-ticket h2 {
+.next-ticket h2,
+.next-ticket .muted {
   color: var(--nav-soft);
 }
 .next-number {

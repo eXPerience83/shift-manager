@@ -6,6 +6,7 @@
     {% if can_serve %}
       <section class="panel my-service" aria-labelledby="mine">
         <h2 id="mine">{% translate "My active visits" %}</h2>
+        <a href="{% url 'my-visits' store.pk %}">{% translate "My completed interventions" %}</a>
         <ul class="ticket-list">
           {% for ticket in own %}
             <li>
@@ -22,6 +23,7 @@
                   <input type="hidden" name="interaction" value="{{ ticket.active_interaction_id|unlocalize }}">
                   <button class="primary" type="submit" name="action" value="finish" data-queue-focus="finish-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
                 </form>
+                <a class="button" href="{% url 'close-visit-details' store.pk ticket.pk ticket.active_interaction_id %}">{% translate "Complete with details" %}</a>
                 {% if recipients %}
                   <form method="post" data-queue-write class="stack transfer-ticket">
                     {% csrf_token %}
@@ -90,11 +92,11 @@
       {% if can_create %}
         <form class="add-ticket actions" method="post" data-queue-write>
           {% csrf_token %}
-          <label for="category">{% translate "Category (optional)" %}</label>
+          {% if can_choose_category %}<label for="category">{% translate "Category (optional)" %}</label>
           <select id="category" name="category" data-queue-focus="category">
             <option value="">{% translate "No category" %}</option>
             {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
-          </select>
+          </select>{% endif %}
           <button class="primary" type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Add ticket" %}</button>
         </form>
       {% endif %}

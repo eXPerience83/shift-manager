@@ -340,7 +340,6 @@ def test_role_write_rechecks_factor_after_authentication(organizations):
 @pytest.mark.django_db(transaction=True)
 def test_role_audit_migration_preserves_existing_events_and_guards_downgrade():
     previous = ("accounts", "0005_location_timezone")
-    current = ("accounts", "0006_audit_administrative_roles")
     executor = MigrationExecutor(connection)
     executor.migrate([previous])
     try:
@@ -358,7 +357,8 @@ def test_role_audit_migration_preserves_existing_events_and_guards_downgrade():
             location=store, actor=root, subject=staff, action="revoked"
         )
     finally:
-        MigrationExecutor(connection).migrate([current])
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
     event = LocationGrantEvent.objects.get(pk=old_event.pk)
     assert (event.action, event.role, event.actor_id, event.subject_id, event.at) == (
         "revoked",
@@ -374,6 +374,10 @@ def test_role_audit_migration_preserves_existing_events_and_guards_downgrade():
         action=LocationGrantEvent.Action.ASSIGNED,
         role=LocationGrant.Role.COORDINATOR,
     )
-    with pytest.raises(IrreversibleError, match="administrative audit events"):
-        MigrationExecutor(connection).migrate([previous])
+    try:
+        with pytest.raises(IrreversibleError, match="administrative audit events"):
+            MigrationExecutor(connection).migrate([previous])
+    finally:
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
     assert LocationGrantEvent.objects.count() == 2

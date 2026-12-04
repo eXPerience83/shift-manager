@@ -447,3 +447,106 @@ msgstr "Vista previa del diagnóstico"
 
 msgid "Download diagnostics"
 msgstr "Descargar diagnóstico"
+
+msgid "Residential"
+msgstr "Residencial"
+
+msgid "Business"
+msgstr "Empresa"
+
+msgid "Customer type"
+msgstr "Tipo de cliente"
+
+msgid "Category"
+msgstr "Categoría"
+
+msgid "Name or business name"
+msgstr "Nombre o razón social"
+
+msgid "Document type"
+msgstr "Tipo de documento"
+
+msgid "Document number"
+msgstr "Número de documento"
+
+msgid "Phone"
+msgstr "Teléfono"
+
+msgid "Email"
+msgstr "Correo electrónico"
+
+msgid "Notes"
+msgstr "Notas"
+
+msgid "Follow-up pending"
+msgstr "Seguimiento pendiente"
+
+msgid "Next contact date"
+msgstr "Fecha de próximo contacto"
+
+msgid "CIF is available only for business customers."
+msgstr "El CIF solo está disponible para clientes de empresa."
+
+msgid "Fields available when completing a visit"
+msgstr "Campos disponibles al finalizar una atención"
+
+msgid "This intervention is no longer active."
+msgstr "Esta intervención ya no está activa."
+
+msgid "Complete with details"
+msgstr "Finalizar con datos"
+
+#, python-format
+msgid "Ticket %(number)s"
+msgstr "Turno %(number)s"
+
+msgid "All fields are optional."
+msgstr "Todos los campos son opcionales."
+
+msgid "Visit fields"
+msgstr "Campos de atención"
+
+msgid "Save fields"
+msgstr "Guardar campos"
+
+msgid "My completed interventions"
+msgstr "Mis intervenciones finalizadas"
+
+msgid "All completed interventions"
+msgstr "Todas las intervenciones finalizadas"
+
+msgid "Transferred"
+msgstr "Traspasado"
+
+msgid "No interventions match this view."
+msgstr "No hay intervenciones que coincidan."
+
+msgid "Started"
+msgstr "Inicio"
+
+msgid "Ended"
+msgstr "Fin"
+
+msgid "Yes"
+msgstr "Sí"
+
+msgid "The visit could not be saved. Try again."
+msgstr "No se pudo guardar la atención. Inténtalo de nuevo."
+
+msgid "Find by customer details"
+msgstr "Buscar por datos del cliente"
+
+msgid "Search visits"
+msgstr "Buscar atenciones"
+
+msgid "Clear search"
+msgstr "Limpiar búsqueda"
+
+msgid "Save contact date"
+msgstr "Guardar fecha de contacto"
+
+msgid "Mark follow-up resolved"
+msgstr "Marcar seguimiento como resuelto"
+
+msgid "The visit could not be loaded or updated. Try again."
+msgstr "No se pudo cargar o actualizar la atención. Vuelve a intentarlo."

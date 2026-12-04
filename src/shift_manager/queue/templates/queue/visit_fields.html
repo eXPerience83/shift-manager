@@ -1,0 +1,17 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Visit fields" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  <h1>{% translate "Visit fields" %}</h1>
+  <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
+</header>
+<section class="panel">
+  <form method="post" class="stack">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Save fields" %}</button>
+  </form>
+</section>
+{% endblock %}

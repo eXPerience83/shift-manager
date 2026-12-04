@@ -1,0 +1,337 @@
+"""Capture optional visit data separately from the authorized queue workflow."""
+
+from zoneinfo import ZoneInfo
+
+from django import forms
+from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
+from django.db import DatabaseError, transaction
+from django.db.models import Q
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
+from django.views.debug import SafeExceptionReporterFilter
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods
+
+from shift_manager.accounts.models import LocationGrant, Organization
+from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
+from shift_manager.queue.models import Interaction, ServiceCategory, VisitDetails
+from shift_manager.queue.service import QueueConflict, _location, complete_service
+
+FIELD_LABELS = {
+    "customer_type": gettext_lazy("Customer type"),
+    "category": gettext_lazy("Category"),
+    "customer_name": gettext_lazy("Name or business name"),
+    "document_type": gettext_lazy("Document type"),
+    "document_number": gettext_lazy("Document number"),
+    "phone": gettext_lazy("Phone"),
+    "email": gettext_lazy("Email"),
+    "notes": gettext_lazy("Notes"),
+    "follow_up": gettext_lazy("Follow-up pending"),
+    "next_contact": gettext_lazy("Next contact date"),
+}
+
+
+class VisitCategoryField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        return obj.display_name
+
+
+class VisitForm(forms.ModelForm):
+    category = VisitCategoryField(
+        queryset=ServiceCategory.objects.none(), label=FIELD_LABELS["category"], required=False
+    )
+
+    class Meta:
+        model = VisitDetails
+        fields = [name for name in FIELD_LABELS if name != "category"]
+        labels = FIELD_LABELS
+        widgets = {
+            "notes": forms.Textarea(attrs={"rows": 3}),
+            "next_contact": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        }
+
+    def __init__(self, *args, organization, writing=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        categories = ServiceCategory.objects.filter(organization=organization, active=True)
+        if writing:
+            categories = categories.select_for_update(no_key=True)
+        self.fields["category"].queryset = categories.order_by("name")
+        for name in organization.hidden_visit_fields:
+            self.fields.pop(name, None)
+        self.order_fields(FIELD_LABELS)
+
+    def clean(self):
+        data = super().clean()
+        if (
+            data.get("document_type") == VisitDetails.DocumentType.CIF
+            and data.get("customer_type") != VisitDetails.CustomerType.BUSINESS
+        ):
+            self.add_error("document_type", _("CIF is available only for business customers."))
+        return data
+
+
+class VisitSearchForm(forms.Form):
+    customer = forms.CharField(
+        label=gettext_lazy("Find by customer details"),
+        min_length=2,
+        max_length=254,
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+    )
+
+
+class FollowUpForm(forms.Form):
+    next_contact = forms.DateField(
+        label=FIELD_LABELS["next_contact"],
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+    )
+
+    def __init__(self, *args, hidden, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "next_contact" in hidden:
+            self.fields.pop("next_contact")
+
+
+class FieldSettingsForm(forms.Form):
+    visible = forms.MultipleChoiceField(
+        choices=tuple(FIELD_LABELS.items()),
+        widget=forms.CheckboxSelectMultiple,
+        label=gettext_lazy("Fields available when completing a visit"),
+        required=False,
+    )
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def configure_fields(request, organization_id):
+    writing = request.method == "POST"
+    require_platform_admin(request, writing=writing)
+    organizations = Organization.objects.all()
+    if writing:
+        organizations = organizations.select_for_update(no_key=True)
+    organization = get_object_or_404(organizations, pk=organization_id)
+    if writing:
+        require_recent_platform_factor(request)
+    visible = [name for name in FIELD_LABELS if name not in organization.hidden_visit_fields]
+    form = FieldSettingsForm(request.POST if writing else None, initial={"visible": visible})
+    if writing and form.is_valid():
+        organization.hidden_visit_fields = [
+            name for name in FIELD_LABELS if name not in form.cleaned_data["visible"]
+        ]
+        organization.save(update_fields=["hidden_visit_fields"])
+        return redirect("visit-fields", organization_id=organization.pk)
+    return render(
+        request,
+        "queue/visit_fields.html",
+        {"organization": organization, "form": form},
+        status=400 if writing else 200,
+    )
+
+
+class PrivateVisitReporter(SafeExceptionReporterFilter):
+    def get_traceback_frame_variables(self, request, tb_frame):
+        # ORM exception frames may hold parameter values as well as request.POST.
+        return ()
+
+
+@sensitive_post_parameters()
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+def close_with_details(request, location_id, entry_id, interaction_id):
+    request.exception_reporter_filter = PrivateVisitReporter()
+    try:
+        return _close_with_details(request, location_id, entry_id, interaction_id)
+    except DatabaseError:
+        # Database exceptions can include a copy of the rejected row.
+        return HttpResponse(_("The visit could not be saved. Try again."), status=503)
+
+
+@transaction.atomic
+def _close_with_details(request, location_id, entry_id, interaction_id):
+    writing = request.method == "POST"
+    store = _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=writing)
+    active = (
+        Interaction.objects.select_related("entry")
+        .filter(pk=interaction_id, entry_id=entry_id, entry__location=store, agent=request.user)
+        .first()
+    )
+    if active is None:
+        raise Http404
+    if active.ended_at is not None:
+        return render(
+            request,
+            "queue/visit_detail_form.html",
+            {"store": store, "problem": _("This intervention is no longer active.")},
+            status=409,
+        )
+
+    organizations = Organization.objects.all()
+    if writing:
+        organizations = organizations.select_for_update(no_key=True)
+    organization = organizations.get(pk=store.organization_id)
+    form = VisitForm(request.POST if writing else None, organization=organization, writing=writing)
+    if writing and form.is_valid():
+        try:
+            complete_service(
+                request.user, store.pk, entry_id=entry_id, interaction_id=interaction_id
+            )
+        except QueueConflict:
+            form.add_error(None, _("This intervention is no longer active."))
+        else:
+            category = form.cleaned_data.get("category")
+            visit = active.entry
+            if category and visit.service_category_id != category.pk:
+                visit.service_category = category
+                visit.category_label = category.name
+                visit.save(update_fields=["service_category", "category_label"])
+            if any(value for name, value in form.cleaned_data.items() if name != "category"):
+                form.instance.entry = visit
+                form.save()
+            return redirect("location-queue", location_id)
+    return render(
+        request,
+        "queue/visit_detail_form.html",
+        {
+            "store": store,
+            "ticket": active.entry,
+            "form": form,
+            "show_category": "category" not in organization.hidden_visit_fields,
+            "language_return_url": reverse(
+                "close-visit-details", args=[location_id, entry_id, interaction_id]
+            ),
+        },
+        status=400 if writing else 200,
+    )
+
+
+@sensitive_post_parameters()
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+def my_visits(request, location_id, interaction_id=None):
+    request.exception_reporter_filter = PrivateVisitReporter()
+    try:
+        return _my_visits(request, location_id, interaction_id)
+    except DatabaseError:
+        return HttpResponse(_("The visit could not be loaded or updated. Try again."), status=503)
+
+
+@transaction.atomic
+def _my_visits(request, location_id, interaction_id):
+    writing = interaction_id is not None and request.method == "POST"
+    store = _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=writing)
+    organization = (
+        Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
+        if writing
+        else store.organization
+    )
+    hidden = organization.hidden_visit_fields
+    interventions = Interaction.objects.filter(
+        entry__location=store, agent=request.user, ended_at__isnull=False
+    ).select_related("entry__service_category")
+    context = {"store": store, "store_timezone": ZoneInfo(store.timezone_name)}
+    if interaction_id is None:
+        pending = "follow_up" not in hidden and request.GET.get("pending") == "1"
+        if pending:
+            interventions = interventions.filter(
+                transferred=False, entry__details__follow_up=True
+            ).select_related("entry__details")
+        fields = [
+            name
+            for name in ("customer_name", "document_number", "phone", "email")
+            if name not in hidden
+        ]
+        searching = request.method == "POST"
+        if searching and not fields:
+            raise Http404
+        search = VisitSearchForm(request.POST if searching else None) if fields else None
+        invalid = searching and not search.is_valid()
+        if invalid:
+            interventions = interventions.none()
+        elif searching:
+            term = search.cleaned_data["customer"]
+            matches = Q()
+            for field in fields:
+                matches |= Q(**{f"entry__details__{field}__icontains": term})
+            interventions = interventions.filter(matches, transferred=False).select_related(
+                "entry__details"
+            )
+        pages = Paginator(interventions.order_by("-ended_at", "-pk"), 25)
+        context.update(
+            page=pages.get_page((request.POST if searching else request.GET).get("page")),
+            pending=pending,
+            show_follow_up="follow_up" not in hidden,
+            search=search,
+            searching=searching,
+            show_customer_name=searching and "customer_name" in fields,
+            show_next_contact=pending and "next_contact" not in hidden,
+        )
+        return render(request, "queue/my_visits.html", context, status=400 if invalid else 200)
+
+    selected = get_object_or_404(interventions, pk=interaction_id)
+    values = []
+    details = None
+    if not selected.transferred:
+        records = VisitDetails.objects.filter(entry=selected.entry)
+        if writing:
+            records = records.select_for_update(no_key=True)
+        details = records.first()
+    follow_up_form = None
+    status = 200
+    if details and details.follow_up and "follow_up" not in hidden:
+        follow_up_form = FollowUpForm(
+            request.POST if writing else None,
+            hidden=hidden,
+            initial={"next_contact": details.next_contact},
+        )
+        if writing:
+            action = request.POST.get("action")
+            updates = {}
+            if action == "resolve":
+                updates["follow_up"] = False
+                if "next_contact" not in hidden:
+                    updates["next_contact"] = None
+            elif action == "reschedule" and "next_contact" in follow_up_form.fields:
+                if follow_up_form.is_valid():
+                    updates["next_contact"] = follow_up_form.cleaned_data["next_contact"]
+            if updates:
+                for name, value in updates.items():
+                    setattr(details, name, value)
+                details.save(update_fields=updates.keys())
+                return redirect("my-visit", location_id, interaction_id)
+            status = 400
+    elif writing:
+        raise Http404
+
+    if details:
+        fields = {
+            "customer_type": details.get_customer_type_display(),
+            "customer_name": details.customer_name,
+            "document_type": details.get_document_type_display(),
+            "document_number": details.document_number,
+            "phone": details.phone,
+            "email": details.email,
+            "notes": details.notes,
+            "follow_up": _("Yes") if details.follow_up else "",
+            "next_contact": details.next_contact,
+        }
+        values = [
+            (FIELD_LABELS[name], value)
+            for name, value in fields.items()
+            if name not in hidden and value
+        ]
+    context.update(
+        intervention=selected,
+        detail_values=values,
+        follow_up_form=follow_up_form,
+        show_category="category" not in hidden,
+    )
+    return render(request, "queue/my_visit.html", context, status=status)

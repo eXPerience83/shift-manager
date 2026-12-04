@@ -1,0 +1,35 @@
+{% extends "shell.html" %}
+{% load i18n tz %}
+{% block title %}{% translate "My completed interventions" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ store.name }}</p>
+  <h1>{% blocktranslate with number=intervention.entry.number %}Ticket {{ number }}{% endblocktranslate %}</h1>
+  <a href="{% url 'my-visits' store.pk %}">{% translate "My completed interventions" %}</a>
+</header>
+<section class="panel">
+  <dl>
+    <dt>{% translate "Started" %}</dt><dd>{{ intervention.started_at|timezone:store_timezone }}</dd>
+    <dt>{% translate "Ended" %}</dt><dd>{{ intervention.ended_at|timezone:store_timezone }}</dd>
+    {% if show_category and intervention.entry.category_label %}
+      <dt>{% translate "Category" %}</dt><dd>{{ intervention.entry.get_category_display }}</dd>
+    {% endif %}
+    {% for label, value in detail_values %}
+      <dt>{{ label }}</dt><dd>{{ value|linebreaksbr }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% if follow_up_form %}
+<section class="panel">
+  <h2>{% translate "Follow-up pending" %}</h2>
+  <form method="post" action="{% url 'my-visit' store.pk intervention.pk %}" class="stack">
+    {% csrf_token %}
+    {% if follow_up_form.next_contact %}
+      {{ follow_up_form.as_p }}
+      <button class="button primary" type="submit" name="action" value="reschedule">{% translate "Save contact date" %}</button>
+    {% endif %}
+    <button class="button" type="submit" name="action" value="resolve" formnovalidate>{% translate "Mark follow-up resolved" %}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

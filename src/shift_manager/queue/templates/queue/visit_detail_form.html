@@ -1,0 +1,24 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Complete with details" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ store.name }}</p>
+  <h1>{% translate "Complete with details" %}</h1>
+  <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
+</header>
+<section class="panel">
+  {% if problem %}
+    <p class="problem" role="alert">{{ problem }}</p>
+  {% else %}
+    <h2>{% blocktranslate with number=ticket.number %}Ticket {{ number }}{% endblocktranslate %}</h2>
+    <p>{% translate "All fields are optional." %}</p>
+    {% if show_category and ticket.category_label %}<p>{{ ticket.get_category_display }}</p>{% endif %}
+    <form method="post" class="stack" autocomplete="off" data-visit-form>
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button class="button primary" type="submit">{% translate "Complete" %}</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}
