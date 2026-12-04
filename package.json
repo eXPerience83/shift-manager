@@ -7,6 +7,6 @@
     "frontend:format": "biome format --write"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9"
+    "@biomejs/biome": "2.6.10"
   }
 }
