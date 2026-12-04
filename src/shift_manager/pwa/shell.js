@@ -60,6 +60,64 @@ if (toggle) {
   syncNavigation();
 }
 
+function queueDiagnostics(panel, connectionState) {
+  if (!panel) return () => {};
+
+  const toggle = panel.querySelector("[data-record-diagnostics]");
+  const preview = panel.querySelector("[data-diagnostics-preview]");
+  const download = panel.querySelector("[data-download-diagnostics]");
+  const states = ["offline", "refreshing", "current"];
+  const events = [];
+  const report = () => JSON.stringify({ version: panel.dataset.version, events }, null, 2);
+
+  const clear = () => {
+    toggle.checked = false;
+    events.length = 0;
+    preview.value = "";
+    download.disabled = true;
+  };
+
+  toggle.addEventListener("change", () => {
+    if (toggle.checked) record(connectionState());
+    else clear();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clear();
+  });
+  window.addEventListener("pagehide", clear);
+  document.querySelector('form[action="/sign-out/"]')?.addEventListener("submit", clear);
+
+  download.addEventListener("click", () => {
+    if (!toggle.checked || !events.length || !window.confirm(panel.dataset.confirm)) return;
+    if (!toggle.checked) return;
+    const blob = new Blob([report()], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "shift-manager-queue-diagnostics.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  });
+
+  function record(state) {
+    if (
+      !toggle.checked ||
+      document.hidden ||
+      !states.includes(state) ||
+      events[events.length - 1] === state
+    ) {
+      return;
+    }
+    events.push(state);
+    if (events.length > 32) events.shift();
+    preview.value = report();
+    download.disabled = false;
+  }
+
+  clear();
+  return record;
+}
+
 const connection = document.querySelector("[data-connection]");
 if (connection) {
   const snapshot = document.querySelector("[data-queue-snapshot]");
@@ -72,12 +130,33 @@ if (connection) {
   if (params.has("page")) endpoint.searchParams.set("page", params.get("page"));
 
   let needsRefresh = !navigator.onLine;
+  const connectionState = () => {
+    if (!navigator.onLine) return "offline";
+    return needsRefresh ? "refreshing" : "current";
+  };
+  let recordConnection = () => {};
+  try {
+    recordConnection = queueDiagnostics(
+      document.querySelector("[data-queue-diagnostics]"),
+      connectionState,
+    );
+  } catch {
+    // The queue must work even when diagnostic setup fails.
+  }
+  const reportConnection = () => {
+    try {
+      recordConnection(connectionState());
+    } catch {
+      // A diagnostic failure cannot prevent reconnecting or updating controls.
+    }
+  };
   let submitting = false;
   let timer;
   let pending;
   let wake = false;
   const visibleOnline = () => !document.hidden && navigator.onLine;
   const showConnection = () => {
+    reportConnection();
     connection.hidden = !needsRefresh;
     const message = navigator.onLine ? connection.dataset.reconnected : connection.dataset.offline;
     if (connection.textContent !== message) connection.textContent = message;
@@ -210,7 +289,10 @@ if (connection) {
     wake = true;
     schedule(0);
   };
-  window.addEventListener("online", refreshOnReturn);
+  window.addEventListener("online", () => {
+    refreshOnReturn();
+    reportConnection();
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       clearTimeout(timer);

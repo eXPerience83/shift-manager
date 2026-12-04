@@ -418,6 +418,66 @@ async function verifyTransfer(browser, page, queueUrl) {
   }
 }
 
+async function verifyDiagnostics(page, context) {
+  await page.getByText("Queue diagnostics", { exact: true }).click();
+  const record = page.getByRole("checkbox", { name: "Record diagnostics" });
+  const preview = page.getByRole("textbox", { name: "Diagnostic preview" });
+  const download = page.getByRole("button", { name: "Download diagnostics" });
+  assert.equal(await preview.inputValue(), "");
+  assert(await download.isDisabled());
+
+  await record.check();
+  await context.setOffline(true);
+  await page.getByText("Offline. Queue actions are paused.", { exact: true }).waitFor();
+  await context.setOffline(false);
+  await page.waitForFunction(() => {
+    const value = document.querySelector("[data-diagnostics-preview]").value;
+    return value && JSON.parse(value).events.at(-1) === "current";
+  });
+
+  // User-controlled DOM values must never become part of the export.
+  await preview.evaluate((field) => {
+    field.value = "synthetic-person@example.invalid";
+  });
+  page.once("dialog", (dialog) => dialog.accept());
+  const requested = page.waitForEvent("download");
+  await download.click();
+  const file = await requested;
+  let json = "";
+  for await (const chunk of await file.createReadStream()) json += chunk;
+  assert.equal(file.suggestedFilename(), "shift-manager-queue-diagnostics.json");
+  const report = JSON.parse(json);
+  assert.deepEqual(Object.keys(report), ["version", "events"]);
+  assert.deepEqual(report.events, ["current", "offline", "refreshing", "current"]);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Reflect.deleteProperty(document, "hidden");
+  });
+  assert(!(await record.isChecked()));
+  assert.equal(await preview.inputValue(), "");
+  assert(await download.isDisabled());
+
+  // A diagnostic serializer failure must leave queue reconnect and writes usable.
+  await record.check();
+  await page.evaluate(() => {
+    const stringify = JSON.stringify;
+    JSON.stringify = (value, ...args) => {
+      if (value?.version && Array.isArray(value.events))
+        throw new Error("Synthetic recorder error");
+      return stringify(value, ...args);
+    };
+  });
+  const add = page.getByRole("button", { name: "Add ticket" });
+  await context.setOffline(true);
+  await page.waitForFunction(() => document.querySelector("[data-connection]").hidden === false);
+  assert(await add.isDisabled());
+  await context.setOffline(false);
+  await page.waitForFunction(() => document.querySelector("[data-connection]").hidden === true);
+  assert(await add.isEnabled());
+}
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -427,7 +487,7 @@ async function smoke() {
   const location = required("SHIFT_SMOKE_LOCATION");
   const regression = process.env.SHIFT_SMOKE_QUEUE_REGRESSION || "";
   assert(
-    ["", "focus", "csrf", "lifecycle", "transfer"].includes(regression),
+    ["", "focus", "csrf", "lifecycle", "transfer", "diagnostics"].includes(regression),
     "Invalid queue regression mode.",
   );
   const rounds = Number(process.env.SHIFT_SMOKE_LOAD_ROUNDS || 0);
@@ -480,6 +540,7 @@ async function smoke() {
     if (regression === "focus") await verifyFocusedQueue(browser, page, queueUrl, username);
     if (regression === "lifecycle") await verifyQueueLifecycle(page, queueUrl);
     if (regression === "transfer") await verifyTransfer(browser, page, queueUrl);
+    if (regression === "diagnostics") await verifyDiagnostics(page, context);
     if (regression === "csrf") {
       await verifySameUserReauthentication(page, queueUrl, {
         username,
@@ -502,10 +563,10 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v7/icon-192.png",
-        "/assets/v7/icon-512.png",
-        "/assets/v7/shell.css",
-        "/assets/v7/shell.js",
+        "/assets/v8/icon-192.png",
+        "/assets/v8/icon-512.png",
+        "/assets/v8/shell.css",
+        "/assets/v8/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);

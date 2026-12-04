@@ -3,6 +3,7 @@
 from zoneinfo import ZoneInfo
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
@@ -96,6 +97,7 @@ def location_queue(request, location_id):
 
     context = _queue_context(request, store, entries)
     context["problem"] = problem
+    context["queue_diagnostics"] = settings.QUEUE_DIAGNOSTICS
     return render(request, "queue/location.html", context, status=status)
 
 
