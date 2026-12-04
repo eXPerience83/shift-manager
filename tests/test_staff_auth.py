@@ -11,6 +11,7 @@ from django.contrib.auth import SESSION_KEY
 from django.db import close_old_connections, connection, connections
 from django.test import Client
 from django.utils import timezone
+from django.views.debug import ExceptionReporter
 
 from shift_manager.accounts.factors import enroll, verify_factor
 from shift_manager.accounts.models import Factor, FactorEvent, RecoveryCode, User
@@ -43,6 +44,62 @@ def factor(client, code, *, recovery=False):
     return client.post(
         "/sign-in/verify/", {"code": code, "recovery": "on" if recovery else ""}, secure=True
     )
+
+
+@pytest.mark.django_db
+def test_sign_in_exception_report_redacts_post_and_form_data(staff, monkeypatch):
+    def fail_validation(self):
+        raise RuntimeError("Synthetic form failure")
+
+    monkeypatch.setattr("shift_manager.accounts.views.AuthenticationForm.is_valid", fail_validation)
+    response = begin(Client(raise_request_exception=False), staff)
+    assert response.status_code == 500
+    report = ExceptionReporter(response.wsgi_request, *response.exc_info).get_traceback_text()
+    assert "Synthetic form failure" in report
+    assert "password = '********************'" in report
+    assert staff[1] not in report
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("recovery", [False, True])
+def test_factor_exception_report_redacts_post_codes_and_decrypted_seed(
+    staff, monkeypatch, recovery
+):
+    _, _, seed, recovery_codes = staff
+
+    def fail_verification(*args, **kwargs):
+        raise RuntimeError("Synthetic verification failure")
+
+    client = Client(raise_request_exception=False)
+    assert begin(client, staff).status_code == 302
+    if recovery:
+        code = recovery_codes[0]
+        monkeypatch.setattr("shift_manager.accounts.factors._digest", fail_verification)
+    else:
+        code = pyotp.TOTP(seed).now()
+        monkeypatch.setattr("shift_manager.accounts.factors.pyotp.TOTP.verify", fail_verification)
+    response = factor(client, code, recovery=recovery)
+    assert response.status_code == 500
+    report = ExceptionReporter(response.wsgi_request, *response.exc_info).get_traceback_text()
+    assert "Synthetic verification failure" in report
+    assert "code = '********************'" in report
+    assert code not in report
+    assert seed not in report
+
+
+@pytest.mark.django_db
+def test_authentication_responses_deny_framing():
+    client = Client(enforce_csrf_checks=True)
+    sign_in = client.get("/sign-in/", secure=True)
+    factor_redirect = client.get("/sign-in/verify/", secure=True)
+    rejected_post = client.post("/sign-in/", secure=True)
+    assert [response.status_code for response in (sign_in, factor_redirect, rejected_post)] == [
+        200,
+        302,
+        403,
+    ]
+    for response in (sign_in, factor_redirect, rejected_post):
+        assert response.headers["X-Frame-Options"] == "DENY"
 
 
 @pytest.mark.django_db

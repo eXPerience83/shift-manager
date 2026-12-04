@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "shift_manager.queue",
 ]
 MIDDLEWARE = [
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "shift_manager.health.RecoveryGateMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -45,6 +46,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "shift_manager.accounts.sessions.MFASessionMiddleware",
 ]
+X_FRAME_OPTIONS = "DENY"
 AUTH_USER_MODEL = "accounts.User"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
