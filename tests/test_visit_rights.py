@@ -71,6 +71,12 @@ def test_rights_commands_validate_scope_and_use_private_files(journal, settings)
     assert VisitPrivacyAudit.objects.filter(action="rectify").count() == 1
     assert json.loads(destination.read_text()) == before
 
+    for invalid_text in ("Fictional\x00name", "Fictional\ud800"):
+        correction.write_text(json.dumps({"customer_name": invalid_text}))
+        with pytest.raises(CommandError, match="invalid values"):
+            run("rectify", organization.pk, visit.pk, "--input", correction)
+    assert VisitPrivacyCheckpoint.objects.get().revision == 2
+
     correction.write_text(json.dumps({"document_type": "cif", "next_contact": "2026-12-10"}))
     with pytest.raises(CommandError, match="invalid values"):
         run("rectify", organization.pk, visit.pk, "--input", correction)
@@ -131,11 +137,13 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
     retention.protect(organization, released.pk, "release")
     with privacy_journal.journal() as db:
         payload = db.execute(
-            "SELECT payload FROM operations WHERE action='rectify' AND entry=?", (retained.pk,)
+            "SELECT payload FROM privacy_operations WHERE action='rectify' AND entry=?",
+            (retained.pk,),
         ).fetchone()[0]
         assert b"FICTIONAL-NEW" not in payload
         assert db.execute(
-            "SELECT payload FROM operations WHERE action='rectify' AND entry=?", (erased.pk,)
+            "SELECT payload FROM privacy_operations WHERE action='rectify' AND entry=?",
+            (erased.pk,),
         ).fetchone() == (None,)
 
     # Reconstruct a backup taken before each operation without rewinding the journal.
@@ -226,3 +234,8 @@ def test_previous_journal_format_preserves_its_identity_and_revision(tmp_path, s
     with privacy_journal.journal() as db:
         assert privacy_journal.head(db) == (identity, 1)
         assert db.execute("PRAGMA user_version").fetchone() == (1,)
+
+        # The previous reader and writer both depend on this table. It must
+        # disappear on upgrade so downgrading won't bypass correction replay.
+        with pytest.raises(sqlite3.OperationalError, match="no such table"):
+            db.execute("SELECT MAX(revision) FROM operations")

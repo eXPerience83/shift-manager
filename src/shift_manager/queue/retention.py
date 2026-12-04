@@ -246,8 +246,10 @@ def _correction(details, proposed):
                     value = parse_date(value) if isinstance(value, str) else None
                     if value is None:
                         raise ValueError
-            elif not isinstance(value, str):
-                raise ValueError
+            else:
+                if not isinstance(value, str) or "\x00" in value:
+                    raise ValueError
+                value.encode("utf-8")
             setattr(details, field, value)
         details.full_clean(exclude={"entry", "privacy"}, validate_unique=False)
     except ValidationError, ValueError:
@@ -325,7 +327,7 @@ def replay(expected_revision, expected_journal=None):
         if checkpoint.journal_id != identity or checkpoint.revision > latest:
             raise privacy_journal.JournalError("The journal cannot account for this database.")
         pending = db.execute(
-            "SELECT revision, organization, entry, arrived_at, action, payload FROM operations "
+            "SELECT revision, organization, entry, arrived_at, action, payload FROM privacy_operations "
             "WHERE revision > ? ORDER BY revision",
             (checkpoint.revision,),
         )
@@ -350,7 +352,7 @@ def replay(expected_revision, expected_journal=None):
                 if payload is None:
                     # Erasure scrubs prior ciphertext in the same journal transaction.
                     superseded = db.execute(
-                        "SELECT 1 FROM operations WHERE organization = ? AND entry = ? "
+                        "SELECT 1 FROM privacy_operations WHERE organization = ? AND entry = ? "
                         "AND arrived_at = ? AND action = 'erase' AND revision > ? LIMIT 1",
                         (*reference, revision),
                     ).fetchone()

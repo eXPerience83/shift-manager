@@ -20,7 +20,7 @@ class JournalError(Exception):
 
 
 OPERATIONS_SCHEMA = """
-    CREATE TABLE operations (
+    CREATE TABLE privacy_operations (
         revision INTEGER PRIMARY KEY,
         organization INTEGER NOT NULL,
         entry INTEGER NOT NULL,
@@ -30,8 +30,8 @@ OPERATIONS_SCHEMA = """
     )
 """
 OPERATIONS_INDEX = """
-    CREATE INDEX operations_visit
-    ON operations (organization, entry, arrived_at, action, revision)
+    CREATE INDEX privacy_operations_visit
+    ON privacy_operations (organization, entry, arrived_at, action, revision)
 """
 
 
@@ -100,14 +100,13 @@ def upgrade(db):
         if db.execute("PRAGMA user_version").fetchone()[0] == 1:
             return
         db.execute("ALTER TABLE metadata ADD COLUMN correction_key TEXT")
-        db.execute("ALTER TABLE operations RENAME TO previous_operations")
         db.execute(OPERATIONS_SCHEMA)
         db.execute(OPERATIONS_INDEX)
         db.execute(
-            "INSERT INTO operations (revision, organization, entry, arrived_at, action) "
-            "SELECT revision, organization, entry, arrived_at, action FROM previous_operations"
+            "INSERT INTO privacy_operations (revision, organization, entry, arrived_at, action) "
+            "SELECT revision, organization, entry, arrived_at, action FROM operations"
         )
-        db.execute("DROP TABLE previous_operations")
+        db.execute("DROP TABLE operations")
         db.execute("PRAGMA user_version=1")
 
 
@@ -140,9 +139,16 @@ def decrypt_patch(db, identity, payload):
 
 
 def head(db):
-    result = db.execute(
-        "SELECT id, (SELECT COALESCE(MAX(revision), 0) FROM operations) FROM metadata"
-    ).fetchall()
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version == 0:
+        query = "SELECT id, (SELECT COALESCE(MAX(revision), 0) FROM operations) FROM metadata"
+    elif version == 1:
+        query = (
+            "SELECT id, (SELECT COALESCE(MAX(revision), 0) FROM privacy_operations) FROM metadata"
+        )
+    else:
+        raise JournalError("The privacy journal schema is unsupported.")
+    result = db.execute(query).fetchall()
     if len(result) != 1:
         raise JournalError("Cannot identify the privacy journal.")
     return result[0]
@@ -172,13 +178,13 @@ def append(db, organization_id, entries, action, *, fields=None):
             value = json.dumps([reference, fields], separators=(",", ":")).encode()
             payload = _cipher(db, bind=True).encrypt(value)
         db.executemany(
-            "INSERT INTO operations (organization, entry, arrived_at, action, payload) "
+            "INSERT INTO privacy_operations (organization, entry, arrived_at, action, payload) "
             "VALUES (?, ?, ?, ?, ?)",
             [(*reference, action, payload) for reference in references],
         )
         if action == "erase":
             db.executemany(
-                "UPDATE operations SET payload = NULL "
+                "UPDATE privacy_operations SET payload = NULL "
                 "WHERE organization = ? AND entry = ? AND arrived_at = ? AND action = 'rectify'",
                 references,
             )

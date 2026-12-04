@@ -29,7 +29,7 @@ python -m django visit_privacy block "$organization_id" "$visit_id"
 python -m django visit_privacy erase "$organization_id" "$visit_id"
 ```
 
-- **Access.** The command creates a single private JSON file with mode 0600 in a private directory. It never writes the values to stdout or replaces an existing path. Review and redact personal values about third parties before transmitting a copy through an approved channel. An established business export and this rights operation have different authorization and delivery procedures.
+- **Access.** The command creates a single private JSON file with mode 0600 in a private directory. It never writes the values to stdout or replaces an existing path. Review and redact personal values about third parties before transmitting a copy through an approved channel and dispose of staging copies under the approved case policy. Authorization and recipient remediation apply to previously delivered copies. An established business export and this rights operation have different authorization and delivery procedures.
 - **Rectification.** Supply a mode-0600 JSON file in a mode-0700 directory containing only the optional detail fields to correct. Use JSON booleans for `follow_up`, an ISO date or null for `next_contact`, and an empty string to clear a text field. The command validates all resulting detail fields, including CIF eligibility. It preserves restriction, scope and historic operational events. Audit stores the organization, operation and time without field contents.
 - **Restriction and erasure.** Restricted details are hidden from ordinary lookups, follow-up and exports. The rights operator can process an approved access, change, release or erasure within the same case scope. A statutory block also closes these routine rights commands. Use `erase --dispose-block` only after the competent decision authorizes disposal. No scheduled disposal of held data is installed.
 
@@ -59,7 +59,7 @@ python -m django visit_privacy replay --expected-journal "$verified_journal" \
 
 Run it again to verify idempotence. Readiness and personal-data routes fail closed when using a configured journal that is missing or out of sync. Verify readiness plus a corrected, restricted and removed record before switching traffic. Keep access closed if the latest journal, its expected identity or revision, the required correction key or the completeness of protected operations cannot be verified. For the container rehearsal, the restored database, journal and runtime configuration must be mounted or provisioned separately. An interrupted mutation that advanced the journal also requires isolated replay before resuming personal-data operations.
 
-Use a runtime that supports the privacy schema during recovery. The migration renames the personal-details table so older runtimes cannot read it. Downgrade is refused once the journal is bound, the period is configured, or privacy evidence exists. A pre-privacy backup requires migration and replay in isolation before serving traffic.
+Use a runtime that supports the privacy schema during recovery. The journal upgrade also replaces the old operations table and closes personal-data routes and operator writes in runtimes that predate correction replay. The migration renames the personal-details table so older runtimes cannot read it. Downgrade is refused once the journal is bound, the period is configured, or privacy evidence exists. A pre-privacy backup requires migration and replay in isolation before serving traffic.
 
 ## Statistical retention assessment
 
