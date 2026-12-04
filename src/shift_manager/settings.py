@@ -10,8 +10,12 @@ config = load_config(os.environ)
 
 SECRET_KEY = config.secret_key
 MFA_KEY = os.environ.get("SHIFT_MANAGER_MFA_KEY", "")
+RECOVERY_PROFILE = os.environ.get("SHIFT_MANAGER_RECOVERY_PROFILE", "protected")
+RECOVERY_ID = os.environ.get("SHIFT_MANAGER_RECOVERY_ID", "")
 QUEUE_DIAGNOSTICS = os.environ.get("SHIFT_MANAGER_QUEUE_DIAGNOSTICS") == "1"
 VISIT_PRIVACY_JOURNAL = os.environ.get("SHIFT_MANAGER_VISIT_PRIVACY_JOURNAL", "")
+VISIT_PRIVACY_JOURNAL_ID = os.environ.get("SHIFT_MANAGER_VISIT_PRIVACY_JOURNAL_ID", "")
+VISIT_PRIVACY_MIN_REVISION = os.environ.get("SHIFT_MANAGER_VISIT_PRIVACY_MIN_REVISION", "")
 VISIT_PRIVACY_CORRECTION_KEY = os.environ.get("SHIFT_MANAGER_VISIT_PRIVACY_CORRECTION_KEY", "")
 VISIT_PRIVACY_DAILY_ENABLED = os.environ.get("SHIFT_MANAGER_VISIT_PRIVACY_DAILY_ENABLED") == "1"
 SESSION_COOKIE_SECURE = True
@@ -33,6 +37,7 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "shift_manager.health.RecoveryGateMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",

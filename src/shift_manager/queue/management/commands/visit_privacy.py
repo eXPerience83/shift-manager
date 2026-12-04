@@ -6,12 +6,14 @@ import stat
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import DatabaseError
 from django.utils.dateparse import parse_datetime
 
 from shift_manager.accounts.models import Organization
+from shift_manager.accounts.recovery import cutover_current
 from shift_manager.queue import privacy_journal, retention
 
 MAX_CORRECTION_BYTES = 16_384
@@ -78,6 +80,11 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         action = options["action"]
         try:
+            if action not in ("initialize-journal", "journal-status", "replay") and (
+                not cutover_current()
+                or (settings.RECOVERY_PROFILE == "protected" and not privacy_journal.current())
+            ):
+                raise CommandError("Complete protected recovery before running privacy operations.")
             if action == "initialize-journal":
                 privacy_journal.initialize()
                 self.stdout.write("Initialized the independent privacy journal.")

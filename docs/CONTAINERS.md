@@ -13,6 +13,8 @@ cp .env.example .env
 
 Fill the empty values with cryptographically random values (for example, separate outputs of `openssl rand -hex 32`); do not log them or commit the file. Keep the .env readable only by the operator. Compose reads these variables; the database administrator password is not passed to the app container. Operators with Docker access can inspect environment values; production secret management is a later review. Never reuse credentials or a volume from another environment.
 
+For this disposable synthetic smoke only, set `SHIFT_MANAGER_RECOVERY_PROFILE=synthetic` explicitly. The protected profile is the default. Use [the protected recovery procedure](VISIT_PRIVACY.md#protected-startup-and-access-recovery) for a protected installation.
+
 ```sh
 docker compose config --quiet
 docker compose build --pull app db

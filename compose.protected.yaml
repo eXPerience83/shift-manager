@@ -1,0 +1,15 @@
+# Protected profile. Mount the active privacy journal outside the database backup.
+services:
+  app:
+    environment:
+      SHIFT_MANAGER_RECOVERY_PROFILE: protected
+      SHIFT_MANAGER_RECOVERY_ID: ${SHIFT_MANAGER_RECOVERY_ID:?Set the verified recovery ID}
+      SHIFT_MANAGER_VISIT_PRIVACY_JOURNAL: /var/lib/shift-privacy/privacy.sqlite3
+      SHIFT_MANAGER_VISIT_PRIVACY_JOURNAL_ID: ${SHIFT_MANAGER_VISIT_PRIVACY_JOURNAL_ID:?Set the verified journal identity}
+      SHIFT_MANAGER_VISIT_PRIVACY_MIN_REVISION: ${SHIFT_MANAGER_VISIT_PRIVACY_MIN_REVISION:?Set the independently verified recovery revision}
+    volumes:
+      - type: bind
+        source: ${SHIFT_MANAGER_VISIT_PRIVACY_DIR:?Set the independent journal directory}
+        target: /var/lib/shift-privacy
+        bind:
+          create_host_path: false

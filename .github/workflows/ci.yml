@@ -71,6 +71,7 @@ jobs:
         env:
           PYTHONPATH: src
           DJANGO_SETTINGS_MODULE: shift_manager.settings
+          SHIFT_MANAGER_RECOVERY_PROFILE: synthetic
           SHIFT_MANAGER_SECRET_KEY: synthetic-ci-only-key-not-for-deployment-12345678901234567890
           SHIFT_MANAGER_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
           SHIFT_MANAGER_DB_NAME: shift_test

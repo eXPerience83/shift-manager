@@ -2,7 +2,10 @@
 
 import json
 
+import pytest
 from django.test import Client
+
+pytestmark = pytest.mark.django_db
 
 
 def test_shell_and_worker_require_revalidation_without_storage():

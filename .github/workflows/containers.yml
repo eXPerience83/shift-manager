@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: shift-smoke-${{ github.run_id }}
+      SHIFT_MANAGER_RECOVERY_PROFILE: synthetic
       SHIFT_MANAGER_SECRET_KEY: synthetic-ci-only-secret-not-for-deployment-12345678901234567890
       SHIFT_MANAGER_DB_PASSWORD: synthetic-ci-app-db-only
       POSTGRES_ADMIN_PASSWORD: synthetic-ci-admin-db-only
@@ -78,8 +79,10 @@ jobs:
           docker compose up -d --force-recreate --wait --wait-timeout 90 db
           docker compose up -d --wait --wait-timeout 90 app
           docker compose exec -T app python -m django migrate --check
-          docker compose exec -T app python -m django shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").exists()'
+          docker compose exec -T app python -m django shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").delete()[0] == 1'
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
+      - name: Scan tested images and generate SPDX SBOMs
+        run: bash scripts/audit_container_images.sh --private-ci
       - name: Restore encrypted synthetic backup into a separate project
         run: |
           set -euo pipefail
@@ -91,6 +94,7 @@ jobs:
             local status=$?
             docker compose -p "$restore_project" down --volumes --remove-orphans || status=1
             if test -d "$GNUPGHOME"; then gpgconf --kill gpg-agent || status=1; fi
+            sudo rm -rf -- "$recovery/fixture" || status=1
             rm -rf -- "$recovery" || status=1
             exit "$status"
           }
@@ -103,24 +107,34 @@ jobs:
             image="$(docker inspect --format '{{.Image}}' "$container")"
             docker image tag "$image" "${restore_project}-${service}"
           done
+          sudo install -d -m 700 -o 10001 -g 10001 "$recovery/fixture"
+          rehearse() {
+            docker compose -p "$1" run --rm --no-deps -T \
+              --volume "$recovery/fixture:/run/rehearsal" app python - "$2" \
+              < tests/test_restore_rehearsal.py
+          }
+          docker compose stop app
+          rehearse "$COMPOSE_PROJECT_NAME" prepare
           docker compose exec -T db sh -ec '
             PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_dump -h 127.0.0.1 \
               -U shift_app -d "$POSTGRES_DB" --format=custom --no-owner --no-acl
           ' | gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 \
             --symmetric --output "$recovery/backup.gpg" 3< "$recovery/passphrase"
+          rehearse "$COMPOSE_PROJECT_NAME" advance
           gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --output "$recovery/restore.dump" \
             --decrypt "$recovery/backup.gpg" 3< "$recovery/passphrase"
           test -s "$recovery/restore.dump"
-          docker compose -p "$restore_project" up -d --no-build --wait --wait-timeout 90 db
-          docker compose -p "$restore_project" exec -T db sh -ec '
-            PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_restore -h 127.0.0.1 \
-              -U shift_app -d "$POSTGRES_DB" --no-owner --no-acl --single-transaction --exit-on-error
-          ' < "$recovery/restore.dump"
-          docker compose -p "$restore_project" run --rm --no-deps app python -m django migrate --check
-          docker compose -p "$restore_project" run --rm --no-deps app python -m django shell -c \
-            'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").count() == 1'
-      - name: Scan tested images and generate SPDX SBOMs
-        run: bash scripts/audit_container_images.sh --private-ci
+          for attempt in 1 2; do
+            echo "Isolated logical restore $attempt"
+            docker compose -p "$restore_project" up -d --no-build --wait --wait-timeout 90 db
+            docker compose -p "$restore_project" exec -T db sh -ec '
+              PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_restore -h 127.0.0.1 \
+                -U shift_app -d "$POSTGRES_DB" --no-owner --no-acl --single-transaction --exit-on-error
+            ' < "$recovery/restore.dump"
+            docker compose -p "$restore_project" run --rm --no-deps app python -m django migrate --check
+            rehearse "$restore_project" verify
+            docker compose -p "$restore_project" down --volumes --remove-orphans
+          done
       - name: Upload audit evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

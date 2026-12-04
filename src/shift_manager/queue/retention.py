@@ -313,6 +313,12 @@ def replay(expected_revision, expected_journal=None):
         privacy_journal.upgrade(db)
         db.execute("BEGIN")
         identity, latest = privacy_journal.head(db)
+        if settings.RECOVERY_PROFILE == "protected" and (
+            expected_journal is None or not privacy_journal.meets_protected_config(identity, latest)
+        ):
+            raise privacy_journal.JournalError(
+                "Confirm the protected journal identity and revision."
+            )
         if latest != expected_revision:
             raise privacy_journal.JournalError("The journal does not match the confirmed revision.")
         if expected_journal is not None and identity != expected_journal:

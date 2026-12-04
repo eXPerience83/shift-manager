@@ -41,11 +41,12 @@ Use a private persistent directory outside the database backup boundary. Keep it
 
 For rectification and replay of encrypted corrections, provide `SHIFT_MANAGER_VISIT_PRIVACY_CORRECTION_KEY` to the operator process. Generate an independent Fernet key and preserve it separately from both database and journal backups. The journal binds its identity to that key on first use. Corrections persist only changed fields in authenticated ciphertext so restoring stale data reapplies the verified values. Erasure scrubs prior correction payloads for the visit from the authoritative journal and records the erasure in the same journal transaction. Treat the journal and its older copies as sensitive and include them in the controller's approved backup lifecycle. Never restore an older journal alongside its older database.
 
-Provision a new journal once before any privacy actions, then bind the application database to revision zero while offline.
+Provision a new journal once for a verified new installation before any privacy actions, then bind the application database to revision zero while offline.
 
 ```sh
 python -m django visit_privacy initialize-journal
-python -m django visit_privacy replay --expected-revision 0
+python -m django visit_privacy journal-status
+python -m django visit_privacy replay --expected-journal "$verified_journal" --expected-revision 0
 ```
 
 Record the authoritative journal identity and latest revision independently using `python -m django visit_privacy journal-status`. If capturing a copy while writes are possible, use SQLite's consistent backup mechanism. Keep the journal through the last date a covered database can be restored. Never initialize another journal to bring an older database online.
@@ -62,6 +63,28 @@ Run it again to verify idempotence. Readiness and personal-data routes fail clos
 If a remaining correction targets a restored visit that is open or lacks eligible details, replay stops without advancing the checkpoint. Keep the instance isolated and choose a compatible backup with that visit's closure and detail record. The patch only contains changed fields and cannot reconstruct the original record.
 
 Use a runtime that supports the privacy schema during recovery. The journal upgrade also replaces the old operations table and closes personal-data routes and operator writes in runtimes that predate correction replay. The migration renames the personal-details table so older runtimes cannot read it. Downgrade is refused once the journal is bound, the period is configured, or privacy evidence exists. A pre-privacy backup requires migration and replay in isolation before serving traffic.
+
+## Protected startup and access recovery
+
+The protected profile is the default. Use `compose.protected.yaml` with the base Compose file and set the private journal directory, configured identity, independently verified minimum revision, a fresh recovery ID and the separately held MFA key. Use owner-only permissions for this directory and the mode-0600 journal. The DB checkpoint must match the head of the authoritative journal. Rights actions can advance that head after cutover, so the independently confirmed revision remains the minimum until the next recovery. Keep the active journal on storage independent of the database archive. Keep automatic expiry disabled.
+
+1. **Freeze the source.** Keep client ingress closed and stop the app, scheduled jobs and operator writes on the verified current source. Use its last authoritative database and current journal. A later independently verified security state may act as source if it includes every intervening change. If post-backup state cannot be verified, keep access closed until the operator reconstructs and approves current state independently. Files taken only from the restored archive cannot establish current authorization.
+2. **Capture a reference.** In an offline operator process using the current source, set the verified journal identity and minimum revision. Generate a fresh target ID with `openssl rand -hex 16`. Capture to a new file within a separate mode-0700 directory. Keep the SHA-256 in the private recovery record independently from the reference file. Verify current source and journal again before approving the switch if any writes resumed. Treat the reference as confidential staff and policy data and stage it privately. Use a separate bind for this one-shot operator exchange if running in a container. Encrypt retained copies under the approved recovery lifecycle. No passwords, usable password hashes, seeds, login codes or visit contents are exported by this command.
+3. **Restore and replay in isolation.** Follow the [encrypted restore procedure](TEST_DEPLOYMENT.md#recovery-rehearsal) with a new database project and volume, with no proxy or app listener. Use a custom-format logical archive with `pg_restore` into the separately created database without `--create`. The latter option would restore database-level settings. Run migrations if required. Under the protected profile set the new `SHIFT_MANAGER_RECOVERY_ID`, and independently confirm and set `SHIFT_MANAGER_VISIT_PRIVACY_JOURNAL_ID` and `SHIFT_MANAGER_VISIT_PRIVACY_MIN_REVISION` for this cutover. Use the confirmed exact current revision for replay. Pass the correction key only to the operator process when needed.
+4. **Reconcile and verify.** Apply the reference by its trusted digest and rerun the same commands to verify safe retry. Reconciliation deletes restored sessions, applies verified roles and export vetoes, and reuses a password or factor only when it matches the reference. Recovery codes survive only if they were unused in both sources. A changed or unverifiable password requires an approved private reset. A changed or unverifiable factor requires verified re-enrollment with the existing `enroll_factor` command. Accounts absent from the trusted reference are disabled. Reprovision authorized staff added after the archive through the existing private account and role procedures. Keep unmatched historical export vetoes until an authorized operator can verify their disposition. If a current veto cannot be represented with its verified audit actor in the target, reconciliation refuses admission.
+5. **Approve cutover.** Before allowing ingress, verify 503 without the expected journal or before reconciliation, 200 readiness with the current pair, denied sessions and grants, legitimate login, the current field and export policies, and the replayed rights on sample fictional records. Review any restore-induced queue gaps or obsolete active interventions offline. Record the archive and reference digests, journal identity and revision, recovery ID and reconciliation counts in the private record. Keep the source frozen and preserve its volume. Use a fresh project and recovery ID for any subsequent restore after a cutover.
+
+```sh
+# On the offline current source, after journal binding.
+python -m django recover_access capture --recovery-id "$recovery_id" --output "$private_reference"
+# On the isolated PostgreSQL target, after configuring the protected profile.
+python -m django visit_privacy replay --expected-journal "$verified_journal" \
+  --expected-revision "$verified_revision"
+python -m django recover_access apply --isolated --input "$private_reference" \
+  --expected-sha256 "$verified_reference_sha256"
+```
+
+For initial setup, use the verified empty database itself as the offline source after initializing and binding its new independent journal. Capture with `--initialize` and apply against it before provisioning users and organizations. Capturing a normal reference requires an admitted source. An admission receipt is written with the reconciliation transaction, and the PostgreSQL database stores the matching cutover setting separately from the logical dump. An imported receipt alone cannot open a newly restored database. The default profile serves only liveness until the protected checks pass. Use the explicitly selected synthetic profile only for disposable tests authorized to omit this recovery boundary. That profile refuses staff and operational routes if the database has a protected recovery receipt.
 
 ## Statistical retention assessment
 
