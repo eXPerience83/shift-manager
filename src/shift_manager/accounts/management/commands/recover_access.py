@@ -80,10 +80,13 @@ class Command(BaseCommand):
             result = recovery.reconcile(json.loads(data), expected)
         except (JournalError, recovery.RecoveryError) as error:
             raise CommandError(str(error)) from None
-        except DatabaseError, OSError, KeyError, TypeError, ValueError, RecursionError:
-            raise CommandError(
-                "Recovery failed. Verify the private reference and database."
-            ) from None
+        except DatabaseError as error:
+            sqlstate = getattr(error.__cause__, "sqlstate", "")
+            if not isinstance(sqlstate, str) or re.fullmatch(r"[A-Z0-9]{5}", sqlstate) is None:
+                sqlstate = "unknown"
+            raise CommandError(f"Recovery failed at PostgreSQL (SQLSTATE {sqlstate}).") from None
+        except OSError, KeyError, TypeError, ValueError, RecursionError:
+            raise CommandError("Recovery failed. Verify the private reference file.") from None
         if result is None:
             self.stdout.write("This recovery is already reconciled.")
         else:

@@ -7,6 +7,7 @@ import sys
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
+from traceback import print_tb
 from uuid import uuid4
 
 import django
@@ -120,13 +121,7 @@ def prepare():
             output=baseline,
             initialize=True,
         )
-        call_command(
-            "recover_access",
-            "apply",
-            input=baseline,
-            expected_sha256=sha256(baseline.read_bytes()).hexdigest(),
-            isolated=True,
-        )
+        apply_reference(baseline, sha256(baseline.read_bytes()).hexdigest())
         connection.close()
         organization = Organization.objects.create(name="Fictitious organization")
         store = Location.objects.create(organization=organization, name="Fictitious central")
@@ -211,14 +206,13 @@ def require_error(command, action, *args, **kwargs):
     raise AssertionError(f"{command} {action} must fail")
 
 
-def apply_reference(state, *, digest=None):
-    call_command(
-        "recover_access",
-        "apply",
-        input=REFERENCE,
-        expected_sha256=state["digest"] if digest is None else digest,
-        isolated=True,
-    )
+def apply_reference(path, digest):
+    try:
+        call_command("recover_access", "apply", input=path, expected_sha256=digest, isolated=True)
+    except CommandError as error:
+        if error.__context__ is not None:
+            print_tb(error.__context__.__traceback__)
+        raise
 
 
 def verify_restore(state):
@@ -282,10 +276,10 @@ def verify_restore(state):
             "recover_access", "apply", input=REFERENCE, expected_sha256="0" * 64, isolated=True
         )
         assert request(client, "sign-in").status_code == 503
-        apply_reference(state)
+        apply_reference(REFERENCE, state["digest"])
         connection.close()
         restored = RecoveryCheckpoint.objects.get(pk=1)
-        apply_reference(state)
+        apply_reference(REFERENCE, state["digest"])
         assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at
 
         for changes in (
@@ -367,7 +361,7 @@ def verify_restore(state):
             expected_revision=state["revision"],
             expected_journal=state["journal"],
         )
-        apply_reference(state)
+        apply_reference(REFERENCE, state["digest"])
         assert request(new_session, "location-queue", state["store"]).status_code == 200
     print(
         "Verified PostgreSQL restore, failed admissions, rights replay, authorization and safe retries."
