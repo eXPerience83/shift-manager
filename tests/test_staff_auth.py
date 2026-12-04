@@ -47,17 +47,18 @@ def factor(client, code, *, recovery=False):
 
 
 @pytest.mark.django_db
-def test_sign_in_exception_report_redacts_post_and_form_data(staff, monkeypatch):
-    def fail_validation(self):
-        raise RuntimeError("Synthetic form failure")
+def test_sign_in_exception_report_redacts_password_in_nested_django_frames(staff, monkeypatch):
+    def fail_encoding(self, password, salt, iterations=None):
+        raise RuntimeError("Synthetic password verification failure")
 
-    monkeypatch.setattr("shift_manager.accounts.views.AuthenticationForm.is_valid", fail_validation)
+    monkeypatch.setattr("django.contrib.auth.hashers.PBKDF2PasswordHasher.encode", fail_encoding)
     response = begin(Client(raise_request_exception=False), staff)
     assert response.status_code == 500
-    report = ExceptionReporter(response.wsgi_request, *response.exc_info).get_traceback_text()
-    assert "Synthetic form failure" in report
-    assert "password = '********************'" in report
-    assert staff[1] not in report
+    report = ExceptionReporter(response.wsgi_request, *response.exc_info)
+    plain = report.get_traceback_text()
+    assert "Synthetic password verification failure" in plain
+    assert "password = '********************'" in plain
+    assert staff[1] not in report.get_traceback_html()
 
 
 @pytest.mark.django_db
@@ -76,15 +77,16 @@ def test_factor_exception_report_redacts_post_codes_and_decrypted_seed(
         code = recovery_codes[0]
         monkeypatch.setattr("shift_manager.accounts.factors._digest", fail_verification)
     else:
-        code = pyotp.TOTP(seed).now()
+        code = "583071"
         monkeypatch.setattr("shift_manager.accounts.factors.pyotp.TOTP.verify", fail_verification)
     response = factor(client, code, recovery=recovery)
     assert response.status_code == 500
-    report = ExceptionReporter(response.wsgi_request, *response.exc_info).get_traceback_text()
-    assert "Synthetic verification failure" in report
-    assert "code = '********************'" in report
-    assert code not in report
-    assert seed not in report
+    report = ExceptionReporter(response.wsgi_request, *response.exc_info)
+    assert "Synthetic verification failure" in report.get_traceback_text()
+    assert "code = '********************'" in report.get_traceback_text()
+    html = report.get_traceback_html()
+    assert code not in html
+    assert seed not in html
 
 
 @pytest.mark.django_db

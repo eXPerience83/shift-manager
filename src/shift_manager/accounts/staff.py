@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
-from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
 from shift_manager.accounts.models import Location, LocationGrant, LocationGrantEvent, User
@@ -39,7 +39,6 @@ def _admin_location(request, location_id, *, mutation=False):
 
 
 @sensitive_post_parameters()
-@sensitive_variables()
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 def manage_staff(request, location_id):

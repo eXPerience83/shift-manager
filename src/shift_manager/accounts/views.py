@@ -9,7 +9,7 @@ from django.utils.crypto import constant_time_compare
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.cache import never_cache
-from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
 from shift_manager.accounts.factors import allow_password_attempt, mfa_configured, verify_factor
@@ -27,7 +27,6 @@ class FactorForm(forms.Form):
 
 
 @sensitive_post_parameters()
-@sensitive_variables()
 @never_cache
 @require_http_methods(["GET", "POST"])
 def sign_in(request):
@@ -58,7 +57,6 @@ def sign_in(request):
 
 
 @sensitive_post_parameters()
-@sensitive_variables()
 @never_cache
 @require_http_methods(["GET", "POST"])
 def factor(request):

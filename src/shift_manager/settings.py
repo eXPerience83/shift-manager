@@ -47,6 +47,7 @@ MIDDLEWARE = [
     "shift_manager.accounts.sessions.MFASessionMiddleware",
 ]
 X_FRAME_OPTIONS = "DENY"
+DEFAULT_EXCEPTION_REPORTER_FILTER = "shift_manager.error_reporting.PrivatePostReporterFilter"
 AUTH_USER_MODEL = "accounts.User"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True

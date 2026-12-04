@@ -53,11 +53,12 @@ def test_staff_creation_exception_report_redacts_passwords(local_admin, monkeypa
         secure=True,
     )
     assert response.status_code == 500
-    report = ExceptionReporter(response.wsgi_request, *response.exc_info).get_traceback_text()
-    assert "Synthetic staff creation failure" in report
-    assert "password1 = '********************'" in report
-    assert "password2 = '********************'" in report
-    assert credential not in report
+    report = ExceptionReporter(response.wsgi_request, *response.exc_info)
+    plain = report.get_traceback_text()
+    assert "Synthetic staff creation failure" in plain
+    assert "password1 = '********************'" in plain
+    assert "password2 = '********************'" in plain
+    assert credential not in report.get_traceback_html()
 
 
 @pytest.mark.django_db
