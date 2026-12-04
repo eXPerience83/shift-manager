@@ -26,6 +26,9 @@ class RecoveryError(Exception):
     pass
 
 
+CUTOVER_PREFIX = "Shift Manager recovery: "
+
+
 def valid_id(value):
     return re.fullmatch(r"[a-f0-9]{32}", value) is not None
 
@@ -34,12 +37,20 @@ def fingerprint(value):
     return sha256(value.encode()).hexdigest()
 
 
-def _database_cutover():
+def _database_comment():
     if connection.vendor != "postgresql":
         raise RecoveryError("Protected recovery requires PostgreSQL.")
     with connection.cursor() as cursor:
-        cursor.execute("SELECT current_setting('shift_manager.recovery_id', true)")
-        return cursor.fetchone()[0]
+        cursor.execute(
+            "SELECT shobj_description(oid, 'pg_database') "
+            "FROM pg_database WHERE datname = current_database()"
+        )
+        return cursor.fetchone()[0] or ""
+
+
+def _cutover(comment):
+    line = comment.partition("\n")[0]
+    return line.removeprefix(CUTOVER_PREFIX) if line.startswith(CUTOVER_PREFIX) else ""
 
 
 def cutover_current():
@@ -52,7 +63,7 @@ def cutover_current():
         and mfa_configured()
         and RecoveryCheckpoint.objects.filter(pk=1, recovery_id=recovery_id).exists()
         and connection.vendor == "postgresql"
-        and _database_cutover() == recovery_id
+        and _cutover(_database_comment()) == recovery_id
     )
 
 
@@ -114,7 +125,7 @@ def capture(recovery_id, *, initialize=False):
         cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     _require_current_journal()
     if initialize:
-        if not _uninitialized() or _database_cutover():
+        if not _uninitialized() or _cutover(_database_comment()):
             raise RecoveryError("Initialize recovery only on a fresh, empty database.")
     elif not cutover_current() or recovery_id == settings.RECOVERY_ID:
         raise RecoveryError("Capture from the admitted current source with a fresh target ID.")
@@ -306,7 +317,8 @@ def reconcile(reference, digest):
         # Serialize operator retries even if the backup predates the singleton receipt.
         cursor.execute("LOCK TABLE accounts_recoverycheckpoint IN EXCLUSIVE MODE")
     receipt = RecoveryCheckpoint.objects.filter(pk=1).first()
-    database_id = _database_cutover()
+    comment = _database_comment()
+    database_id = _cutover(comment)
     if receipt and receipt.recovery_id == recovery_id:
         if receipt.reference_digest != digest or database_id != recovery_id:
             raise RecoveryError("Use a fresh recovery ID for a separately restored database.")
@@ -324,11 +336,15 @@ def reconcile(reference, digest):
     RecoveryCheckpoint.objects.update_or_create(
         pk=1, defaults={"recovery_id": recovery_id, "reference_digest": digest}
     )
-    # A logical pg_restore into a fresh database without --create does not restore this setting.
+    # pg_restore without --create skips the database comment. Preserve any operator notes.
+    notes = comment.partition("\n")[2] if database_id else comment
+    marker = f"{CUTOVER_PREFIX}{recovery_id}"
+    if notes:
+        marker = f"{marker}\n{notes}"
     with connection.cursor() as cursor:
         cursor.execute(
-            sql.SQL("ALTER DATABASE {} SET shift_manager.recovery_id TO {}").format(
-                sql.Identifier(connection.settings_dict["NAME"]), sql.Literal(recovery_id)
+            sql.SQL("COMMENT ON DATABASE {} IS {}").format(
+                sql.Identifier(connection.settings_dict["NAME"]), sql.Literal(marker)
             )
         )
     return len(active), passwords, factors
