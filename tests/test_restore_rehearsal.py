@@ -34,6 +34,7 @@ from shift_manager.accounts.models import (  # noqa: E402
     User,
     VisitExportRestriction,
 )
+from shift_manager.accounts.recovery import CUTOVER_PREFIX, _cutover  # noqa: E402
 from shift_manager.queue import privacy_journal, retention  # noqa: E402
 from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails  # noqa: E402
 
@@ -43,6 +44,13 @@ STATE = DIRECTORY / "synthetic.json"
 REFERENCE = DIRECTORY / "security.json"
 JOURNAL = DIRECTORY / "privacy.sqlite3"
 OLDER_JOURNAL = DIRECTORY / "older.sqlite3"
+
+
+def test_only_a_well_formed_cutover_prefix_identifies_a_receipt():
+    recovery_id = "0" * 32
+    assert _cutover(f"{CUTOVER_PREFIX}{recovery_id}\nExisting operator note") == recovery_id
+    assert _cutover(f"{CUTOVER_PREFIX}Existing operator note") == ""
+    assert _cutover(recovery_id) == ""
 
 
 def config(state, *, baseline=False):

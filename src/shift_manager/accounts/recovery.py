@@ -42,15 +42,18 @@ def _database_comment():
         raise RecoveryError("Protected recovery requires PostgreSQL.")
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT shobj_description(oid, 'pg_database') "
-            "FROM pg_database WHERE datname = current_database()"
+            "SELECT pg_catalog.shobj_description(oid, 'pg_database') "
+            "FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database()"
         )
         return cursor.fetchone()[0] or ""
 
 
 def _cutover(comment):
     line = comment.partition("\n")[0]
-    return line.removeprefix(CUTOVER_PREFIX) if line.startswith(CUTOVER_PREFIX) else ""
+    recovery_id = line.removeprefix(CUTOVER_PREFIX)
+    if line.startswith(CUTOVER_PREFIX) and valid_id(recovery_id):
+        return recovery_id
+    return ""
 
 
 def cutover_current():
