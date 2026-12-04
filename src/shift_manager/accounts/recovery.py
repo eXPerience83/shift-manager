@@ -1,0 +1,353 @@
+"""Reconcile security state offline against a separately verified current reference."""
+
+import re
+from hashlib import sha256
+
+from django.conf import settings
+from django.contrib.sessions.models import Session
+from django.db import connection, transaction
+from django.utils.dateparse import parse_datetime
+from psycopg import sql
+
+from shift_manager.accounts.factors import mfa_configured
+from shift_manager.accounts.models import (
+    Factor,
+    Location,
+    LocationGrant,
+    Organization,
+    RecoveryCheckpoint,
+    User,
+    VisitExportRestriction,
+)
+from shift_manager.queue import privacy_journal
+
+
+class RecoveryError(Exception):
+    pass
+
+
+CUTOVER_PREFIX = "Shift Manager recovery: "
+
+
+def valid_id(value):
+    return re.fullmatch(r"[a-f0-9]{32}", value) is not None
+
+
+def fingerprint(value):
+    return sha256(value.encode()).hexdigest()
+
+
+def _database_comment():
+    if connection.vendor != "postgresql":
+        raise RecoveryError("Protected recovery requires PostgreSQL.")
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_catalog.shobj_description(oid, 'pg_database') "
+            "FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database()"
+        )
+        return cursor.fetchone()[0] or ""
+
+
+def _cutover(comment):
+    line = comment.partition("\n")[0]
+    recovery_id = line.removeprefix(CUTOVER_PREFIX)
+    if line.startswith(CUTOVER_PREFIX) and valid_id(recovery_id):
+        return recovery_id
+    return ""
+
+
+def cutover_current():
+    if settings.RECOVERY_PROFILE == "synthetic":
+        return not settings.RECOVERY_ID and not RecoveryCheckpoint.objects.exists()
+    recovery_id = settings.RECOVERY_ID
+    return (
+        settings.RECOVERY_PROFILE == "protected"
+        and valid_id(recovery_id)
+        and mfa_configured()
+        and RecoveryCheckpoint.objects.filter(pk=1, recovery_id=recovery_id).exists()
+        and connection.vendor == "postgresql"
+        and _cutover(_database_comment()) == recovery_id
+    )
+
+
+def _identity(user):
+    return [user.username, user.date_joined.isoformat()]
+
+
+def _factor_identity(factor):
+    return [factor.generation.hex, fingerprint(factor.encrypted_seed)]
+
+
+def _factor_reference(factor):
+    return {
+        "identity": _factor_identity(factor),
+        "last_step": factor.last_step,
+        "limit_window": factor.limit_window,
+        "attempts": factor.attempts,
+        "codes": sorted(factor.recoverycode_set.values_list("digest", flat=True)),
+    }
+
+
+def _rows(queryset, *fields):
+    return list(queryset.order_by("pk").values(*fields))
+
+
+EXPORT_FIELDS = (
+    "id",
+    "organization_id",
+    "location_id",
+    "user_id",
+    "imposed_by_id",
+    "imposed_at",
+    "lifted_by_id",
+    "lifted_at",
+)
+
+
+def _require_current_journal():
+    if settings.RECOVERY_PROFILE != "protected" or not privacy_journal.current():
+        raise RecoveryError("Use the protected profile and the verified current privacy journal.")
+    if not mfa_configured():
+        raise RecoveryError("Set the separately held MFA encryption key before recovery.")
+
+
+def _uninitialized():
+    return not (
+        RecoveryCheckpoint.objects.exists()
+        or User.objects.exists()
+        or Organization.objects.exists()
+    )
+
+
+@transaction.atomic
+def capture(recovery_id, *, initialize=False):
+    """Read the current, quiesced source. The operator verifies its provenance."""
+    if connection.vendor != "postgresql" or not valid_id(recovery_id):
+        raise RecoveryError("Use PostgreSQL and a fresh 32-character hexadecimal recovery ID.")
+    with connection.cursor() as cursor:
+        cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    _require_current_journal()
+    if initialize:
+        if not _uninitialized() or _cutover(_database_comment()):
+            raise RecoveryError("Initialize recovery only on a fresh, empty database.")
+    elif not cutover_current() or recovery_id == settings.RECOVERY_ID:
+        raise RecoveryError("Capture from the admitted current source with a fresh target ID.")
+    with privacy_journal.journal() as db:
+        _, revision = privacy_journal.head(db)
+    factors = {
+        factor.user_id: _factor_reference(factor) for factor in Factor.objects.order_by("user_id")
+    }
+    restrictions = _rows(VisitExportRestriction.objects, *EXPORT_FIELDS)
+    for row in restrictions:
+        for field in ("imposed_at", "lifted_at"):
+            if row[field] is not None:
+                row[field] = row[field].isoformat()
+    return {
+        "version": 1,
+        "initialize": initialize,
+        "id": recovery_id,
+        "journal": settings.VISIT_PRIVACY_JOURNAL_ID,
+        "revision": revision,
+        "mfa_key": fingerprint(settings.MFA_KEY),
+        "users": {
+            str(user.pk): {
+                "identity": _identity(user),
+                "active": user.is_active,
+                "staff": user.is_staff,
+                "superuser": user.is_superuser,
+                "password": fingerprint(user.password),
+                "factor": factors.get(user.pk),
+            }
+            for user in User.objects.order_by("pk")
+        },
+        "organizations": _rows(
+            Organization.objects, "id", "name", "hidden_visit_fields", "visit_retention_months"
+        ),
+        "locations": _rows(Location.objects, "id", "name", "organization_id"),
+        "grants": _rows(LocationGrant.objects, "user_id", "location_id", "role"),
+        "restrictions": restrictions,
+    }
+
+
+def _reconcile_scopes(reference):
+    organizations = {row["id"]: row for row in reference["organizations"]}
+    for organization in Organization.objects.all():
+        current = organizations.get(organization.pk)
+        if current is None or organization.name != current["name"]:
+            raise RecoveryError("An organization cannot be matched to the current source.")
+        organization.hidden_visit_fields = current["hidden_visit_fields"]
+        organization.visit_retention_months = current["visit_retention_months"]
+        organization.save(update_fields=["hidden_visit_fields", "visit_retention_months"])
+    locations = {row["id"]: (row["organization_id"], row["name"]) for row in reference["locations"]}
+    for location in Location.objects.all():
+        if locations.get(location.pk) != (location.organization_id, location.name):
+            raise RecoveryError("A store cannot be matched to the current source.")
+
+
+def _reconcile_factor(user, proof):
+    factor = Factor.objects.filter(user=user).first()
+    if factor is None:
+        return bool(proof)
+    if not proof or proof["identity"] != _factor_identity(factor):
+        factor.delete()
+        return True
+    codes = set(factor.recoverycode_set.values_list("digest", flat=True))
+    if not codes.issuperset(proof["codes"]):
+        factor.delete()
+        return True
+    factor.recoverycode_set.exclude(digest__in=proof["codes"]).delete()
+    factor.last_step = max(factor.last_step, proof["last_step"])
+    factor.limit_window, factor.attempts = max(
+        (factor.limit_window, factor.attempts), (proof["limit_window"], proof["attempts"])
+    )
+    factor.save(update_fields=["last_step", "limit_window", "attempts"])
+    return False
+
+
+def _reconcile_users(reference):
+    active = set()
+    identities = set()
+    password_resets = factor_resets = 0
+    same_key = reference["mfa_key"] == fingerprint(settings.MFA_KEY)
+    for user in User.objects.all():
+        current = reference["users"].get(str(user.pk))
+        if current and current["identity"] == _identity(user):
+            identities.add(user.pk)
+        else:
+            current = None
+        user.is_active = bool(current and current["active"])
+        user.is_staff = user.is_active and current["staff"]
+        user.is_superuser = user.is_active and current["superuser"]
+        same_password = user.is_active and current["password"] == fingerprint(user.password)
+        if not same_password and user.has_usable_password():
+            user.set_unusable_password()
+        user.save(update_fields=["is_active", "is_staff", "is_superuser", "password"])
+        # Product permissions are explicit roles. Do not recover legacy Django grants.
+        user.groups.clear()
+        user.user_permissions.clear()
+        proof = current["factor"] if same_key and same_password else None
+        factor_reset = _reconcile_factor(user, proof)
+        if user.is_active:
+            active.add(user.pk)
+            password_resets += int(not same_password or not user.has_usable_password())
+            factor_resets += int(factor_reset or not Factor.objects.filter(user=user).exists())
+    return identities, active, password_resets, factor_resets
+
+
+def _reconcile_grants(reference, active, locations):
+    approved = {
+        (row["user_id"], row["location_id"], row["role"])
+        for row in reference["grants"]
+        if row["user_id"] in active and row["location_id"] in locations
+    }
+    for grant in LocationGrant.objects.all():
+        key = (grant.user_id, grant.location_id, grant.role)
+        if key in approved:
+            approved.remove(key)
+        else:
+            grant.delete()
+    LocationGrant.objects.bulk_create(
+        LocationGrant(user_id=user, location_id=location, role=role)
+        for user, location, role in sorted(approved)
+    )
+
+
+def _export_scope(row):
+    return row["organization_id"], row["location_id"], row["user_id"]
+
+
+def _reconcile_exports(reference, identities, locations):
+    current = {row["id"]: row for row in reference["restrictions"]}
+    for row in _rows(VisitExportRestriction.objects.filter(lifted_at__isnull=True), *EXPORT_FIELDS):
+        proof = current.get(row["id"])
+        if (
+            proof
+            and proof["lifted_at"]
+            and proof["lifted_by_id"] in identities
+            and _export_scope(row) == _export_scope(proof)
+            and row["imposed_by_id"] == proof["imposed_by_id"]
+            and row["imposed_at"] == parse_datetime(proof["imposed_at"])
+        ):
+            VisitExportRestriction.objects.filter(pk=row["id"]).update(
+                lifted_by_id=proof["lifted_by_id"], lifted_at=parse_datetime(proof["lifted_at"])
+            )
+    active = set(
+        VisitExportRestriction.objects.filter(lifted_at__isnull=True).values_list(
+            "organization_id", "location_id", "user_id"
+        )
+    )
+    organizations = set(Organization.objects.values_list("pk", flat=True))
+    for row in current.values():
+        organization, location, user = scope = _export_scope(row)
+        if (
+            row["lifted_at"]
+            or scope in active
+            or organization not in organizations
+            or (location is not None and location not in locations)
+            or (user is not None and user not in identities)
+        ):
+            continue
+        if row["imposed_by_id"] not in identities:
+            raise RecoveryError(
+                "An active export veto has no verifiable audit actor in the backup."
+            )
+        veto = VisitExportRestriction.objects.create(
+            organization_id=organization,
+            location_id=location,
+            user_id=user,
+            imposed_by_id=row["imposed_by_id"],
+        )
+        VisitExportRestriction.objects.filter(pk=veto.pk).update(
+            imposed_at=parse_datetime(row["imposed_at"])
+        )
+        active.add(scope)
+
+
+@transaction.atomic
+def reconcile(reference, digest):
+    """Keep admission closed until the complete local transaction commits."""
+    _require_current_journal()
+    recovery_id = settings.RECOVERY_ID
+    if (
+        not valid_id(recovery_id)
+        or reference["version"] != 1
+        or reference["id"] != recovery_id
+        or reference["journal"] != settings.VISIT_PRIVACY_JOURNAL_ID
+        or reference["revision"] > int(settings.VISIT_PRIVACY_MIN_REVISION)
+    ):
+        raise RecoveryError("Reference, recovery ID and protected journal must match.")
+    with connection.cursor() as cursor:
+        # Serialize operator retries even if the backup predates the singleton receipt.
+        cursor.execute("LOCK TABLE accounts_recoverycheckpoint IN EXCLUSIVE MODE")
+    receipt = RecoveryCheckpoint.objects.filter(pk=1).first()
+    comment = _database_comment()
+    database_id = _cutover(comment)
+    if receipt and receipt.recovery_id == recovery_id:
+        if receipt.reference_digest != digest or database_id != recovery_id:
+            raise RecoveryError("Use a fresh recovery ID for a separately restored database.")
+        return None
+    if database_id:
+        raise RecoveryError("This database already has a recovery approval. Use a fresh target.")
+    if reference["initialize"] and not _uninitialized():
+        raise RecoveryError("The initialization reference requires a fresh, empty database.")
+    _reconcile_scopes(reference)
+    identities, active, passwords, factors = _reconcile_users(reference)
+    locations = set(Location.objects.values_list("pk", flat=True))
+    _reconcile_grants(reference, active, locations)
+    _reconcile_exports(reference, identities, locations)
+    Session.objects.all().delete()
+    RecoveryCheckpoint.objects.update_or_create(
+        pk=1, defaults={"recovery_id": recovery_id, "reference_digest": digest}
+    )
+    # pg_restore without --create skips the database comment. Preserve any operator notes.
+    notes = comment.partition("\n")[2] if database_id else comment
+    marker = f"{CUTOVER_PREFIX}{recovery_id}"
+    if notes:
+        marker = f"{marker}\n{notes}"
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("COMMENT ON DATABASE {} IS {}").format(
+                sql.Identifier(connection.settings_dict["NAME"]), sql.Literal(marker)
+            )
+        )
+    return len(active), passwords, factors

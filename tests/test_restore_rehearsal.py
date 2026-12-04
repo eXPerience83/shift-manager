@@ -1,0 +1,404 @@
+"""Synthetic fixture for the existing encrypted PostgreSQL restore rehearsal."""
+
+import json
+import os
+import shutil
+import sys
+from datetime import timedelta
+from hashlib import sha256
+from pathlib import Path
+from traceback import print_tb
+from unittest.mock import patch
+from uuid import uuid4
+
+import django
+import pyotp
+from cryptography.fernet import Fernet
+from django.conf import settings
+from django.core.management import CommandError, call_command
+from django.db import connection
+from django.test import Client, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+django.setup()
+
+from django.contrib.sessions.models import Session  # noqa: E402
+
+from shift_manager.accounts.factors import enroll, verify_factor  # noqa: E402
+from shift_manager.accounts.models import (  # noqa: E402
+    Factor,
+    Location,
+    LocationGrant,
+    Organization,
+    RecoveryCheckpoint,
+    User,
+    VisitExportRestriction,
+)
+from shift_manager.accounts.recovery import CUTOVER_PREFIX, _cutover  # noqa: E402
+from shift_manager.queue import privacy_journal, retention  # noqa: E402
+from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails  # noqa: E402
+
+PASSWORD = "Synthetic-login-only-for-restore-19"  # noqa: S105
+DIRECTORY = Path(os.environ.get("SHIFT_MANAGER_REHEARSAL_DIR", "/run/rehearsal"))
+STATE = DIRECTORY / "synthetic.json"
+REFERENCE = DIRECTORY / "security.json"
+JOURNAL = DIRECTORY / "privacy.sqlite3"
+OLDER_JOURNAL = DIRECTORY / "older.sqlite3"
+
+
+def test_only_a_well_formed_cutover_prefix_identifies_a_receipt():
+    recovery_id = "0" * 32
+    assert _cutover(f"{CUTOVER_PREFIX}{recovery_id}\nExisting operator note") == recovery_id
+    assert _cutover(f"{CUTOVER_PREFIX}Existing operator note") == ""
+    assert _cutover(recovery_id) == ""
+
+
+def config(state, *, baseline=False):
+    return override_settings(
+        RECOVERY_PROFILE="protected",
+        RECOVERY_ID=state["baseline" if baseline else "recovery"],
+        MFA_KEY=state["mfa_key"],
+        VISIT_PRIVACY_JOURNAL=str(JOURNAL),
+        VISIT_PRIVACY_JOURNAL_ID=state["journal"],
+        VISIT_PRIVACY_MIN_REVISION=str(0 if baseline else state["revision"]),
+        VISIT_PRIVACY_CORRECTION_KEY=state["correction_key"],
+        VISIT_PRIVACY_DAILY_ENABLED=False,
+    )
+
+
+def user(name):
+    return User.objects.get(username=f"synthetic-{name}")
+
+
+def request(client, name, *args):
+    return client.get(reverse(name, args=args), secure=True, headers={"host": "localhost"})
+
+
+def sign_in(client, name):
+    return client.post(
+        reverse("sign-in"),
+        {"username": f"synthetic-{name}", "password": PASSWORD},
+        secure=True,
+        headers={"host": "localhost"},
+    )
+
+
+def verify(client, code, *, recovery=False):
+    return client.post(
+        reverse("factor"),
+        {"code": code, "recovery": recovery},
+        secure=True,
+        headers={"host": "localhost"},
+    )
+
+
+def closed_visit(location, agent, number):
+    now = timezone.now() - timedelta(minutes=5)
+    entry = QueueEntry.objects.create(
+        location=location,
+        number=number,
+        created_by=agent,
+        arrived_at=now - timedelta(minutes=10),
+    )
+    Interaction.objects.create(entry=entry, agent=agent, started_at=entry.arrived_at, ended_at=now)
+    VisitDetails.objects.create(entry=entry, customer_name=f"Fictitious original {number}")
+    return entry.pk
+
+
+def prepare():
+    state = {
+        "mfa_key": Fernet.generate_key().decode(),
+        "correction_key": Fernet.generate_key().decode(),
+        "baseline": uuid4().hex,
+        "recovery": uuid4().hex,
+        "revision": 0,
+    }
+    with override_settings(VISIT_PRIVACY_JOURNAL=str(JOURNAL)):
+        call_command("visit_privacy", "initialize-journal")
+        with privacy_journal.journal() as db:
+            state["journal"], _ = privacy_journal.head(db)
+    with config(state, baseline=True):
+        call_command(
+            "visit_privacy", "replay", expected_revision=0, expected_journal=state["journal"]
+        )
+        baseline = DIRECTORY / "baseline.json"
+        call_command(
+            "recover_access",
+            "capture",
+            recovery_id=state["baseline"],
+            output=baseline,
+            initialize=True,
+        )
+        apply_reference(baseline, sha256(baseline.read_bytes()).hexdigest())
+        connection.close()
+        organization = Organization.objects.create(name="Fictitious organization")
+        store = Location.objects.create(organization=organization, name="Fictitious central")
+        other = Location.objects.create(organization=organization, name="Fictitious branch")
+        root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+        for label in ("current", "revoked", "factor", "changed-password", "disabled"):
+            staff = User.objects.create_user(username=f"synthetic-{label}", password=PASSWORD)
+            _, codes = enroll(staff)
+            LocationGrant.objects.create(user=staff, location=store, role=LocationGrant.Role.AGENT)
+            if label == "current":
+                state["codes"] = codes[:3]
+            if label in ("revoked", "factor"):
+                state[f"{label}_code"] = codes[0]
+        state["store"], state["other"] = store.pk, other.pk
+        state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
+        VisitExportRestriction.objects.create(
+            organization=organization, location=other, imposed_by=root
+        )
+        client = Client()
+        assert sign_in(client, "current").status_code == 302
+        assert verify(client, state["codes"][2], recovery=True).status_code == 302
+        assert request(client, "location-queue", store.pk).status_code == 200
+        state["session"] = client.cookies[settings.SESSION_COOKIE_NAME].value
+        pending = Client()
+        assert sign_in(pending, "current").status_code == 302
+        state["pending"] = pending.cookies[settings.SESSION_COOKIE_NAME].value
+    shutil.copyfile(JOURNAL, OLDER_JOURNAL)
+    OLDER_JOURNAL.chmod(0o600)
+    STATE.write_text(json.dumps(state), encoding="utf-8")
+    print("Prepared synthetic scope, factors, a valid session and four closed visits before dump.")
+
+
+def advance(state):
+    with config(state, baseline=True):
+        root = user("root")
+        store = Location.objects.get(pk=state["store"])
+        other = Location.objects.get(pk=state["other"])
+        organization = store.organization
+        LocationGrant.objects.filter(user=user("revoked")).delete()
+        LocationGrant.objects.create(
+            user=user("current"), location=other, role=LocationGrant.Role.AGENT
+        )
+        enroll(user("factor"))
+        changed = user("changed-password")
+        changed.set_password("Synthetic-new-value-only-for-restore-19")
+        changed.save(update_fields=["password"])
+        User.objects.filter(pk=user("disabled").pk).update(is_active=False, is_superuser=True)
+        assert verify_factor(user("current"), state["codes"][0], recovery=True)
+        organization.hidden_visit_fields = ["email"]
+        organization.save(update_fields=["hidden_visit_fields"])
+        VisitExportRestriction.objects.filter(location=other).update(
+            lifted_by=root, lifted_at=timezone.now()
+        )
+        VisitExportRestriction.objects.create(
+            organization=organization, location=store, imposed_by=root
+        )
+        rectified, restricted, blocked, erased = state["visits"]
+        assert (
+            retention.protect(
+                organization,
+                rectified,
+                "rectify",
+                proposed={"customer_name": "Fictitious corrected"},
+            )
+            == "applied"
+        )
+        for entry, action in ((restricted, "restrict"), (blocked, "block"), (erased, "erase")):
+            assert retention.protect(organization, entry, action) == "applied"
+        with privacy_journal.journal() as db:
+            _, state["revision"] = privacy_journal.head(db)
+        call_command("recover_access", "capture", recovery_id=state["recovery"], output=REFERENCE)
+    state["digest"] = sha256(REFERENCE.read_bytes()).hexdigest()
+    with config(state):
+        rejection = require_error(
+            "recover_access",
+            "apply",
+            input=REFERENCE,
+            expected_sha256=state["digest"],
+            isolated=True,
+        )
+    assert "already has a recovery approval" in rejection
+    assert RecoveryCheckpoint.objects.get(pk=1).recovery_id == state["baseline"]
+    assert Session.objects.filter(session_key=state["session"]).exists()
+    STATE.write_text(json.dumps(state), encoding="utf-8")
+    print("Recorded the current security reference and independent privacy changes after the dump.")
+
+
+def require_error(command, action, *args, **kwargs):
+    try:
+        call_command(command, action, *args, **kwargs)
+    except CommandError as error:
+        return str(error)
+    raise AssertionError(f"{command} {action} must fail")
+
+
+def apply_reference(path, digest):
+    try:
+        call_command("recover_access", "apply", input=path, expected_sha256=digest, isolated=True)
+    except CommandError as error:
+        if error.__context__ is not None:
+            print_tb(error.__context__.__traceback__)
+        raise
+
+
+def verify_restore(state):
+    client = Client()
+    session = state["session"]
+    assert Session.objects.filter(session_key=session).exists()
+    assert Session.objects.filter(session_key=state["pending"]).exists()
+    assert RecoveryCheckpoint.objects.get(pk=1).recovery_id == state["baseline"]
+    assert request(client, "ready").status_code == 503
+    assert request(client, "sign-in").status_code == 503
+    # A logical dump must not carry the PostgreSQL-side approval to the new database.
+    with config(state, baseline=True), override_settings(VISIT_PRIVACY_JOURNAL=str(OLDER_JOURNAL)):
+        assert privacy_journal.current()
+        assert request(client, "ready").status_code == 503
+        assert request(client, "sign-in").status_code == 503
+        require_error(
+            "visit_privacy",
+            "access",
+            str(Location.objects.get(pk=state["store"]).organization_id),
+            str(state["visits"][0]),
+            output=DIRECTORY / "private-copy.json",
+        )
+    with config(state):
+        assert request(client, "live").status_code == 200
+        assert request(client, "ready").status_code == 503
+        assert sign_in(client, "current").status_code == 503
+        assert not privacy_journal.current()
+        with override_settings(VISIT_PRIVACY_JOURNAL=str(OLDER_JOURNAL)):
+            assert not privacy_journal.current()
+        require_error(
+            "visit_privacy", "replay", expected_revision=0, expected_journal=state["journal"]
+        )
+        require_error(
+            "visit_privacy",
+            "replay",
+            expected_revision=state["revision"],
+            expected_journal=uuid4().hex,
+        )
+        call_command(
+            "visit_privacy",
+            "replay",
+            expected_revision=state["revision"],
+            expected_journal=state["journal"],
+        )
+        assert privacy_journal.current()
+        assert request(client, "ready").status_code == 503
+        require_error(
+            "recover_access",
+            "capture",
+            recovery_id=uuid4().hex,
+            output=DIRECTORY / "wrong-source.json",
+        )
+        require_error(
+            "recover_access",
+            "capture",
+            recovery_id=uuid4().hex,
+            output=DIRECTORY / "wrong-initialization.json",
+            initialize=True,
+        )
+        require_error(
+            "recover_access", "apply", input=REFERENCE, expected_sha256="0" * 64, isolated=True
+        )
+        assert request(client, "sign-in").status_code == 503
+        apply_reference(REFERENCE, state["digest"])
+        restored = RecoveryCheckpoint.objects.get(pk=1)
+        apply_reference(REFERENCE, state["digest"])
+        assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at
+
+        for changes in (
+            {"RECOVERY_ID": ""},
+            {"RECOVERY_ID": uuid4().hex},
+            {"VISIT_PRIVACY_JOURNAL": ""},
+            {"VISIT_PRIVACY_JOURNAL": str(DIRECTORY / "missing.sqlite3")},
+            {"VISIT_PRIVACY_JOURNAL_ID": ""},
+            {"VISIT_PRIVACY_JOURNAL_ID": uuid4().hex},
+            {"VISIT_PRIVACY_MIN_REVISION": ""},
+            {"VISIT_PRIVACY_MIN_REVISION": str(state["revision"] + 1)},
+            {"VISIT_PRIVACY_JOURNAL": str(OLDER_JOURNAL)},
+        ):
+            with override_settings(**changes):
+                response = request(client, "ready")
+                assert (
+                    response.status_code == 503 and "no-store" in response.headers["Cache-Control"]
+                )
+                assert request(client, "sign-in").status_code == 503
+        assert request(client, "ready").status_code == 200
+        assert not Session.objects.filter(session_key=session).exists()
+        assert not Session.objects.filter(session_key=state["pending"]).exists()
+        client.cookies[settings.SESSION_COOKIE_NAME] = session
+        assert request(client, "location-queue", state["store"]).status_code == 302
+        assert sign_in(client, "current").status_code == 302
+        assert verify(client, state["codes"][0], recovery=True).status_code == 200
+        assert verify(client, state["codes"][1], recovery=True).status_code == 302
+        assert request(client, "location-queue", state["store"]).status_code == 200
+        assert request(client, "location-queue", state["other"]).status_code == 200
+        report = client.post(
+            reverse("export-my-visits", args=[state["store"]]),
+            {"day": timezone.localdate().isoformat()},
+            secure=True,
+            headers={"host": "localhost"},
+        )
+        assert report.status_code == 403
+        allowed = client.post(
+            reverse("export-my-visits", args=[state["other"]]),
+            {"day": timezone.localdate().isoformat()},
+            secure=True,
+            headers={"host": "localhost"},
+        )
+        assert allowed.status_code == 200 and allowed.headers["Content-Type"].startswith("text/csv")
+        assert b"Email" not in allowed.content
+        assert not LocationGrant.objects.filter(user=user("revoked")).exists()
+        revoked = Client()
+        assert sign_in(revoked, "revoked").status_code == 302
+        assert verify(revoked, state["revoked_code"], recovery=True).status_code == 302
+        assert request(revoked, "location-queue", state["store"]).status_code in (403, 404)
+        assert not Factor.objects.filter(user=user("factor")).exists()
+        assert not user("disabled").is_active and not user("disabled").is_superuser
+        assert not user("changed-password").has_usable_password()
+        assert sign_in(Client(), "changed-password").status_code == 200
+        replaced = Client()
+        assert sign_in(replaced, "factor").status_code == 302
+        assert verify(replaced, state["factor_code"], recovery=True).status_code == 200
+        seed, _ = enroll(user("factor"))
+        new_session = Client()
+        assert sign_in(new_session, "factor").status_code == 302
+        now = timezone.now()
+        with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+            assert verify(new_session, pyotp.TOTP(seed).at(now)).status_code == 302
+        assert request(new_session, "location-queue", state["store"]).status_code == 200
+
+        store = Location.objects.get(pk=state["store"])
+        assert store.organization.hidden_visit_fields == ["email"]
+        assert not VisitExportRestriction.denies(
+            store.organization_id, state["other"], user("current").pk
+        )
+        rectified, restricted, blocked, erased = state["visits"]
+        assert VisitDetails.objects.get(entry_id=rectified).customer_name == "Fictitious corrected"
+        assert (
+            VisitDetails.objects.get(entry_id=restricted).privacy == VisitDetails.Privacy.RESTRICTED
+        )
+        assert VisitDetails.objects.get(entry_id=blocked).privacy == VisitDetails.Privacy.BLOCKED
+        assert not VisitDetails.objects.filter(entry_id=erased).exists()
+        require_error("visit_privacy", "expire-daily")
+        call_command(
+            "visit_privacy",
+            "replay",
+            expected_revision=state["revision"],
+            expected_journal=state["journal"],
+        )
+        apply_reference(REFERENCE, state["digest"])
+        assert request(new_session, "location-queue", state["store"]).status_code == 200
+    print(
+        "Verified PostgreSQL restore, failed admissions, rights replay, authorization and safe retries."
+    )
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    assert settings.RECOVERY_PROFILE == "synthetic" and not settings.VISIT_PRIVACY_DAILY_ENABLED
+    if sys.argv[1] == "prepare":
+        prepare()
+    else:
+        state = json.loads(STATE.read_text(encoding="utf-8"))
+        if sys.argv[1] == "advance":
+            advance(state)
+        elif sys.argv[1] == "verify":
+            verify_restore(state)
+        else:
+            raise SystemExit("Use prepare, advance or verify.")

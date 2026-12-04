@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sqlite3
 import stat
 from contextlib import closing, contextmanager
@@ -158,15 +159,41 @@ def matched(checkpoint, state):
     return checkpoint is not None and (checkpoint.journal_id, checkpoint.revision) == state
 
 
+def meets_protected_config(identity, revision):
+    configured_revision = settings.VISIT_PRIVACY_MIN_REVISION
+    return (
+        re.fullmatch(r"[a-f0-9]{32}", settings.VISIT_PRIVACY_JOURNAL_ID) is not None
+        and settings.VISIT_PRIVACY_JOURNAL_ID == identity
+        and re.fullmatch(r"[0-9]{1,19}", configured_revision) is not None
+        and revision >= int(configured_revision)
+    )
+
+
 def current():
-    checkpoint = VisitPrivacyCheckpoint.objects.filter(pk=1).first()
     if not settings.VISIT_PRIVACY_JOURNAL:
-        return checkpoint is None
+        return (
+            settings.RECOVERY_PROFILE == "synthetic"
+            and not VisitPrivacyCheckpoint.objects.filter(pk=1).exists()
+        )
     try:
-        with journal() as db:
-            return matched(checkpoint, head(db))
+        for _ in range(2):
+            checkpoint = VisitPrivacyCheckpoint.objects.filter(pk=1).first()
+            with journal() as db:
+                state = head(db)
+            if settings.RECOVERY_PROFILE != "synthetic" and not meets_protected_config(*state):
+                return False
+            if matched(checkpoint, state):
+                return True
+            if (
+                checkpoint is None
+                or checkpoint.journal_id != state[0]
+                or checkpoint.revision >= state[1]
+            ):
+                return False
+            # A privacy update may commit PostgreSQL just after the journal advances.
     except JournalError:
         return False
+    return False
 
 
 def append(db, organization_id, entries, action, *, fields=None):

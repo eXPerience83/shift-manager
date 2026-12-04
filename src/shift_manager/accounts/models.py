@@ -107,6 +107,17 @@ class LoginWindow(models.Model):
         return "Sign-in rate limit"
 
 
+class RecoveryCheckpoint(models.Model):
+    """Receipt for the operator-approved cutover of an isolated database."""
+
+    recovery_id = models.CharField(max_length=32)
+    reference_digest = models.CharField(max_length=64)
+    completed_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Protected database recovery checkpoint"
+
+
 class FactorEvent(models.Model):
     user = models.ForeignKey(User, on_delete=models.PROTECT)
     action = models.CharField(max_length=8, choices=[("enrolled", "Enrolled"), ("reset", "Reset")])
