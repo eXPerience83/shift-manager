@@ -1,10 +1,51 @@
 """Run approved visit privacy operations from restricted operator access."""
 
+import json
+import os
+import stat
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
 from django.core.management.base import BaseCommand, CommandError
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db import DatabaseError
 from django.utils.dateparse import parse_datetime
 
 from shift_manager.accounts.models import Organization
 from shift_manager.queue import privacy_journal, retention
+
+MAX_CORRECTION_BYTES = 16_384
+
+
+def _read_correction(path):
+    try:
+        privacy_journal.private_parent(path)
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(path, flags), "rb") as source:
+            metadata = os.fstat(source.fileno())
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_mode & 0o077:
+                raise CommandError("Use a private regular file for the correction.")
+            data = source.read(MAX_CORRECTION_BYTES + 1)
+        if len(data) > MAX_CORRECTION_BYTES:
+            raise CommandError("The correction file exceeds the supported size.")
+        return json.loads(data)
+    except OSError, ValueError, RecursionError:
+        raise CommandError("Cannot read a valid private JSON correction file.") from None
+
+
+def _write_copy(path, copy):
+    try:
+        privacy_journal.private_parent(path)
+        with NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8") as staged:
+            json.dump(copy, staged, cls=DjangoJSONEncoder, ensure_ascii=False)
+            staged.write("\n")
+            staged.flush()
+            os.fsync(staged.fileno())
+            os.link(staged.name, path)
+    except OSError as error:
+        raise CommandError(
+            "Cannot create the private copy. Existing files are preserved."
+        ) from error
 
 
 class Command(BaseCommand):
@@ -14,16 +55,25 @@ class Command(BaseCommand):
         verbs = parser.add_subparsers(dest="action", required=True)
         verbs.add_parser("initialize-journal")
         verbs.add_parser("journal-status")
-        verbs.add_parser("replay").add_argument("--expected-revision", required=True, type=int)
+        replay = verbs.add_parser("replay")
+        replay.add_argument("--expected-revision", required=True, type=int)
+        replay.add_argument("--expected-journal")
+        verbs.add_parser("expire-daily")
         expire = verbs.add_parser("expire")
         expire.add_argument("organization", type=int)
         expire.add_argument("--apply", action="store_true")
         expire.add_argument("--expected-months", type=int)
         expire.add_argument("--cutoff")
-        for action in ("restrict", "block", "erase"):
+        for action in ("restrict", "release", "block", "erase", "access", "rectify"):
             operation = verbs.add_parser(action)
             operation.add_argument("organization", type=int)
             operation.add_argument("entry", type=int)
+            if action == "access":
+                operation.add_argument("--output", required=True, type=Path)
+            elif action == "rectify":
+                operation.add_argument("--input", required=True, type=Path)
+            elif action == "erase":
+                operation.add_argument("--dispose-block", action="store_true")
 
     def handle(self, *args, **options):
         action = options["action"]
@@ -33,12 +83,16 @@ class Command(BaseCommand):
                 self.stdout.write("Initialized the independent privacy journal.")
             elif action == "journal-status":
                 with privacy_journal.journal() as db:
-                    self.stdout.write(
-                        f"Current privacy journal revision: {privacy_journal.head(db)[1]}."
-                    )
+                    identity, revision = privacy_journal.head(db)
+                    self.stdout.write(f"Privacy journal: {identity}\nCurrent revision: {revision}.")
             elif action == "replay":
-                revision = retention.replay(options["expected_revision"])
+                revision = retention.replay(
+                    options["expected_revision"], options["expected_journal"]
+                )
                 self.stdout.write(f"Applied privacy journal through revision {revision}.")
+            elif action == "expire-daily":
+                for organization_id, months, cutoff, count in retention.expire_daily():
+                    self._report("Applied", organization_id, months, cutoff, count)
             else:
                 organization = Organization.objects.get(pk=options["organization"])
                 if action == "expire":
@@ -54,17 +108,33 @@ class Command(BaseCommand):
                         expected_months=options["expected_months"],
                         cutoff=cutoff,
                     )
-                    self.stdout.write(
-                        f"{'Applied' if apply else 'Preview'}: organization={organization.pk} "
-                        f"months={months} cutoff={cutoff.isoformat()} count={count}"
+                    self._report(
+                        "Applied" if apply else "Preview", organization.pk, months, cutoff, count
                     )
+                elif action == "access":
+                    _write_copy(options["output"], retention.access(organization, options["entry"]))
                 else:
-                    outcome = retention.protect(organization, options["entry"], action)
+                    proposed = _read_correction(options["input"]) if action == "rectify" else None
+                    outcome = retention.protect(
+                        organization,
+                        options["entry"],
+                        action,
+                        proposed=proposed,
+                        dispose_block=options.get("dispose_block", False),
+                    )
                     self.stdout.write(f"{action}: {outcome}")
         except Organization.DoesNotExist as error:
             raise CommandError("No matching organization.") from error
         except privacy_journal.JournalError as error:
-            raise CommandError(str(error)) from error
+            raise CommandError(str(error)) from None
+        except DatabaseError:
+            raise CommandError("The visit privacy operation failed at the database.") from None
+
+    def _report(self, label, organization_id, months, cutoff, count):
+        self.stdout.write(
+            f"{label}: organization={organization_id} months={months} "
+            f"cutoff={cutoff.isoformat()} count={count}"
+        )
 
     @staticmethod
     def _cutoff(value):

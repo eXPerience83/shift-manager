@@ -132,6 +132,19 @@ class Interaction(models.Model):
         return f"Service interaction for entry {self.entry_id}"
 
 
+VISIT_PERSONAL_FIELDS = (
+    "customer_type",
+    "customer_name",
+    "document_type",
+    "document_number",
+    "phone",
+    "email",
+    "notes",
+    "follow_up",
+    "next_contact",
+)
+
+
 class VisitDetails(models.Model):
     """Optional data that can be removed without deleting a visit or its interventions."""
 

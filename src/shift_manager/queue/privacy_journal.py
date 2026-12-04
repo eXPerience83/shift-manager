@@ -1,12 +1,15 @@
 """Durable privacy markers stored outside the application's backup boundary."""
 
+import json
 import os
 import sqlite3
 import stat
 from contextlib import closing, contextmanager
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
+from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 
 from shift_manager.queue.models import VisitPrivacyCheckpoint
@@ -16,13 +19,33 @@ class JournalError(Exception):
     pass
 
 
+OPERATIONS_SCHEMA = """
+    CREATE TABLE operations (
+        revision INTEGER PRIMARY KEY,
+        organization INTEGER NOT NULL,
+        entry INTEGER NOT NULL,
+        arrived_at TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('restrict', 'block', 'erase', 'rectify', 'release')),
+        payload BLOB
+    )
+"""
+OPERATIONS_INDEX = """
+    CREATE INDEX operations_visit
+    ON operations (organization, entry, arrived_at, action, revision)
+"""
+
+
+def private_parent(path):
+    parent = path.parent.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_mode & 0o077:
+        raise JournalError("Use a private directory for privacy files.")
+
+
 def _journal_path():
     path = Path(settings.VISIT_PRIVACY_JOURNAL)
     if not path.is_absolute():
         raise JournalError("Configure an absolute path for the privacy journal.")
-    parent = path.parent.lstat()
-    if not stat.S_ISDIR(parent.st_mode) or parent.st_mode & 0o077:
-        raise JournalError("Use a private directory for the privacy journal.")
+    private_parent(path)
     return path
 
 
@@ -37,6 +60,7 @@ def journal(*, writing=False):
         with closing(sqlite3.connect(f"{path.as_uri()}?mode={mode}", uri=True)) as db:
             if writing:
                 db.execute("PRAGMA synchronous=FULL")
+                db.execute("PRAGMA secure_delete=ON")
             yield db
     except (OSError, sqlite3.Error) as error:
         raise JournalError("The privacy journal is unavailable.") from error
@@ -48,17 +72,12 @@ def initialize():
         descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(descriptor)
         with journal(writing=True) as db, db:
-            db.executescript("""
-                CREATE TABLE metadata (id TEXT NOT NULL);
-                CREATE TABLE operations (
-                    revision INTEGER PRIMARY KEY,
-                    organization INTEGER NOT NULL,
-                    entry INTEGER NOT NULL,
-                    arrived_at TEXT NOT NULL,
-                    action TEXT NOT NULL CHECK (action IN ('restrict', 'block', 'erase'))
-                );
-                """)
-            db.execute("INSERT INTO metadata VALUES (?)", (uuid4().hex,))
+            db.execute("BEGIN")
+            db.execute("CREATE TABLE metadata (id TEXT NOT NULL, correction_key TEXT)")
+            db.execute(OPERATIONS_SCHEMA)
+            db.execute(OPERATIONS_INDEX)
+            db.execute("PRAGMA user_version=1")
+            db.execute("INSERT INTO metadata (id) VALUES (?)", (uuid4().hex,))
         directory = os.open(path.parent, os.O_DIRECTORY)
         try:
             os.fsync(directory)
@@ -68,6 +87,56 @@ def initialize():
         raise JournalError(
             "Cannot initialize the privacy journal. An existing file is preserved."
         ) from error
+
+
+def upgrade(db):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version == 1:
+        return
+    if version != 0:
+        raise JournalError("The privacy journal schema is unsupported.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("PRAGMA user_version").fetchone()[0] == 1:
+            return
+        db.execute("ALTER TABLE metadata ADD COLUMN correction_key TEXT")
+        db.execute("ALTER TABLE operations RENAME TO previous_operations")
+        db.execute(OPERATIONS_SCHEMA)
+        db.execute(OPERATIONS_INDEX)
+        db.execute(
+            "INSERT INTO operations (revision, organization, entry, arrived_at, action) "
+            "SELECT revision, organization, entry, arrived_at, action FROM previous_operations"
+        )
+        db.execute("DROP TABLE previous_operations")
+        db.execute("PRAGMA user_version=1")
+
+
+def _cipher(db, *, bind=False):
+    key = settings.VISIT_PRIVACY_CORRECTION_KEY
+    try:
+        cipher = Fernet(key)
+    except ValueError, TypeError:
+        raise JournalError(
+            "Configure the privacy correction key before using rectification."
+        ) from None
+    fingerprint = sha256(key.encode("ascii")).hexdigest()
+    if bind:
+        db.execute(
+            "UPDATE metadata SET correction_key = ? WHERE correction_key IS NULL", (fingerprint,)
+        )
+    if db.execute("SELECT correction_key FROM metadata").fetchone() != (fingerprint,):
+        raise JournalError("The privacy correction key does not match the journal.")
+    return cipher
+
+
+def decrypt_patch(db, identity, payload):
+    try:
+        reference, fields = json.loads(_cipher(db).decrypt(payload))
+    except InvalidToken, ValueError, TypeError:
+        raise JournalError("The journal correction could not be verified.") from None
+    if reference != list(identity) or not isinstance(fields, dict):
+        raise JournalError("The journal correction is for a different visit.")
+    return fields
 
 
 def head(db):
@@ -94,13 +163,23 @@ def current():
         return False
 
 
-def append(db, organization_id, entries, action):
+def append(db, organization_id, entries, action, *, fields=None):
+    references = [(organization_id, entry.pk, entry.arrived_at.isoformat()) for entry in entries]
     with db:
+        payload = None
+        if fields is not None:
+            (reference,) = references
+            value = json.dumps([reference, fields], separators=(",", ":")).encode()
+            payload = _cipher(db, bind=True).encrypt(value)
         db.executemany(
-            "INSERT INTO operations (organization, entry, arrived_at, action) VALUES (?, ?, ?, ?)",
-            [
-                (organization_id, entry.pk, entry.arrived_at.isoformat(), action)
-                for entry in entries
-            ],
+            "INSERT INTO operations (organization, entry, arrived_at, action, payload) "
+            "VALUES (?, ?, ?, ?, ?)",
+            [(*reference, action, payload) for reference in references],
         )
+        if action == "erase":
+            db.executemany(
+                "UPDATE operations SET payload = NULL "
+                "WHERE organization = ? AND entry = ? AND arrived_at = ? AND action = 'rectify'",
+                references,
+            )
     return head(db)[1]
