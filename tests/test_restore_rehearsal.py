@@ -8,6 +8,7 @@ from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from traceback import print_tb
+from unittest.mock import patch
 from uuid import uuid4
 
 import django
@@ -202,6 +203,17 @@ def advance(state):
             _, state["revision"] = privacy_journal.head(db)
         call_command("recover_access", "capture", recovery_id=state["recovery"], output=REFERENCE)
     state["digest"] = sha256(REFERENCE.read_bytes()).hexdigest()
+    with config(state):
+        rejection = require_error(
+            "recover_access",
+            "apply",
+            input=REFERENCE,
+            expected_sha256=state["digest"],
+            isolated=True,
+        )
+    assert "already has a recovery approval" in rejection
+    assert RecoveryCheckpoint.objects.get(pk=1).recovery_id == state["baseline"]
+    assert Session.objects.filter(session_key=state["session"]).exists()
     STATE.write_text(json.dumps(state), encoding="utf-8")
     print("Recorded the current security reference and independent privacy changes after the dump.")
 
@@ -209,8 +221,8 @@ def advance(state):
 def require_error(command, action, *args, **kwargs):
     try:
         call_command(command, action, *args, **kwargs)
-    except CommandError:
-        return
+    except CommandError as error:
+        return str(error)
     raise AssertionError(f"{command} {action} must fail")
 
 
@@ -285,7 +297,6 @@ def verify_restore(state):
         )
         assert request(client, "sign-in").status_code == 503
         apply_reference(REFERENCE, state["digest"])
-        connection.close()
         restored = RecoveryCheckpoint.objects.get(pk=1)
         apply_reference(REFERENCE, state["digest"])
         assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at
@@ -347,7 +358,9 @@ def verify_restore(state):
         seed, _ = enroll(user("factor"))
         new_session = Client()
         assert sign_in(new_session, "factor").status_code == 302
-        assert verify(new_session, pyotp.TOTP(seed).now()).status_code == 302
+        now = timezone.now()
+        with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+            assert verify(new_session, pyotp.TOTP(seed).at(now)).status_code == 302
         assert request(new_session, "location-queue", state["store"]).status_code == 200
 
         store = Location.objects.get(pk=state["store"])

@@ -21,16 +21,26 @@ def _write(path, data):
     if len(data) > MAX_REFERENCE_BYTES:
         raise CommandError("The recovery reference exceeds the supported size.")
     private_parent(path)
-    with NamedTemporaryFile(dir=path.parent) as staged:
-        staged.write(data)
-        staged.flush()
-        os.fsync(staged.fileno())
-        os.link(staged.name, path)
-    directory = os.open(path.parent, os.O_DIRECTORY)
+    published = False
     try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+        with NamedTemporaryFile(dir=path.parent) as staged:
+            staged.write(data)
+            staged.flush()
+            os.fsync(staged.fileno())
+            os.link(staged.name, path)
+            published = True
+        directory = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    except OSError:
+        if published:
+            raise CommandError(
+                "The reference was written but durability is unconfirmed. "
+                "Keep that file and capture to a new private path."
+            ) from None
+        raise
 
 
 def _read(path):

@@ -326,9 +326,9 @@ def reconcile(reference, digest):
         if receipt.reference_digest != digest or database_id != recovery_id:
             raise RecoveryError("Use a fresh recovery ID for a separately restored database.")
         return None
-    if database_id == recovery_id:
-        raise RecoveryError("The recovery ID is already in use. Generate a fresh ID.")
-    if reference["initialize"] and (database_id or not _uninitialized()):
+    if database_id:
+        raise RecoveryError("This database already has a recovery approval. Use a fresh target.")
+    if reference["initialize"] and not _uninitialized():
         raise RecoveryError("The initialization reference requires a fresh, empty database.")
     _reconcile_scopes(reference)
     identities, active, passwords, factors = _reconcile_users(reference)

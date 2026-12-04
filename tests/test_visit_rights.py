@@ -13,6 +13,7 @@ from django.utils import timezone
 from test_visit_retention import journal as _journal_fixture
 from test_visit_retention import resume, saved_visit
 
+from shift_manager.accounts.management.commands.recover_access import _write
 from shift_manager.accounts.models import Location, Organization, User
 from shift_manager.queue import privacy_journal, retention
 from shift_manager.queue.models import (
@@ -35,6 +36,48 @@ def run(action, *args):
     output = StringIO()
     call_command("visit_privacy", action, *map(str, args), stdout=output)
     return output.getvalue()
+
+
+def test_reference_publication_retains_unconfirmed_bytes(tmp_path, monkeypatch):
+    directory = tmp_path / "private"
+    directory.mkdir(mode=0o700)
+    path = directory / "reference.json"
+
+    def fail_after_publication(_descriptor):
+        if path.exists():
+            raise OSError("Synthetic directory sync failure")
+
+    with monkeypatch.context() as override:
+        override.setattr("os.fsync", fail_after_publication)
+        with pytest.raises(CommandError, match="durability is unconfirmed"):
+            _write(path, b"synthetic recovery reference")
+    assert path.read_bytes() == b"synthetic recovery reference"
+    with pytest.raises(FileExistsError):
+        _write(path, b"replacement")
+    assert path.read_bytes() == b"synthetic recovery reference"
+
+
+@pytest.mark.django_db
+def test_journal_comparison_retries_a_concurrent_checkpoint(journal, settings, monkeypatch):
+    organization, store, agent = records()
+    visit, _ = saved_visit(store, agent, timezone.now())
+    with privacy_journal.journal(writing=True) as db:
+        identity, _ = privacy_journal.head(db)
+        revision = privacy_journal.append(db, organization.pk, [visit], "restrict")
+    settings.RECOVERY_PROFILE = "protected"
+    settings.VISIT_PRIVACY_JOURNAL_ID = identity
+    settings.VISIT_PRIVACY_MIN_REVISION = "0"
+    assert not privacy_journal.current()
+
+    head = privacy_journal.head
+
+    def advance_checkpoint(db):
+        state = head(db)
+        VisitPrivacyCheckpoint.objects.filter(pk=1).update(revision=revision)
+        return state
+
+    monkeypatch.setattr(privacy_journal, "head", advance_checkpoint)
+    assert privacy_journal.current()
 
 
 @pytest.mark.django_db
