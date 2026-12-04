@@ -11,7 +11,7 @@
   <dl>
     <dt>{% translate "Started" %}</dt><dd>{{ intervention.started_at|timezone:store_timezone }}</dd>
     <dt>{% translate "Ended" %}</dt><dd>{{ intervention.ended_at|timezone:store_timezone }}</dd>
-    {% if intervention.entry.category_label %}
+    {% if show_category and intervention.entry.category_label %}
       <dt>{% translate "Category" %}</dt><dd>{{ intervention.entry.get_category_display }}</dd>
     {% endif %}
     {% for label, value in detail_values %}

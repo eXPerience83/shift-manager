@@ -203,6 +203,7 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             "store": store,
             "ticket": active.entry,
             "form": form,
+            "show_category": "category" not in organization.hidden_visit_fields,
             "language_return_url": reverse(
                 "close-visit-details", args=[location_id, entry_id, interaction_id]
             ),
@@ -327,5 +328,10 @@ def _my_visits(request, location_id, interaction_id):
             for name, value in fields.items()
             if name not in hidden and value
         ]
-    context.update(intervention=selected, detail_values=values, follow_up_form=follow_up_form)
+    context.update(
+        intervention=selected,
+        detail_values=values,
+        follow_up_form=follow_up_form,
+        show_category="category" not in hidden,
+    )
     return render(request, "queue/my_visit.html", context, status=status)

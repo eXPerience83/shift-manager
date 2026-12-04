@@ -13,7 +13,7 @@
   {% else %}
     <h2>{% blocktranslate with number=ticket.number %}Ticket {{ number }}{% endblocktranslate %}</h2>
     <p>{% translate "All fields are optional." %}</p>
-    {% if ticket.category_label %}<p>{{ ticket.get_category_display }}</p>{% endif %}
+    {% if show_category and ticket.category_label %}<p>{{ ticket.get_category_display }}</p>{% endif %}
     <form method="post" class="stack" autocomplete="off" data-visit-form>
       {% csrf_token %}
       {{ form.as_p }}

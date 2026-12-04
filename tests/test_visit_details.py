@@ -168,6 +168,40 @@ def test_only_platform_admin_configures_fields_and_capture_obeys_current_configu
 
 
 @pytest.mark.django_db
+def test_hidden_category_is_not_shown_on_active_or_completed_visit(scenario):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    category = ServiceCategory.objects.create(
+        organization=store.organization, name="Synthetic category to hide"
+    )
+    ticket = enqueue(actor, store.pk, category=str(category.pk))
+    intervention = start_service(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    history = reverse("my-visit", args=[store.pk, intervention.pk])
+    label = category.name.encode()
+    assert label in client.get(close, secure=True).content
+
+    organization = store.organization
+    organization.hidden_visit_fields = ["category"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    hidden_close = client.get(close, secure=True)
+    assert hidden_close.status_code == 200
+    assert label not in hidden_close.content
+    assert b'name="category"' not in hidden_close.content
+    assert client.post(close, {}, secure=True).status_code == 302
+    hidden_history = client.get(history, secure=True)
+    assert hidden_history.status_code == 200
+    assert label not in hidden_history.content
+
+    ticket.refresh_from_db()
+    assert ticket.service_category_id == category.pk
+    assert ticket.category_label == category.name
+    organization.hidden_visit_fields = []
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert label in client.get(history, secure=True).content
+
+
+@pytest.mark.django_db
 def test_database_failure_rolls_back_closure_and_hides_submitted_values(scenario, monkeypatch):
     store, _, actor, _ = scenario
     client = sign_in(actor)
