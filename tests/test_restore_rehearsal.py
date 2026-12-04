@@ -138,6 +138,8 @@ def prepare():
             LocationGrant.objects.create(user=staff, location=store, role=LocationGrant.Role.AGENT)
             if label == "current":
                 state["codes"] = codes[:3]
+            if label in ("revoked", "factor"):
+                state[f"{label}_code"] = codes[0]
         state["store"], state["other"] = store.pk, other.pk
         state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
         VisitExportRestriction.objects.create(
@@ -201,9 +203,9 @@ def advance(state):
     print("Recorded the current security reference and independent privacy changes after the dump.")
 
 
-def require_error(command, action, **kwargs):
+def require_error(command, action, *args, **kwargs):
     try:
-        call_command(command, action, **kwargs)
+        call_command(command, action, *args, **kwargs)
     except CommandError:
         return
     raise AssertionError(f"{command} {action} must fail")
@@ -235,8 +237,8 @@ def verify_restore(state):
         require_error(
             "visit_privacy",
             "access",
-            organization=Location.objects.get(pk=state["store"]).organization_id,
-            entry=state["visits"][0],
+            str(Location.objects.get(pk=state["store"]).organization_id),
+            str(state["visits"][0]),
             output=DIRECTORY / "private-copy.json",
         )
     with config(state):
@@ -320,12 +322,26 @@ def verify_restore(state):
             headers={"host": "localhost"},
         )
         assert report.status_code == 403
+        allowed = client.post(
+            reverse("export-my-visits", args=[state["other"]]),
+            {"day": timezone.localdate().isoformat()},
+            secure=True,
+            headers={"host": "localhost"},
+        )
+        assert allowed.status_code == 200 and allowed.headers["Content-Type"].startswith("text/csv")
+        assert b"Email" not in allowed.content
         assert not LocationGrant.objects.filter(user=user("revoked")).exists()
+        revoked = Client()
+        assert sign_in(revoked, "revoked").status_code == 302
+        assert verify(revoked, state["revoked_code"], recovery=True).status_code == 302
+        assert request(revoked, "location-queue", state["store"]).status_code in (403, 404)
         assert not Factor.objects.filter(user=user("factor")).exists()
         assert not user("disabled").is_active and not user("disabled").is_superuser
         assert not user("changed-password").has_usable_password()
         assert sign_in(Client(), "changed-password").status_code == 200
-        assert sign_in(Client(), "factor").status_code == 302
+        replaced = Client()
+        assert sign_in(replaced, "factor").status_code == 302
+        assert verify(replaced, state["factor_code"], recovery=True).status_code == 200
         seed, _ = enroll(user("factor"))
         new_session = Client()
         assert sign_in(new_session, "factor").status_code == 302
