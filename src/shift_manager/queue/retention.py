@@ -79,10 +79,10 @@ def _update_details(records, action):
     return records.filter(privacy__lt=state).update(privacy=state)
 
 
-def _apply(db, checkpoint, entries, action):
+def _apply(db, checkpoint, organization_id, entries, action):
     # Commit the independent intent before touching personal values. A crash or
     # DB rollback leaves a newer journal and closes personal-data routes until replay.
-    revision = privacy_journal.append(db, entries, action)
+    revision = privacy_journal.append(db, organization_id, entries, action)
     _update_details(VisitDetails.objects.filter(entry__in=entries), action)
     checkpoint.revision = revision
     checkpoint.save(update_fields=["revision"])
@@ -101,7 +101,7 @@ def _apply_batch(db, location_id, organization_id, audit, after):
     checkpoint = _require_checkpoint(db)
     last, selected = _expired(location, audit.cutoff, audit.months, after)
     if selected:
-        _apply(db, checkpoint, selected, "erase")
+        _apply(db, checkpoint, organization_id, selected, "erase")
         audit.count += len(selected)
         audit.save(update_fields=["count"])
     return last
@@ -175,7 +175,7 @@ def protect(organization, entry_id, action):
             )
         if action in HELD_STATES and state >= HELD_STATES[action]:
             return
-        _apply(db, checkpoint, [entry], action)
+        _apply(db, checkpoint, organization.pk, [entry], action)
     VisitPrivacyAudit.objects.create(
         organization=organization, action=action, count=1, finished_at=timezone.now()
     )

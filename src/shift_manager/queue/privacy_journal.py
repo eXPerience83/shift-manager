@@ -94,12 +94,12 @@ def current():
         return False
 
 
-def append(db, entries, action):
+def append(db, organization_id, entries, action):
     with db:
         db.executemany(
             "INSERT INTO operations (organization, entry, arrived_at, action) VALUES (?, ?, ?, ?)",
             [
-                (entry.location.organization_id, entry.pk, entry.arrived_at.isoformat(), action)
+                (organization_id, entry.pk, entry.arrived_at.isoformat(), action)
                 for entry in entries
             ],
         )

@@ -8,7 +8,7 @@ from threading import Event
 import pytest
 from cryptography.fernet import Fernet
 from django.core.management import CommandError, call_command
-from django.db import close_old_connections, connection, connections
+from django.db import DatabaseError, close_old_connections, connection, connections
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
@@ -226,6 +226,29 @@ def test_downgrade_preserves_privacy_checkpoint_and_prevents_old_runtime_access(
     with pytest.raises(IrreversibleError, match="privacy protections"):
         MigrationExecutor(connection).migrate([("queue", "0005_visitdetails")])
     assert VisitPrivacyCheckpoint.objects.get().revision == 0
+
+
+@pytest.mark.django_db
+def test_failed_database_write_requires_replay_of_durable_erasure(journal, monkeypatch):
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic store")
+    agent = User.objects.create_user(username="synthetic-agent")
+    entry, _ = saved_visit(store, agent, timezone.now(), notes="Fictional interrupted operation")
+
+    def fail_write(*args):
+        raise DatabaseError("Synthetic transaction failure.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(retention, "_update_details", fail_write)
+        with pytest.raises(DatabaseError, match="Synthetic transaction failure"):
+            retention.protect(organization, entry.pk, "erase")
+    assert VisitDetails.objects.filter(entry=entry).exists()
+    assert VisitPrivacyCheckpoint.objects.get().revision == 0
+    assert not privacy_journal.current()
+    assert not VisitPrivacyAudit.objects.exists()
+    resume(1)
+    assert privacy_journal.current()
+    assert not VisitDetails.objects.filter(entry=entry).exists()
 
 
 @pytest.mark.django_db(transaction=True)

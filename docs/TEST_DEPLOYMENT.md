@@ -320,7 +320,7 @@ restore_compose exec -T db sh -ec '
 restore_compose run --rm --no-deps app python -m django migrate --check
 ```
 
-Use a temporary app container to check synthetic counts and scoped operations on the restored database. Record restore duration and evidence. Keep the original database volume intact. Roll back an app image against its current database only when their schema compatibility was tested. If a rollback requires a backup, restore to a fresh volume, verify the expected data-loss window and confirm the switch with the operator.
+Use a temporary app container to check synthetic counts and scoped operations on the restored database. Before any database covered by a visit privacy journal serves traffic, follow the [isolated privacy replay procedure](VISIT_PRIVACY.md#journal-and-isolated-restore). Record restore duration and evidence. Keep the original database volume intact. Roll back an app image against its current database only when their schema compatibility was tested. If a rollback requires a backup, restore to a fresh volume, verify the expected data-loss window and confirm the switch with the operator.
 
 ## Capture rehearsal measurements
 
