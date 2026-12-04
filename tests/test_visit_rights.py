@@ -63,7 +63,10 @@ def test_rights_commands_validate_scope_and_use_private_files(journal, settings)
         run("access", organization.pk, visit.pk, "--output", destination)
 
     run("restrict", organization.pk, visit.pk)
-    assert run("rectify", organization.pk, visit.pk, "--input", correction) == ""
+    assert (
+        run("rectify", organization.pk, visit.pk, "--input", correction).strip()
+        == "rectify: applied"
+    )
     run("rectify", organization.pk, visit.pk, "--input", correction)  # Idempotent.
     detail = VisitDetails.objects.get(entry=visit)
     assert detail.customer_name == "Fictional amended"
