@@ -583,3 +583,45 @@ msgstr "Intervenciones finalizadas"
 
 msgid "Average intervention time"
 msgstr "Duración media de la intervención"
+
+msgid "Closure date"
+msgstr "Fecha de cierre"
+
+msgid "Restriction scope"
+msgstr "Ámbito de la restricción"
+
+msgid "Entire organization"
+msgstr "Toda la organización"
+
+msgid "Store"
+msgstr "Tienda"
+
+msgid "User"
+msgstr "Usuario"
+
+msgid "Visit export restrictions"
+msgstr "Restricciones de exportación de atenciones"
+
+msgid "Lift restriction"
+msgstr "Retirar restricción"
+
+msgid "Restrict export"
+msgstr "Restringir exportación"
+
+msgid "No active export restrictions."
+msgstr "No hay restricciones de exportación activas."
+
+msgid "Select only the store or username required by this scope."
+msgstr "Selecciona solo la tienda o el usuario que exige este ámbito."
+
+msgid "No authorized account matches this username."
+msgstr "Ninguna cuenta autorizada coincide con este nombre de usuario."
+
+msgid "Choose a valid closure date."
+msgstr "Selecciona una fecha de cierre válida."
+
+msgid "Export my closed visits"
+msgstr "Exportar mis atenciones finalizadas"
+
+msgid "Ticket"
+msgstr "Turno"

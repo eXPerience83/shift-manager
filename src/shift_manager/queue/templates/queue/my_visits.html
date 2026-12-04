@@ -26,6 +26,15 @@
   </form>
 </section>
 {% endif %}
+{% if export_form %}
+<section class="panel">
+  <form method="post" action="{% url 'export-my-visits' store.pk %}" class="stack">
+    {% csrf_token %}
+    {{ export_form.as_p }}
+    <button class="button" type="submit">{% translate "Export my closed visits" %}</button>
+  </form>
+</section>
+{% endif %}
 <ul class="location-list">
   {% for intervention in page %}
     <li class="panel">

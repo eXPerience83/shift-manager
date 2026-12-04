@@ -123,3 +123,41 @@ class LocationGrantEvent(models.Model):
 
     def __str__(self):
         return f"{self.role} grant {self.action} at location {self.location_id}"
+
+
+class VisitExportRestriction(models.Model):
+    """An organization-wide, store-wide or user-specific export veto."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    location = models.ForeignKey(Location, null=True, blank=True, on_delete=models.PROTECT)
+    user = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    imposed_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    imposed_at = models.DateTimeField(auto_now_add=True)
+    lifted_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    lifted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(location__isnull=True) | models.Q(user__isnull=True),
+                name="one_scope_per_visit_export_restriction",
+            )
+        ]
+        indexes = [models.Index(fields=["organization", "lifted_at"])]
+
+    def __str__(self):
+        return f"Visit export restriction #{self.pk}"
+
+    @classmethod
+    def denies(cls, organization_id, location_id, user_id):
+        return cls.objects.filter(
+            models.Q(location__isnull=True, user__isnull=True)
+            | models.Q(location_id=location_id)
+            | models.Q(user_id=user_id),
+            organization_id=organization_id,
+            lifted_at__isnull=True,
+        ).exists()

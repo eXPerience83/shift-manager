@@ -31,7 +31,8 @@ def _location(user, location_id, *, roles, lock=False):
     allowed = locations_for(user, roles=roles).values("pk")
     locations = Location.objects.filter(pk__in=allowed)
     if lock:
-        locations = locations.select_for_update()
+        # Serialize grant and queue writes without blocking foreign-key checks.
+        locations = locations.select_for_update(no_key=True)
     try:
         location = locations.get(pk=location_id)
     except Location.DoesNotExist as error:

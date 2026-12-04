@@ -7,6 +7,7 @@
   <h1>{% translate "Organization stores" %}</h1>
   <a href="{% url 'organization-catalog' organization.pk %}">{% translate "Category catalog" %}</a>
   <a href="{% url 'visit-fields' organization.pk %}">{% translate "Visit fields" %}</a>
+  <a href="{% url 'export-restrictions' organization.pk %}">{% translate "Visit export restrictions" %}</a>
 </header>
 <ul class="location-list">
   {% for location in locations %}
