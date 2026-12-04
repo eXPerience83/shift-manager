@@ -661,3 +661,6 @@ msgstr "%(minutes)d min %(seconds)d s"
 #, python-format
 msgid "%(seconds)d s"
 msgstr "%(seconds)d s"
+
+msgid "- Select an option -"
+msgstr "- Selecciona una opción -"
