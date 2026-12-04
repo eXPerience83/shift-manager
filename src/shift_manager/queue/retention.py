@@ -332,6 +332,7 @@ def replay(expected_revision, expected_journal=None):
             (checkpoint.revision,),
         )
         counts = Counter()
+        replayed_placeholders = set()
         applied = checkpoint.revision
         for revision, organization_id, entry_id, arrived_at, action, payload in pending:
             if revision != applied + 1:
@@ -362,11 +363,21 @@ def replay(expected_revision, expected_journal=None):
                 fields = privacy_journal.decrypt_patch(db, reference, payload)
                 if not fields or fields.keys() - set(VISIT_PERSONAL_FIELDS):
                     raise privacy_journal.JournalError("The journal correction has unknown fields.")
-            count = (
-                1
-                if _replay_missing_hold(entry, action)
-                else _update_details(VisitDetails.objects.filter(entry=entry), action, fields)
-            )
+                if entry_id in replayed_placeholders or not (
+                    _closed(entry.location, timezone.now()).filter(pk=entry_id).exists()
+                ):
+                    raise privacy_journal.JournalError(
+                        "The restored visit cannot receive its correction."
+                    )
+            if _replay_missing_hold(entry, action):
+                replayed_placeholders.add(entry_id)
+                count = 1
+            else:
+                count = _update_details(VisitDetails.objects.filter(entry=entry), action, fields)
+            if action == "rectify" and not count:
+                raise privacy_journal.JournalError(
+                    "The restored visit details cannot receive their correction."
+                )
             if count:
                 counts[organization_id] += count
         for organization_id, count in counts.items():

@@ -175,6 +175,52 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    "restore_open, restrict_first", [(False, False), (False, True), (True, True)]
+)
+def test_replay_requires_original_detail_row_for_correction(
+    journal, settings, client, restore_open, restrict_first
+):
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    closed = timezone.now()
+    visit, intervention = saved_visit(store, agent, closed, customer_name="Fictional original")
+    if restrict_first:
+        retention.protect(organization, visit.pk, "restrict")
+    retention.protect(
+        organization, visit.pk, "rectify", proposed={"customer_name": "Fictional corrected"}
+    )
+    revision = 2 if restrict_first else 1
+
+    VisitPrivacyCheckpoint.objects.update(revision=0)
+    VisitDetails.objects.filter(entry=visit).delete()
+    if restore_open:
+        intervention.ended_at = None
+        intervention.save(update_fields=["ended_at"])
+    with pytest.raises(CommandError, match="cannot receive .* correction"):
+        resume(revision)
+    assert VisitPrivacyCheckpoint.objects.get().revision == 0
+    assert not VisitDetails.objects.filter(entry=visit).exists()
+    assert client.get(reverse("ready")).status_code == 503
+
+    # A compatible backup already contains the closure and the details.
+    intervention.ended_at = closed
+    intervention.save(update_fields=["ended_at"])
+    VisitDetails.objects.create(
+        entry=visit, customer_name="Fictional original", notes="Fictional note"
+    )
+    resume(revision)
+    resume(revision)
+    detail = VisitDetails.objects.get(entry=visit)
+    assert detail.customer_name == "Fictional corrected"
+    assert detail.notes == "Fictional note"
+    assert detail.privacy == (
+        VisitDetails.Privacy.RESTRICTED if restrict_first else VisitDetails.Privacy.ORDINARY
+    )
+    assert client.get(reverse("ready")).status_code == 200
+
+
+@pytest.mark.django_db
 def test_daily_expiry_is_off_by_default_and_reuses_all_organization_policies(journal, settings):
     first, store, agent = records()
     first.visit_retention_months = 1

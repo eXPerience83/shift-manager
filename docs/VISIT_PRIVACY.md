@@ -59,6 +59,8 @@ python -m django visit_privacy replay --expected-journal "$verified_journal" \
 
 Run it again to verify idempotence. Readiness and personal-data routes fail closed when using a configured journal that is missing or out of sync. Verify readiness plus a corrected, restricted and removed record before switching traffic. Keep access closed if the latest journal, its expected identity or revision, the required correction key or the completeness of protected operations cannot be verified. For the container rehearsal, the restored database, journal and runtime configuration must be mounted or provisioned separately. An interrupted mutation that advanced the journal also requires isolated replay before resuming personal-data operations.
 
+If a remaining correction targets a restored visit that is open or lacks eligible details, replay stops without advancing the checkpoint. Keep the instance isolated and choose a compatible backup with that visit's closure and detail record. The patch only contains changed fields and cannot reconstruct the original record.
+
 Use a runtime that supports the privacy schema during recovery. The journal upgrade also replaces the old operations table and closes personal-data routes and operator writes in runtimes that predate correction replay. The migration renames the personal-details table so older runtimes cannot read it. Downgrade is refused once the journal is bound, the period is configured, or privacy evidence exists. A pre-privacy backup requires migration and replay in isolation before serving traffic.
 
 ## Statistical retention assessment
