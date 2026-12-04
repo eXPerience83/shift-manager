@@ -35,6 +35,11 @@ urlpatterns = [
         name="visit-fields",
     ),
     path(
+        "organizations/<int:organization_id>/visit-retention/",
+        platform.visit_retention,
+        name="visit-retention",
+    ),
+    path(
         "organizations/<int:organization_id>/visit-exports/",
         exports.restrictions,
         name="export-restrictions",

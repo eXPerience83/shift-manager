@@ -16,6 +16,16 @@ class User(AbstractUser):
 class Organization(models.Model):
     name = models.CharField(max_length=120, unique=True)
     hidden_visit_fields = models.JSONField(default=list, blank=True)
+    visit_retention_months = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(visit_retention_months__isnull=True)
+                | models.Q(visit_retention_months__gt=0),
+                name="organization_visit_retention_positive",
+            )
+        ]
 
     def __str__(self):
         return self.name

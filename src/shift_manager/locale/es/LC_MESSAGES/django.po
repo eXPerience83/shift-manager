@@ -625,3 +625,18 @@ msgstr "Exportar mis atenciones finalizadas"
 
 msgid "Ticket"
 msgstr "Turno"
+
+msgid "Visit retention"
+msgstr "Conservación de datos de atención"
+
+msgid "Retention in calendar months"
+msgstr "Conservación en meses naturales"
+
+msgid "Leave blank to disable visit expiry."
+msgstr "Deja el campo en blanco para desactivar la caducidad de los datos de atención."
+
+msgid "Save retention period"
+msgstr "Guardar plazo de conservación"
+
+msgid "Visit details are temporarily unavailable."
+msgstr "Los datos de atención no están disponibles temporalmente."
