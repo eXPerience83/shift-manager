@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from io import StringIO
 from threading import Event
+from time import monotonic, sleep
 
 import pytest
 from cryptography.fernet import Fernet
@@ -181,21 +182,25 @@ def test_rights_and_replay_hide_stale_data_from_all_ordinary_routes(settings, jo
 
     with pytest.raises(privacy_journal.JournalError, match="No matching"):
         retention.protect(outside, held.pk, "restrict")
-    retention.protect(organization, held.pk, "restrict")
-    retention.protect(organization, held.pk, "block")
-    retention.protect(organization, held.pk, "block")
+    assert retention.protect(organization, held.pk, "restrict") == "applied"
+    assert retention.protect(organization, held.pk, "block") == "applied"
+    output = StringIO()
+    call_command("visit_privacy", "block", organization.pk, held.pk, stdout=output)
+    assert output.getvalue().strip() == "block: already-protected"
     with pytest.raises(privacy_journal.JournalError, match="approved disposal"):
         retention.protect(organization, held.pk, "erase")
-    retention.protect(organization, removed.pk, "erase")
-    retention.protect(organization, removed.pk, "erase")
+    assert retention.protect(organization, removed.pk, "erase") == "applied"
+    assert retention.protect(organization, removed.pk, "erase") == "no-details"
     assert VisitPrivacyCheckpoint.objects.get().revision == 3
-    assert b"Fictional private" not in client.get(detail, secure=True).content
-    assert b"Fictional" not in client.post(
-        visits, {"customer": "Fictional"}, secure=True
-    ).content.replace(b'value="Fictional"', b"")
-    assert b"Fictional" not in client.get(visits, {"pending": "1"}, secure=True).content
+    for response in (
+        client.get(detail, secure=True),
+        client.post(visits, {"customer": "Fictional"}, secure=True),
+        client.get(visits, {"pending": "1"}, secure=True),
+        client.post(export, day, secure=True),
+    ):
+        assert response.status_code == 200
+        assert b"Fictional" not in response.content.replace(b'value="Fictional"', b"")
     assert client.post(detail, {"action": "resolve"}, secure=True).status_code == 404
-    assert b"Fictional" not in client.post(export, day, secure=True).content
 
     # Reconstruct the contents and checkpoint of a database backup from before
     # the privacy actions while leaving the independent journal intact.
@@ -213,7 +218,9 @@ def test_rights_and_replay_hide_stale_data_from_all_ordinary_routes(settings, jo
     assert VisitDetails.objects.get(entry=held).privacy == VisitDetails.Privacy.BLOCKED
     assert not VisitDetails.objects.filter(entry=removed).exists()
     assert client.get(reverse("ready"), secure=True).status_code == 200
-    assert b"Fictional private" not in client.get(detail, secure=True).content
+    response = client.get(detail, secure=True)
+    assert response.status_code == 200
+    assert b"Fictional private" not in response.content
     assert VisitPrivacyAudit.objects.filter(action="replay").count() == 1
     settings.VISIT_PRIVACY_JOURNAL = ""
     assert client.get(detail, secure=True).status_code == 503
@@ -251,6 +258,51 @@ def test_failed_database_write_requires_replay_of_durable_erasure(journal, monke
     assert not VisitDetails.objects.filter(entry=entry).exists()
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("action", "state"),
+    [("restrict", VisitDetails.Privacy.RESTRICTED), ("block", VisitDetails.Privacy.BLOCKED)],
+)
+def test_restore_before_closure_keeps_hold_and_allows_empty_completion(
+    settings, journal, action, state
+):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic store")
+    agent = User.objects.create_user(username="synthetic-agent")
+    LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    entry, intervention = saved_visit(store, agent, timezone.now(), notes="Fictional before hold")
+    assert retention.protect(organization, entry.pk, action) == "applied"
+
+    # Restore a snapshot from when this intervention was still open.
+    VisitPrivacyCheckpoint.objects.update(revision=0)
+    VisitDetails.objects.filter(entry=entry).delete()
+    Interaction.objects.filter(pk=intervention.pk).update(ended_at=None)
+    resume(1)
+    resume(1)
+    details = VisitDetails.objects.get(entry=entry)
+    assert details.privacy == state
+    assert details.notes == ""
+
+    client = sign_in(agent)
+    close_url = reverse("close-visit-details", args=[store.pk, entry.pk, intervention.pk])
+    assert client.get(close_url, secure=True).status_code == 409
+    assert client.post(close_url, {"notes": "Fictional recapture"}, secure=True).status_code == 409
+    intervention.refresh_from_db()
+    assert intervention.ended_at is None
+    response = client.post(
+        reverse("location-queue", args=[store.pk]),
+        {"action": "finish", "entry": entry.pk, "interaction": intervention.pk},
+        secure=True,
+    )
+    assert response.status_code == 302
+    intervention.refresh_from_db()
+    assert intervention.ended_at is not None
+    details.refresh_from_db()
+    assert details.privacy == state
+    assert details.notes == ""
+
+
 @pytest.mark.django_db(transaction=True)
 def test_postgresql_exports_wait_for_concurrent_erasure(settings, journal, monkeypatch):
     assert connection.vendor == "postgresql"
@@ -266,14 +318,15 @@ def test_postgresql_exports_wait_for_concurrent_erasure(settings, journal, monke
     written = Event()
     resume_write = Event()
     export_entered = Event()
-    export_finished = Event()
+    pids = {}
     append = privacy_journal.append
     lock_location = exports._location
 
     def pause_after_append(*args):
         revision = append(*args)
+        pids["erase"] = connection.connection.info.backend_pid
         written.set()
-        assert resume_write.wait(10)
+        assert resume_write.wait(15)
         return revision
 
     def erase():
@@ -283,7 +336,8 @@ def test_postgresql_exports_wait_for_concurrent_erasure(settings, journal, monke
         finally:
             connections.close_all()
 
-    def mark_export_entered(*args, **kwargs):
+    def capture_export_pid(*args, **kwargs):
+        pids["export"] = connection.connection.info.backend_pid
         export_entered.set()
         return lock_location(*args, **kwargs)
 
@@ -292,18 +346,29 @@ def test_postgresql_exports_wait_for_concurrent_erasure(settings, journal, monke
         try:
             return client.post(url, {"day": closed.date().isoformat()}, secure=True)
         finally:
-            export_finished.set()
             connections.close_all()
 
+    def export_waits_for_erasure():
+        deadline = monotonic() + 5
+        with connection.cursor() as cursor:
+            while monotonic() < deadline:
+                cursor.execute(
+                    "SELECT %s = ANY(pg_blocking_pids(%s))", [pids["erase"], pids["export"]]
+                )
+                if cursor.fetchone()[0]:
+                    return True
+                sleep(0.05)
+        return False
+
     monkeypatch.setattr(privacy_journal, "append", pause_after_append)
-    monkeypatch.setattr(exports, "_location", mark_export_entered)
+    monkeypatch.setattr(exports, "_location", capture_export_pid)
     with ThreadPoolExecutor(max_workers=2) as pool:
         erasing = pool.submit(erase)
         try:
             assert written.wait(10)
             exporting = pool.submit(export)
             assert export_entered.wait(10)
-            assert not export_finished.wait(0.2)
+            assert export_waits_for_erasure()
         finally:
             resume_write.set()
         erasing.result(timeout=10)

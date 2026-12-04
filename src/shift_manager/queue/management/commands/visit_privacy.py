@@ -59,7 +59,8 @@ class Command(BaseCommand):
                         f"months={months} cutoff={cutoff.isoformat()} count={count}"
                     )
                 else:
-                    retention.protect(organization, options["entry"], action)
+                    outcome = retention.protect(organization, options["entry"], action)
+                    self.stdout.write(f"{action}: {outcome}")
         except Organization.DoesNotExist as error:
             raise CommandError("No matching organization.") from error
         except privacy_journal.JournalError as error:

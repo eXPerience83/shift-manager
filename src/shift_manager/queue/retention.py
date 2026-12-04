@@ -168,17 +168,29 @@ def protect(organization, entry_id, action):
         checkpoint = _require_checkpoint(db)
         state = VisitDetails.objects.filter(entry=entry).values_list("privacy", flat=True).first()
         if state is None:
-            return
+            return "no-details"
         if action == "erase" and state != Privacy.ORDINARY:
             raise privacy_journal.JournalError(
                 "Held visit details require an approved disposal procedure."
             )
         if action in HELD_STATES and state >= HELD_STATES[action]:
-            return
+            return "already-protected"
         _apply(db, checkpoint, organization.pk, [entry], action)
     VisitPrivacyAudit.objects.create(
         organization=organization, action=action, count=1, finished_at=timezone.now()
     )
+    return "applied"
+
+
+def _replay_missing_hold(entry, action):
+    if action not in HELD_STATES:
+        return False
+    # A backup taken before closure can have the visit but no detail row.
+    # Preserve the hold using an empty record, without restoring any values.
+    _, created = VisitDetails.objects.get_or_create(
+        entry=entry, defaults={"privacy": HELD_STATES[action]}
+    )
+    return created
 
 
 @transaction.atomic
@@ -214,7 +226,11 @@ def replay(expected_revision):
                 arrived_at,
             ):
                 raise privacy_journal.JournalError("A restored visit does not match the journal.")
-            count = _update_details(VisitDetails.objects.filter(entry=entry), action)
+            count = (
+                1
+                if _replay_missing_hold(entry, action)
+                else _update_details(VisitDetails.objects.filter(entry=entry), action)
+            )
             if count:
                 counts[organization_id] += count
         for organization_id, count in counts.items():

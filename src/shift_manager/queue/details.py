@@ -183,11 +183,25 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             status=409,
         )
 
+    details = VisitDetails.objects.filter(entry_id=entry_id).first()
+    if details is not None and details.privacy != VisitDetails.Privacy.ORDINARY:
+        return render(
+            request,
+            "queue/visit_detail_form.html",
+            {"store": store, "problem": _("Visit details are temporarily unavailable.")},
+            status=409,
+        )
+
     organizations = Organization.objects.all()
     if writing:
         organizations = organizations.select_for_update(no_key=True)
     organization = organizations.get(pk=store.organization_id)
-    form = VisitForm(request.POST if writing else None, organization=organization, writing=writing)
+    form = VisitForm(
+        request.POST if writing else None,
+        instance=details,
+        organization=organization,
+        writing=writing,
+    )
     if writing and form.is_valid():
         try:
             complete_service(
