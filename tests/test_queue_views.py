@@ -11,7 +11,8 @@ from django.utils import timezone
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import IDLE_SECONDS, VERIFIED, session_time
-from shift_manager.queue.models import Interaction, QueueEntry
+from shift_manager.queue.models import Interaction, QueueEntry, ServiceCategory
+from shift_manager.queue.service import change_queue_disposition, enqueue, start_service
 
 
 @pytest.fixture
@@ -345,3 +346,49 @@ def test_queue_shortcuts_and_long_wait_marker_follow_the_viewers_scope(signed_ag
     snapshot = client.get(f"{path}snapshot/", secure=True)
     assert b"My completed interventions" not in snapshot.content
     assert b"Daily operations" in snapshot.content
+
+
+@pytest.mark.django_db
+def test_category_visibility_applies_to_every_queue_region_and_preserves_history(signed_agent):
+    client, actor = signed_agent
+    organization = Organization.objects.create(name="Fictional Stores")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    labels = ("Previous active label", "Previous waiting label", "Previous absent label")
+    tickets = []
+    for label in labels:
+        category = ServiceCategory.objects.create(organization=organization, name=label)
+        tickets.append(enqueue(actor, store.pk, category=str(category.pk)))
+        category.name = f"New {category.pk}"
+        category.save(update_fields=["name"])
+    active, _, absent = tickets
+    start_service(actor, store.pk, entry_id=active.pk)
+    change_queue_disposition(actor, store.pk, entry_id=absent.pk, action="absent")
+    path = f"/queue/{store.pk}/"
+
+    def check_queue(*, visible):
+        for suffix in ("", "snapshot/?lifecycle=1"):
+            separator = "&" if "?" in suffix else "?"
+            page = client.get(path + suffix, secure=True)
+            assert page.status_code == 200
+            assert page.content.count(labels[0].encode()) == int(visible)  # Own active visit.
+            assert page.content.count(labels[1].encode()) == 2 * visible  # Next and active board.
+            assert (b'name="category"' in page.content) is visible
+            absent_page = client.get(path + suffix + separator + "view=absent", secure=True)
+            assert absent_page.status_code == 200
+            assert absent_page.content.count(labels[2].encode()) == int(visible)
+
+    check_queue(visible=True)
+    organization.hidden_visit_fields = ["category"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    check_queue(visible=False)
+
+    for ticket, label in zip(tickets, labels, strict=True):
+        category_id = ticket.service_category_id
+        ticket.refresh_from_db()
+        assert ticket.service_category_id == category_id
+        assert ticket.category_label == label
+
+    organization.hidden_visit_fields = []
+    organization.save(update_fields=["hidden_visit_fields"])
+    check_queue(visible=True)

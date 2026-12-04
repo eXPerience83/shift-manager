@@ -1,12 +1,24 @@
 // Change the asset URL version and cache name together when editing public assets.
 const prefix = "shift-manager-static-";
-const version = prefix + "v10";
+const version = prefix + "v11";
 const assets = new Set([
-  "/assets/v10/shell.css",
-  "/assets/v10/shell.js",
-  "/assets/v10/icon-192.png",
-  "/assets/v10/icon-512.png",
+  "/assets/v11/shell.css",
+  "/assets/v11/shell.js",
+  "/assets/v11/icon-192.png",
+  "/assets/v11/icon-512.png",
 ]);
+const offlinePage = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Shift Manager</title>
+<main>
+  <h1>Shift Manager</h1>
+  <p>You are offline. Reconnect and reload Shift Manager.</p>
+  <p lang="es">No tienes conexión. Conéctate y vuelve a cargar Shift Manager.</p>
+</main>
+</html>`;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -43,9 +55,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request, { cache: "no-store" }).catch(
         () =>
-          new Response("You are offline. Reconnect and reload Shift Manager.", {
+          new Response(offlinePage, {
             status: 503,
-            headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+            headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
           }),
       ),
     );
