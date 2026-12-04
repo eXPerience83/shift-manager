@@ -24,9 +24,9 @@
     {% endfor %}
   </ul>
 {% endif %}
-<section class="panel">
+<section class="panel stack">
   {% if not category_id %}<h2>{% translate "Add category" %}</h2>{% endif %}
-  <form method="post">
+  <form method="post" class="stack admin-form">
     {% csrf_token %}
     {{ form.as_p }}
     <button class="button primary" type="submit">{% translate "Save category" %}</button>

@@ -8,15 +8,18 @@
   <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
 </header>
 <section class="panel">
-  <form method="post" class="stack">
+  <form method="post" class="stack admin-form" data-export-scope>
     {% csrf_token %}
-    {{ form.as_p }}
+    {{ form.non_field_errors }}
+    <div class="form-field">{{ form.scope.as_field_group }}</div>
+    <div class="form-field" data-scope-field="location">{{ form.location.as_field_group }}</div>
+    <div class="form-field" data-scope-field="user">{{ form.username.as_field_group }}</div>
     <button class="button primary" type="submit">{% translate "Restrict export" %}</button>
   </form>
 </section>
 <ul class="location-list">
   {% for restriction in restrictions %}
-    <li class="panel">
+    <li class="panel stack">
       {% if restriction.location %}
         {{ restriction.location.name }}
       {% elif restriction.user %}

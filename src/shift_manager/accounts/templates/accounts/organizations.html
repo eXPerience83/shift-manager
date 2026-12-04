@@ -12,9 +12,9 @@
     <li class="panel">{% translate "There are no organizations." %}</li>
   {% endfor %}
 </ul>
-<section class="panel">
+<section class="panel stack">
   <h2>{% translate "Add organization" %}</h2>
-  <form method="post">
+  <form method="post" class="stack admin-form">
     {% csrf_token %}
     {{ form.as_p }}
     <button class="button primary" type="submit">{% translate "Save organization" %}</button>

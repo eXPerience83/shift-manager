@@ -7,9 +7,9 @@
   <h1>{% translate "Administrative roles" %}</h1>
   <a href="{% url 'platform-stores' managed_store.organization_id %}">{% translate "Organization stores" %}</a>
 </header>
-<section class="panel">
+<section class="panel stack">
   <h2>{% translate "Assign role" %}</h2>
-  <form method="post">
+  <form method="post" class="stack admin-form">
     {% csrf_token %}
     {{ form.as_p }}
     <button class="button primary" type="submit">{% translate "Assign role" %}</button>

@@ -27,10 +27,10 @@
   </ul>
   <a class="button" href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
 </section>
-<section class="panel auth-panel stack" aria-labelledby="new-agent">
+<section class="panel stack" aria-labelledby="new-agent">
   <h2 id="new-agent">{% translate "Create a new agent" %}</h2>
   <p class="muted">{% translate "Ask the operator to provision the second factor before the agent signs in." %}</p>
-  <form method="post" action="{% url 'manage-staff' store.pk %}" class="stack">
+  <form method="post" action="{% url 'manage-staff' store.pk %}" class="stack admin-form">
     {% csrf_token %}
     {{ form.as_p }}
     <button class="primary" type="submit">{% translate "Create agent" %}</button>

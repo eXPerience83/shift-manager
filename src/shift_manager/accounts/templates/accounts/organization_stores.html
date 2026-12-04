@@ -5,24 +5,26 @@
 <header class="pagehead">
   <p class="eyebrow">{{ organization.name }}</p>
   <h1>{% translate "Organization stores" %}</h1>
-  <a href="{% url 'organization-catalog' organization.pk %}">{% translate "Category catalog" %}</a>
-  <a href="{% url 'visit-fields' organization.pk %}">{% translate "Visit fields" %}</a>
-  <a href="{% url 'visit-retention' organization.pk %}">{% translate "Visit retention" %}</a>
-  <a href="{% url 'export-restrictions' organization.pk %}">{% translate "Visit export restrictions" %}</a>
+  <div class="actions">
+    <a class="button" href="{% url 'organization-catalog' organization.pk %}">{% translate "Category catalog" %}</a>
+    <a class="button" href="{% url 'visit-fields' organization.pk %}">{% translate "Visit fields" %}</a>
+    <a class="button" href="{% url 'visit-retention' organization.pk %}">{% translate "Visit retention" %}</a>
+    <a class="button" href="{% url 'export-restrictions' organization.pk %}">{% translate "Visit export restrictions" %}</a>
+  </div>
 </header>
 <ul class="location-list">
   {% for location in locations %}
-    <li class="panel">
-      <strong>{{ location.name }}</strong> · <span class="muted">{{ location.timezone_name }}</span>
+    <li class="panel stack">
+      <p><strong>{{ location.name }}</strong> · <span class="muted">{{ location.timezone_name }}</span></p>
       <a href="{% url 'platform-roles' organization.pk location.pk %}">{% translate "Administrative roles" %}<span class="sr"> · {{ location.name }}</span></a>
     </li>
   {% empty %}
     <li class="panel">{% translate "This organization has no stores." %}</li>
   {% endfor %}
 </ul>
-<section class="panel">
+<section class="panel stack">
   <h2>{% translate "Add store" %}</h2>
-  <form method="post">
+  <form method="post" class="stack admin-form">
     {% csrf_token %}
     {{ form.as_p }}
     <button class="button primary" type="submit">{% translate "Save store" %}</button>

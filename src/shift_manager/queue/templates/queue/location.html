@@ -6,7 +6,6 @@
   <p class="eyebrow">{% translate "Store operations" %}</p>
   <h1>{% translate "Ticket queue" %}</h1>
   <p class="muted">{{ store.name }} · {{ store.organization.name }}</p>
-  <a href="{% url 'daily-report' store.pk %}">{% translate "Daily operations" %}</a>
 </header>
 <div class="connection" role="status" data-connection
      data-offline="{% translate 'Offline. Queue actions are paused.' %}"

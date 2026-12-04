@@ -1,2 +1,6 @@
-{% load i18n %}
-<span class="muted ticket-wait">{% translate "Wait:" %} {{ ticket.arrived_at|timesince:until }}</span>
+{% load i18n queue_display %}
+{% if highlight and ticket.arrived_at|prolonged_wait:until %}
+  <span class="ticket-wait long-wait"><strong>{% translate "Long wait:" %}</strong> {{ ticket.arrived_at|timesince:until }}</span>
+{% else %}
+  <span class="muted ticket-wait">{% translate "Wait:" %} {{ ticket.arrived_at|timesince:until }}</span>
+{% endif %}
