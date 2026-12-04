@@ -7,8 +7,8 @@
   <h1>{% translate "Visit fields" %}</h1>
   <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
 </header>
-<section class="panel">
-  <form method="post" class="stack">
+<section class="panel stack">
+  <form method="post" class="stack admin-form">
     {% csrf_token %}
     {{ form.as_p }}
     <button class="button primary" type="submit">{% translate "Save fields" %}</button>

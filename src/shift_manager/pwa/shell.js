@@ -327,3 +327,17 @@ if (visitForm) {
     updateDocumentTypes();
   }
 }
+
+const restrictionForm = document.querySelector("[data-export-scope]");
+if (restrictionForm) {
+  const scope = restrictionForm.elements.scope;
+  const targets = restrictionForm.querySelectorAll("[data-scope-field]");
+  const showTarget = () => {
+    for (const target of targets) {
+      target.hidden = target.dataset.scopeField !== scope.value;
+      target.querySelector("input, select").disabled = target.hidden;
+    }
+  };
+  scope.addEventListener("change", showTarget);
+  showTarget();
+}

@@ -3,11 +3,19 @@
      data-manage-staff="{{ can_manage_staff|yesno:'yes,no' }}"
      data-csrf-token="{{ csrf_token }}">
   <div class="queue-overview" data-queue-region>
+    <nav class="actions queue-shortcuts" aria-label="{% translate 'Store shortcuts' %}">
+      {% if can_serve %}
+        <a class="button" href="{% url 'my-visits' store.pk %}" data-queue-focus="my-visits">{% translate "My completed interventions" %}</a>
+        {% if "follow_up" not in store.organization.hidden_visit_fields %}
+          <a class="button" href="{% url 'my-visits' store.pk %}?pending=1" data-queue-focus="pending-visits">{% translate "Pending follow-ups" %}</a>
+        {% endif %}
+      {% endif %}
+      <a class="button" href="{% url 'daily-report' store.pk %}" data-queue-focus="daily-report">{% translate "Daily operations" %}</a>
+    </nav>
     {% if can_serve %}
       <section class="panel my-service" aria-labelledby="mine">
         <h2 id="mine">{% translate "My active visits" %}</h2>
-        <a href="{% url 'my-visits' store.pk %}">{% translate "My completed interventions" %}</a>
-        <ul class="ticket-list">
+        <ul class="ticket-list active-visits">
           {% for ticket in own %}
             <li>
               <div>
@@ -16,19 +24,21 @@
                 {% if ticket.service_category_id %}<p class="muted">{{ ticket.get_category_display }}</p>{% endif %}
                 {% include "queue/wait.html" with until=ticket.first_service_at %}
               </div>
-              <div class="stack">
-                <form method="post" data-queue-write>
-                  {% csrf_token %}
-                  <input type="hidden" name="entry" value="{{ ticket.pk }}">
-                  <input type="hidden" name="interaction" value="{{ ticket.active_interaction_id|unlocalize }}">
-                  <button class="primary" type="submit" name="action" value="finish" data-queue-focus="finish-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
-                </form>
-                <a class="button" href="{% url 'close-visit-details' store.pk ticket.pk ticket.active_interaction_id %}">{% translate "Complete with details" %}</a>
-                {% if recipients %}
-                  <form method="post" data-queue-write class="stack transfer-ticket">
+              <div class="visit-actions">
+                <div class="actions">
+                  <form method="post" data-queue-write>
                     {% csrf_token %}
                     <input type="hidden" name="entry" value="{{ ticket.pk }}">
-                  <input type="hidden" name="interaction" value="{{ ticket.active_interaction_id|unlocalize }}">
+                    <input type="hidden" name="interaction" value="{{ ticket.active_interaction_id|unlocalize }}">
+                    <button class="primary" type="submit" name="action" value="finish" data-queue-focus="finish-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
+                  </form>
+                  <a class="button" href="{% url 'close-visit-details' store.pk ticket.pk ticket.active_interaction_id %}" data-queue-focus="finish-details-{{ ticket.pk|unlocalize }}">{% translate "Complete with details" %}</a>
+                </div>
+                {% if recipients %}
+                  <form method="post" data-queue-write class="actions transfer-ticket">
+                    {% csrf_token %}
+                    <input type="hidden" name="entry" value="{{ ticket.pk }}">
+                    <input type="hidden" name="interaction" value="{{ ticket.active_interaction_id|unlocalize }}">
                     <label class="sr" for="recipient-{{ ticket.pk|unlocalize }}">{% blocktranslate with number=ticket.number %}Recipient for ticket {{ number }}{% endblocktranslate %}</label>
                     <select id="recipient-{{ ticket.pk|unlocalize }}" name="recipient" data-queue-focus="recipient-{{ ticket.pk|unlocalize }}" required>
                       <option value="">{% translate "Choose an agent" %}</option>
@@ -51,7 +61,7 @@
       {% if next_ticket %}
         <p class="next-number number">#{{ next_ticket.number }}</p>
         {% if next_ticket.service_category_id %}<p>{{ next_ticket.get_category_display }}</p>{% endif %}
-        {% include "queue/wait.html" with ticket=next_ticket until=captured_at %}
+        {% include "queue/wait.html" with ticket=next_ticket until=captured_at highlight=True %}
       {% else %}
         <p>{% translate "No tickets are waiting." %}</p>
       {% endif %}
@@ -115,7 +125,7 @@
                 {% include "queue/wait.html" with until=ticket.first_service_at %}
               {% else %}
                 <span class="status">{% translate "Waiting" %}</span>
-                {% include "queue/wait.html" with until=captured_at %}
+                {% include "queue/wait.html" with until=captured_at highlight=True %}
               {% endif %}
             </div>
             {% if can_serve and not ticket.active_agent_id %}

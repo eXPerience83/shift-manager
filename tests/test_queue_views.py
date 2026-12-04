@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from cryptography.fernet import Fernet
 from django.test import Client
+from django.utils import timezone
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
@@ -312,3 +313,35 @@ def test_queue_diagnostics_require_the_synthetic_flag_and_store_access(signed_ag
     assert b"data-queue-diagnostics" in client.get(path, secure=True).content
     assert b"data-queue-diagnostics" not in client.get(f"{path}snapshot/", secure=True).content
     assert client.get(f"/queue/{other.pk}/", secure=True).status_code == 403
+
+
+@pytest.mark.django_db
+def test_queue_shortcuts_and_long_wait_marker_follow_the_viewers_scope(signed_agent):
+    client, actor = signed_agent
+    organization = Organization.objects.create(name="Fictional Stores")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    QueueEntry.objects.create(
+        location=store, number=1, created_by=actor, arrived_at=now - timedelta(minutes=15)
+    )
+    QueueEntry.objects.create(
+        location=store, number=2, created_by=actor, arrived_at=now - timedelta(minutes=14)
+    )
+    path = f"/queue/{store.pk}/"
+    result = client.get(path, secure=True, HTTP_ACCEPT_LANGUAGE="es")
+    assert result.content.count(b"Espera prolongada:") == 2  # Next ticket and board.
+    assert b"Seguimientos pendientes" in result.content
+    assert b'href="/queue/%d/visits/?pending=1"' % store.pk in result.content
+
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    snapshot = client.get(f"{path}snapshot/", secure=True)
+    assert b"Pending follow-ups" not in snapshot.content
+    assert b"My completed interventions" in snapshot.content
+
+    grant.role = LocationGrant.Role.COORDINATOR
+    grant.save(update_fields=["role"])
+    snapshot = client.get(f"{path}snapshot/", secure=True)
+    assert b"My completed interventions" not in snapshot.content
+    assert b"Daily operations" in snapshot.content

@@ -640,3 +640,24 @@ msgstr "Guardar plazo de conservación"
 
 msgid "Visit details are temporarily unavailable."
 msgstr "Los datos de atención no están disponibles temporalmente."
+
+msgid "Store shortcuts"
+msgstr "Accesos directos de la tienda"
+
+msgid "Pending follow-ups"
+msgstr "Seguimientos pendientes"
+
+msgid "Long wait:"
+msgstr "Espera prolongada:"
+
+#, python-format
+msgid "%(hours)d h %(minutes)d min %(seconds)d s"
+msgstr "%(hours)d h %(minutes)d min %(seconds)d s"
+
+#, python-format
+msgid "%(minutes)d min %(seconds)d s"
+msgstr "%(minutes)d min %(seconds)d s"
+
+#, python-format
+msgid "%(seconds)d s"
+msgstr "%(seconds)d s"

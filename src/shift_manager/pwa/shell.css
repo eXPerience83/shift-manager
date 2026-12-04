@@ -379,6 +379,10 @@ main {
   display: block;
   margin-bottom: 0.28rem;
 }
+:is(.admin-form p, .form-field) > label:not(:has(input, + input[type="checkbox"])) {
+  display: block;
+  margin-bottom: 0.2rem;
+}
 .auth-panel .errorlist,
 .problem,
 .connection {
@@ -422,6 +426,9 @@ main {
   font-size: 2.2rem;
   line-height: 1;
   font-weight: 720;
+}
+.board-list button {
+  padding-inline: 0.55rem;
 }
 .next-ticket button,
 .next-ticket button:hover {
@@ -468,10 +475,11 @@ main {
   padding-inline: 0;
 }
 .transfer-ticket {
-  max-inline-size: 15rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--line);
 }
 .transfer-ticket select {
-  inline-size: 100%;
+  flex: 1 1 9rem;
 }
 .ticket-info {
   min-width: 0;
@@ -585,5 +593,110 @@ main {
   .ticket-info .ticket-wait {
     grid-column: 2;
     grid-row: 2;
+  }
+}
+
+.queue-shortcuts {
+  grid-column: 1 / -1;
+}
+.queue-overview:has(.my-service) {
+  grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr);
+}
+.active-visits .number,
+.active-turn {
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  line-height: 1.15;
+}
+.active-visits .number {
+  display: block;
+}
+.my-service .active-visits li {
+  padding-block: 0.55rem;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.visit-actions {
+  display: grid;
+  gap: 0.45rem;
+}
+.long-wait {
+  display: inline-block;
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-radius: 0.35rem;
+  padding: 0.12rem 0.35rem;
+}
+.visit-completion {
+  max-inline-size: 58rem;
+}
+.visit-fields,
+.report-cards {
+  display: grid;
+  gap: 0.65rem 0.9rem;
+}
+.visit-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.span-fields {
+  grid-column: 1 / -1;
+}
+.admin-form {
+  max-inline-size: 38rem;
+}
+:is(.admin-form, .form-field) :is(input:not([type="checkbox"], [type="hidden"]), select, textarea) {
+  inline-size: 100%;
+}
+.form-field textarea {
+  min-height: 5rem;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 0.42rem 0.7rem;
+  border-radius: 0.55rem;
+}
+:is(.admin-form, .visit-completion) .errorlist {
+  color: var(--warn);
+  background: var(--warn-bg);
+  padding: 0.35rem 0.5rem 0.35rem 1.75rem;
+  border-radius: 0.35rem;
+}
+main > :is(.panel, .location-list) + :is(.panel, .location-list) {
+  margin-top: 0.75rem;
+}
+.report-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.report-cards > div {
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--subtle);
+}
+.report-cards dt {
+  color: var(--muted);
+}
+.report-cards dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.45rem;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 46rem) {
+  .visit-fields,
+  .queue-overview:has(.my-service) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-list li {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .board-list .ticket-actions {
+    align-items: center;
+    flex-direction: row;
+    justify-content: flex-start;
   }
 }

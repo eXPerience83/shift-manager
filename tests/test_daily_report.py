@@ -117,3 +117,19 @@ def test_report_uses_actual_local_date_when_clocks_move_back_across_midnight(set
     route = f"/queue/{store.pk}/reports/"
     assert client.get(route, {"day": "2010-11-06"}, secure=True).context["timings"]["count"] == 1
     assert client.get(route, {"day": "2010-11-07"}, secure=True).context["timings"]["count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("duration", "display"),
+    [
+        (None, "—"),
+        (timedelta(0), "0 s"),
+        (timedelta(seconds=5, microseconds=94030), "5 s"),
+        (timedelta(minutes=6, seconds=12), "6 min 12 s"),
+        (timedelta(hours=25, minutes=2, seconds=1), "25 h 2 min 1 s"),
+    ],
+)
+def test_report_duration_display(duration, display):
+    from shift_manager.queue.templatetags.queue_display import elapsed_time
+
+    assert elapsed_time(duration) == display
