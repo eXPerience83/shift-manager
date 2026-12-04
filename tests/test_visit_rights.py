@@ -1,0 +1,290 @@
+"""Synthetic rights requests and retention scheduling on the existing privacy lane."""
+
+import json
+import sqlite3
+from datetime import UTC, date, datetime
+from io import StringIO
+
+import pytest
+from cryptography.fernet import Fernet
+from django.core.management import CommandError, call_command
+from django.urls import reverse
+from django.utils import timezone
+from test_visit_retention import journal as _journal_fixture
+from test_visit_retention import resume, saved_visit
+
+from shift_manager.accounts.models import Location, Organization, User
+from shift_manager.queue import privacy_journal, retention
+from shift_manager.queue.models import (
+    VisitDetails,
+    VisitPrivacyAudit,
+    VisitPrivacyCheckpoint,
+)
+
+journal = _journal_fixture
+
+
+def records():
+    organization = Organization.objects.create(name="Synthetic organization")
+    store = Location.objects.create(organization=organization, name="Synthetic store")
+    agent = User.objects.create_user(username="synthetic-commercial")
+    return organization, store, agent
+
+
+def run(action, *args):
+    output = StringIO()
+    call_command("visit_privacy", action, *map(str, args), stdout=output)
+    return output.getvalue()
+
+
+@pytest.mark.django_db
+def test_rights_commands_validate_scope_and_use_private_files(journal, settings):
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    outside = Organization.objects.create(name="Unrelated synthetic organization")
+    visit, _ = saved_visit(store, agent, timezone.now(), customer_name="Fictional original")
+    folder = journal / "case"
+    folder.mkdir(mode=0o700)
+    correction = folder / "update.json"
+    correction.write_text(json.dumps({"customer_name": "Fictional amended"}))
+    correction.chmod(0o600)
+    destination = folder / "copy.json"
+
+    with pytest.raises(CommandError, match="No matching closed"):
+        run("access", outside.pk, visit.pk, "--output", destination)
+    with pytest.raises(CommandError, match="No matching closed"):
+        run("rectify", outside.pk, visit.pk, "--input", correction)
+    assert not destination.exists()
+    assert run("access", organization.pk, visit.pk, "--output", destination) == ""
+    assert destination.stat().st_mode & 0o777 == 0o600
+    before = json.loads(destination.read_text())
+    assert before["details"]["customer_name"] == "Fictional original"
+    with pytest.raises(CommandError, match="Existing files are preserved"):
+        run("access", organization.pk, visit.pk, "--output", destination)
+
+    run("restrict", organization.pk, visit.pk)
+    assert (
+        run("rectify", organization.pk, visit.pk, "--input", correction).strip()
+        == "rectify: applied"
+    )
+    run("rectify", organization.pk, visit.pk, "--input", correction)  # Idempotent.
+    detail = VisitDetails.objects.get(entry=visit)
+    assert detail.customer_name == "Fictional amended"
+    assert detail.privacy == VisitDetails.Privacy.RESTRICTED
+    assert VisitPrivacyAudit.objects.filter(action="rectify").count() == 1
+    assert json.loads(destination.read_text()) == before
+
+    for invalid_text in ("Fictional\x00name", "Fictional\ud800"):
+        correction.write_text(json.dumps({"customer_name": invalid_text}))
+        with pytest.raises(CommandError, match="invalid values"):
+            run("rectify", organization.pk, visit.pk, "--input", correction)
+    assert VisitPrivacyCheckpoint.objects.get().revision == 2
+
+    correction.write_text(json.dumps({"document_type": "cif", "next_contact": "2026-12-10"}))
+    with pytest.raises(CommandError, match="invalid values"):
+        run("rectify", organization.pk, visit.pk, "--input", correction)
+    correction.write_text(
+        json.dumps(
+            {
+                "document_type": "cif",
+                "customer_type": "business",
+                "next_contact": "2026-12-10",
+                "follow_up": True,
+            }
+        )
+    )
+    run("rectify", organization.pk, visit.pk, "--input", correction)
+    detail.refresh_from_db()
+    assert detail.document_type == "cif" and detail.next_contact == date(2026, 12, 10)
+    assert detail.follow_up
+    run("release", organization.pk, visit.pk)
+    assert VisitDetails.objects.get(entry=visit).privacy == VisitDetails.Privacy.ORDINARY
+    run("block", organization.pk, visit.pk)
+    with pytest.raises(CommandError, match="legal block cannot be lifted"):
+        run("release", organization.pk, visit.pk)
+    with pytest.raises(CommandError, match="eligible for"):
+        run("rectify", organization.pk, visit.pk, "--input", correction)
+    with pytest.raises(CommandError, match="eligible for"):
+        run("access", organization.pk, visit.pk, "--output", folder / "held.json")
+    with pytest.raises(CommandError, match="approved disposal"):
+        run("erase", organization.pk, visit.pk)
+    run("erase", organization.pk, visit.pk, "--dispose-block")
+    assert not VisitDetails.objects.filter(entry=visit).exists()
+    assert VisitPrivacyAudit.objects.filter(action="dispose").count() == 1
+
+
+@pytest.mark.django_db
+def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, settings, client):
+    correct_key = settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    now = timezone.now()
+    retained, _ = saved_visit(store, agent, now, document_number="FICTIONAL-OLD")
+    erased, _ = saved_visit(store, agent, now, customer_name="Fictional original")
+    released, _ = saved_visit(store, agent, now, notes="Example released")
+    retention.protect(
+        organization,
+        retained.pk,
+        "rectify",
+        proposed={
+            "document_number": "FICTIONAL-NEW",
+            "next_contact": "2027-01-02",
+        },
+    )
+    retention.protect(organization, retained.pk, "restrict")
+    retention.protect(
+        organization, erased.pk, "rectify", proposed={"customer_name": "Fictional erased"}
+    )
+    retention.protect(organization, erased.pk, "restrict")
+    retention.protect(organization, erased.pk, "erase")
+    retention.protect(organization, released.pk, "restrict")
+    retention.protect(organization, released.pk, "release")
+    with privacy_journal.journal() as db:
+        payload = db.execute(
+            "SELECT payload FROM privacy_operations WHERE action='rectify' AND entry=?",
+            (retained.pk,),
+        ).fetchone()[0]
+        assert b"FICTIONAL-NEW" not in payload
+        assert db.execute(
+            "SELECT payload FROM privacy_operations WHERE action='rectify' AND entry=?",
+            (erased.pk,),
+        ).fetchone() == (None,)
+
+    # Reconstruct a backup taken before each operation without rewinding the journal.
+    VisitPrivacyCheckpoint.objects.update(revision=0)
+    VisitDetails.objects.filter(entry=retained).update(
+        document_number="FICTIONAL-OLD", privacy=VisitDetails.Privacy.ORDINARY, next_contact=None
+    )
+    VisitDetails.objects.create(entry=erased, customer_name="Fictional original")
+    assert client.get(reverse("ready")).status_code == 503
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    with pytest.raises(CommandError, match="correction key does not match"):
+        resume(7)
+    assert client.get(reverse("ready")).status_code == 503
+    assert VisitPrivacyCheckpoint.objects.get().revision == 0
+
+    settings.VISIT_PRIVACY_CORRECTION_KEY = correct_key
+    resume(7)
+    resume(7)
+    assert client.get(reverse("ready")).status_code == 200
+    updated = VisitDetails.objects.get(entry=retained)
+    assert updated.document_number == "FICTIONAL-NEW" and updated.next_contact == date(2027, 1, 2)
+    assert updated.privacy == VisitDetails.Privacy.RESTRICTED
+    assert not VisitDetails.objects.filter(entry=erased).exists()
+    assert VisitDetails.objects.get(entry=released).privacy == VisitDetails.Privacy.ORDINARY
+    assert VisitPrivacyAudit.objects.filter(action="replay").count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "restore_open, restrict_first", [(False, False), (False, True), (True, True)]
+)
+def test_replay_requires_original_detail_row_for_correction(
+    journal, settings, client, restore_open, restrict_first
+):
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    closed = timezone.now()
+    visit, intervention = saved_visit(store, agent, closed, customer_name="Fictional original")
+    if restrict_first:
+        retention.protect(organization, visit.pk, "restrict")
+    retention.protect(
+        organization, visit.pk, "rectify", proposed={"customer_name": "Fictional corrected"}
+    )
+    revision = 2 if restrict_first else 1
+
+    VisitPrivacyCheckpoint.objects.update(revision=0)
+    VisitDetails.objects.filter(entry=visit).delete()
+    if restore_open:
+        intervention.ended_at = None
+        intervention.save(update_fields=["ended_at"])
+    with pytest.raises(CommandError, match="cannot receive .* correction"):
+        resume(revision)
+    assert VisitPrivacyCheckpoint.objects.get().revision == 0
+    assert not VisitDetails.objects.filter(entry=visit).exists()
+    assert client.get(reverse("ready")).status_code == 503
+
+    # A compatible backup already contains the closure and the details.
+    intervention.ended_at = closed
+    intervention.save(update_fields=["ended_at"])
+    VisitDetails.objects.create(
+        entry=visit, customer_name="Fictional original", notes="Fictional note"
+    )
+    resume(revision)
+    resume(revision)
+    detail = VisitDetails.objects.get(entry=visit)
+    assert detail.customer_name == "Fictional corrected"
+    assert detail.notes == "Fictional note"
+    assert detail.privacy == (
+        VisitDetails.Privacy.RESTRICTED if restrict_first else VisitDetails.Privacy.ORDINARY
+    )
+    assert client.get(reverse("ready")).status_code == 200
+
+
+@pytest.mark.django_db
+def test_daily_expiry_is_off_by_default_and_reuses_all_organization_policies(journal, settings):
+    first, store, agent = records()
+    first.visit_retention_months = 1
+    first.save(update_fields=["visit_retention_months"])
+    second = Organization.objects.create(
+        name="Another synthetic organization", visit_retention_months=2
+    )
+    unset = Organization.objects.create(name="No policy")
+    ancient = datetime(2026, 1, 31, 12, tzinfo=UTC)
+    visits = [saved_visit(store, agent, ancient)[0]]
+    for organization in (second, unset):
+        location = Location.objects.create(organization=organization, name="Synthetic South")
+        visits.append(saved_visit(location, agent, ancient)[0])
+    with pytest.raises(CommandError, match="Automatic visit expiry is disabled"):
+        run("expire-daily")
+    assert VisitDetails.objects.count() == 3
+    settings.VISIT_PRIVACY_DAILY_ENABLED = True
+    assert run("expire-daily").count("count=1") == 2
+    assert run("expire-daily").count("count=0") == 2
+    assert list(VisitDetails.objects.values_list("entry_id", flat=True)) == [visits[2].pk]
+    applied = VisitPrivacyAudit.objects.filter(count=1).order_by("organization_id")
+    assert [audit.months for audit in applied] == [1, 2]
+    assert len({audit.cutoff for audit in applied}) == 1
+
+
+@pytest.mark.django_db
+def test_previous_journal_format_preserves_its_identity_and_revision(tmp_path, settings):
+    organization, store, agent = records()
+    visit, _ = saved_visit(store, agent, timezone.now())
+    directory = tmp_path / "old-journal"
+    directory.mkdir(mode=0o700)
+    path = directory / "journal.sqlite3"
+    settings.VISIT_PRIVACY_JOURNAL = str(path)
+    identity = "1" * 32
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+            CREATE TABLE metadata (id TEXT NOT NULL);
+            CREATE TABLE operations (
+                revision INTEGER PRIMARY KEY, organization INTEGER NOT NULL,
+                entry INTEGER NOT NULL, arrived_at TEXT NOT NULL, action TEXT NOT NULL
+            );
+            """)
+        old.execute("INSERT INTO metadata VALUES (?)", (identity,))
+        old.execute(
+            "INSERT INTO operations VALUES (1, ?, ?, ?, 'restrict')",
+            (
+                organization.pk,
+                visit.pk,
+                visit.arrived_at.isoformat(),
+            ),
+        )
+    path.chmod(0o600)
+    with pytest.raises(CommandError, match="confirmed identity"):
+        run("replay", "--expected-revision", 1, "--expected-journal", "0" * 32)
+    with pytest.raises(CommandError, match="Confirm the independent journal identity"):
+        resume(1)
+    run("replay", "--expected-revision", 1, "--expected-journal", identity)
+    assert VisitPrivacyCheckpoint.objects.get().journal_id == identity
+    assert VisitDetails.objects.get(entry=visit).privacy == VisitDetails.Privacy.RESTRICTED
+    with privacy_journal.journal() as db:
+        assert privacy_journal.head(db) == (identity, 1)
+        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+
+        # The previous reader and writer both depend on this table. It must
+        # disappear on upgrade so downgrading won't bypass correction replay.
+        with pytest.raises(sqlite3.OperationalError, match="no such table"):
+            db.execute("SELECT MAX(revision) FROM operations")

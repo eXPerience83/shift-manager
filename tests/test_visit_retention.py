@@ -322,8 +322,8 @@ def test_postgresql_exports_wait_for_concurrent_erasure(settings, journal, monke
     append = privacy_journal.append
     lock_location = exports._location
 
-    def pause_after_append(*args):
-        revision = append(*args)
+    def pause_after_append(*args, **kwargs):
+        revision = append(*args, **kwargs)
         pids["erase"] = connection.connection.info.backend_pid
         written.set()
         assert resume_write.wait(15)

@@ -21,7 +21,12 @@ from django.views.decorators.http import require_http_methods
 from shift_manager.accounts.models import LocationGrant, Organization, VisitExportRestriction
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
-from shift_manager.queue.models import Interaction, ServiceCategory, VisitDetails
+from shift_manager.queue.models import (
+    VISIT_PERSONAL_FIELDS,
+    Interaction,
+    ServiceCategory,
+    VisitDetails,
+)
 from shift_manager.queue.service import QueueConflict, _location, complete_service
 
 FIELD_LABELS = {
@@ -50,7 +55,7 @@ class VisitForm(forms.ModelForm):
 
     class Meta:
         model = VisitDetails
-        fields = [name for name in FIELD_LABELS if name != "category"]
+        fields = VISIT_PERSONAL_FIELDS
         labels = FIELD_LABELS
         widgets = {
             "notes": forms.Textarea(attrs={"rows": 3}),

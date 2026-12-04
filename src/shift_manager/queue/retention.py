@@ -5,13 +5,17 @@ from collections import Counter
 from datetime import date
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Subquery
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 
 from shift_manager.accounts.models import Location, Organization
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.models import (
+    VISIT_PERSONAL_FIELDS,
     Interaction,
     QueueEntry,
     VisitDetails,
@@ -71,21 +75,27 @@ def _require_checkpoint(db):
     return checkpoint
 
 
-def _update_details(records, action):
+def _update_details(records, action, fields=None):
     if action == "erase":
         count, _ = records.delete()
         return count
+    if action == "rectify":
+        return records.exclude(privacy=Privacy.BLOCKED).update(**fields)
+    if action == "release":
+        return records.filter(privacy=Privacy.RESTRICTED).update(privacy=Privacy.ORDINARY)
     state = HELD_STATES[action]
     return records.filter(privacy__lt=state).update(privacy=state)
 
 
-def _apply(db, checkpoint, organization_id, entries, action):
+def _apply(db, checkpoint, organization_id, entries, action, fields=None):
     # Commit the independent intent before touching personal values. A crash or
     # DB rollback leaves a newer journal and closes personal-data routes until replay.
-    revision = privacy_journal.append(db, organization_id, entries, action)
-    _update_details(VisitDetails.objects.filter(entry__in=entries), action)
+    privacy_journal.upgrade(db)
+    revision = privacy_journal.append(db, organization_id, entries, action, fields=fields)
+    count = _update_details(VisitDetails.objects.filter(entry__in=entries), action, fields)
     checkpoint.revision = revision
     checkpoint.save(update_fields=["revision"])
+    return count
 
 
 @transaction.atomic
@@ -148,8 +158,23 @@ def expire(organization, *, apply=False, expected_months=None, cutoff=None):
     return months, cutoff, count
 
 
-@transaction.atomic
-def protect(organization, entry_id, action):
+def expire_daily():
+    if not settings.VISIT_PRIVACY_DAILY_ENABLED:
+        raise privacy_journal.JournalError("Automatic visit expiry is disabled.")
+    cutoff = timezone.now()
+    for organization in (
+        Organization.objects.filter(visit_retention_months__isnull=False).order_by("pk").iterator()
+    ):
+        months, _, count = expire(
+            organization,
+            apply=True,
+            expected_months=organization.visit_retention_months,
+            cutoff=cutoff,
+        )
+        yield organization.pk, months, cutoff, count
+
+
+def _locked_closed_visit(organization, entry_id):
     location = (
         Location.objects.select_for_update()
         .filter(
@@ -164,22 +189,13 @@ def protect(organization, entry_id, action):
     entry = _closed(location, timezone.now()).filter(pk=entry_id).first()
     if entry is None:
         raise privacy_journal.JournalError("No matching closed visit details.")
-    with privacy_journal.journal(writing=True) as db:
-        checkpoint = _require_checkpoint(db)
-        state = VisitDetails.objects.filter(entry=entry).values_list("privacy", flat=True).first()
-        if state is None:
-            return "no-details"
-        if action == "erase" and state != Privacy.ORDINARY:
-            raise privacy_journal.JournalError(
-                "Held visit details require an approved disposal procedure."
-            )
-        if action in HELD_STATES and state >= HELD_STATES[action]:
-            return "already-protected"
-        _apply(db, checkpoint, organization.pk, [entry], action)
+    return entry
+
+
+def _audit_right(organization, action):
     VisitPrivacyAudit.objects.create(
         organization=organization, action=action, count=1, finished_at=timezone.now()
     )
-    return "applied"
 
 
 def _replay_missing_hold(entry, action):
@@ -194,26 +210,131 @@ def _replay_missing_hold(entry, action):
 
 
 @transaction.atomic
-def replay(expected_revision):
+def access(organization, entry_id):
+    entry = _locked_closed_visit(organization, entry_id)
+    with privacy_journal.journal() as db:
+        _require_checkpoint(db)
+        details = VisitDetails.objects.filter(entry=entry).exclude(privacy=Privacy.BLOCKED).first()
+        if details is None:
+            raise privacy_journal.JournalError(
+                "No visit details eligible for ordinary rights access."
+            )
+        _audit_right(organization, "access")
+        return {
+            "ticket": entry.number,
+            "closed_at": entry.closed_at.isoformat(),
+            "category": entry.category_label,
+            "details": {field: getattr(details, field) for field in VISIT_PERSONAL_FIELDS},
+        }
+
+
+def _correction(details, proposed):
+    if (
+        not isinstance(proposed, dict)
+        or not proposed
+        or proposed.keys() - set(VISIT_PERSONAL_FIELDS)
+    ):
+        raise privacy_journal.JournalError("Supply only supported visit details in the correction.")
+    before = {field: getattr(details, field) for field in proposed}
+    try:
+        for field, value in proposed.items():
+            if field == "follow_up":
+                if not isinstance(value, bool):
+                    raise ValueError
+            elif field == "next_contact":
+                if value is not None:
+                    value = parse_date(value) if isinstance(value, str) else None
+                    if value is None:
+                        raise ValueError
+            else:
+                if not isinstance(value, str) or "\x00" in value:
+                    raise ValueError
+                value.encode("utf-8")
+            setattr(details, field, value)
+        details.full_clean(exclude={"entry", "privacy"}, validate_unique=False)
+    except ValidationError, ValueError:
+        raise privacy_journal.JournalError(
+            "The correction contains invalid values or incompatible visit fields."
+        ) from None
+    return {
+        field: getattr(details, field).isoformat()
+        if field == "next_contact" and details.next_contact is not None
+        else getattr(details, field)
+        for field in proposed
+        if before[field] != getattr(details, field)
+    }
+
+
+@transaction.atomic
+def protect(organization, entry_id, action, *, proposed=None, dispose_block=False):
+    entry = _locked_closed_visit(organization, entry_id)
+    with privacy_journal.journal(writing=True) as db:
+        checkpoint = _require_checkpoint(db)
+        records = VisitDetails.objects.filter(entry=entry)
+        fields = None
+        if action == "rectify":
+            details = records.exclude(privacy=Privacy.BLOCKED).first()
+            if details is None:
+                raise privacy_journal.JournalError("No visit details eligible for rectification.")
+            fields = _correction(details, proposed)
+            if not fields:
+                return "no-change"
+        else:
+            state = records.values_list("privacy", flat=True).first()
+            if state is None:
+                return "no-details"
+            if dispose_block and state != Privacy.BLOCKED:
+                raise privacy_journal.JournalError(
+                    "Legal-block disposal requires a blocked record."
+                )
+            if action == "erase" and state == Privacy.BLOCKED and not dispose_block:
+                raise privacy_journal.JournalError(
+                    "Held visit details require an approved disposal procedure."
+                )
+            if action == "release":
+                if state == Privacy.BLOCKED:
+                    raise privacy_journal.JournalError(
+                        "A legal block cannot be lifted as a restriction."
+                    )
+                if state != Privacy.RESTRICTED:
+                    return "no-change"
+            if action in HELD_STATES and state >= HELD_STATES[action]:
+                return "already-protected"
+        if _apply(db, checkpoint, organization.pk, [entry], action, fields):
+            _audit_right(organization, "dispose" if dispose_block else action)
+            return "applied"
+        return "no-change"
+
+
+@transaction.atomic
+def replay(expected_revision, expected_journal=None):
     """Replay only in isolation before enabling traffic on a restored database."""
     with privacy_journal.journal(writing=True) as db, db:
+        privacy_journal.upgrade(db)
         db.execute("BEGIN")
         identity, latest = privacy_journal.head(db)
         if latest != expected_revision:
             raise privacy_journal.JournalError("The journal does not match the confirmed revision.")
-        checkpoint, _ = VisitPrivacyCheckpoint.objects.select_for_update().get_or_create(
+        if expected_journal is not None and identity != expected_journal:
+            raise privacy_journal.JournalError("The journal does not match the confirmed identity.")
+        checkpoint, created = VisitPrivacyCheckpoint.objects.select_for_update().get_or_create(
             pk=1, defaults={"journal_id": identity}
         )
+        if created and latest and expected_journal is None:
+            raise privacy_journal.JournalError(
+                "Confirm the independent journal identity before restoring an unbound database."
+            )
         if checkpoint.journal_id != identity or checkpoint.revision > latest:
             raise privacy_journal.JournalError("The journal cannot account for this database.")
         pending = db.execute(
-            "SELECT revision, organization, entry, arrived_at, action FROM operations "
+            "SELECT revision, organization, entry, arrived_at, action, payload FROM privacy_operations "
             "WHERE revision > ? ORDER BY revision",
             (checkpoint.revision,),
         )
         counts = Counter()
+        replayed_placeholders = set()
         applied = checkpoint.revision
-        for revision, organization_id, entry_id, arrived_at, action in pending:
+        for revision, organization_id, entry_id, arrived_at, action, payload in pending:
             if revision != applied + 1:
                 raise privacy_journal.JournalError("The replay journal has missing revisions.")
             applied = revision
@@ -226,11 +347,37 @@ def replay(expected_revision):
                 arrived_at,
             ):
                 raise privacy_journal.JournalError("A restored visit does not match the journal.")
-            count = (
-                1
-                if _replay_missing_hold(entry, action)
-                else _update_details(VisitDetails.objects.filter(entry=entry), action)
-            )
+            fields = None
+            if action == "rectify":
+                reference = (organization_id, entry_id, arrived_at)
+                if payload is None:
+                    # Erasure scrubs prior ciphertext in the same journal transaction.
+                    superseded = db.execute(
+                        "SELECT 1 FROM privacy_operations WHERE organization = ? AND entry = ? "
+                        "AND arrived_at = ? AND action = 'erase' AND revision > ? LIMIT 1",
+                        (*reference, revision),
+                    ).fetchone()
+                    if not superseded:
+                        raise privacy_journal.JournalError("A required correction is missing.")
+                    continue
+                fields = privacy_journal.decrypt_patch(db, reference, payload)
+                if not fields or fields.keys() - set(VISIT_PERSONAL_FIELDS):
+                    raise privacy_journal.JournalError("The journal correction has unknown fields.")
+                if entry_id in replayed_placeholders or not (
+                    _closed(entry.location, timezone.now()).filter(pk=entry_id).exists()
+                ):
+                    raise privacy_journal.JournalError(
+                        "The restored visit cannot receive its correction."
+                    )
+            if _replay_missing_hold(entry, action):
+                replayed_placeholders.add(entry_id)
+                count = 1
+            else:
+                count = _update_details(VisitDetails.objects.filter(entry=entry), action, fields)
+            if action == "rectify" and not count:
+                raise privacy_journal.JournalError(
+                    "The restored visit details cannot receive their correction."
+                )
             if count:
                 counts[organization_id] += count
         for organization_id, count in counts.items():
