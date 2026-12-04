@@ -6,10 +6,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN printf '%s\n' \
       'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian/20261129T220000Z/ trixie main' \
       'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian/20261129T220000Z/ trixie-updates main' \
-      'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20261129T220000Z/ trixie-security main' \
+      'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20261204T080500Z/ trixie-security main' \
       > /tmp/shift-snapshot.list \
     && apt-get -o Dir::Etc::sourcelist=/tmp/shift-snapshot.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any update \
     && apt-get -o Dir::Etc::sourcelist=/tmp/shift-snapshot.list -o Dir::Etc::sourceparts=- install -y --no-install-recommends libpq5=17.12-0+deb13u1 libzstd1=1.5.7+dfsg-1+deb13u1 \
+         libssl3t64=3.5.10-1~deb13u1 openssl=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
     && rm -f /tmp/shift-snapshot.list \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
