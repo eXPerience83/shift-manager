@@ -3,6 +3,20 @@
 import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
+from django.db.migrations.exceptions import IrreversibleError
+
+
+def preserve_privacy_state(apps, schema_editor):
+    using = schema_editor.connection.alias
+    details = apps.get_model("queue", "VisitDetails")
+    audit = apps.get_model("queue", "VisitPrivacyAudit")
+    checkpoint = apps.get_model("queue", "VisitPrivacyCheckpoint")
+    if (
+        checkpoint.objects.using(using).exists()
+        or audit.objects.using(using).exists()
+        or details.objects.using(using).exclude(privacy=0).exists()
+    ):
+        raise IrreversibleError("Downgrade would discard visit privacy protections or evidence.")
 
 
 class Migration(migrations.Migration):
@@ -70,4 +84,7 @@ class Migration(migrations.Migration):
                 on_delete=django.db.models.deletion.PROTECT, to="accounts.organization"
             ),
         ),
+        # Older runtimes must fail on visit details instead of reading held rows as ordinary.
+        migrations.AlterModelTable(name="visitdetails", table="queue_visit_details"),
+        migrations.RunPython(migrations.RunPython.noop, preserve_privacy_state),
     ]

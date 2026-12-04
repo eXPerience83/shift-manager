@@ -162,6 +162,7 @@ class VisitDetails(models.Model):
     next_contact = models.DateField(null=True, blank=True)
 
     class Meta:
+        db_table = "queue_visit_details"
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(privacy__in=[0, 1, 2]), name="valid_visit_detail_privacy"

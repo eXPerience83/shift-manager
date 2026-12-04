@@ -9,6 +9,8 @@ import pytest
 from cryptography.fernet import Fernet
 from django.core.management import CommandError, call_command
 from django.db import close_old_connections, connection, connections
+from django.db.migrations.exceptions import IrreversibleError
+from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils import timezone
 from test_visit_details import sign_in
@@ -215,6 +217,15 @@ def test_rights_and_replay_hide_stale_data_from_all_ordinary_routes(settings, jo
     assert VisitPrivacyAudit.objects.filter(action="replay").count() == 1
     settings.VISIT_PRIVACY_JOURNAL = ""
     assert client.get(detail, secure=True).status_code == 503
+    assert client.get(reverse("ready"), secure=True).status_code == 503
+
+
+@pytest.mark.django_db(transaction=True)
+def test_downgrade_preserves_privacy_checkpoint_and_prevents_old_runtime_access(journal):
+    assert "queue_visitdetails" not in connection.introspection.table_names()
+    with pytest.raises(IrreversibleError, match="privacy protections"):
+        MigrationExecutor(connection).migrate([("queue", "0005_visitdetails")])
+    assert VisitPrivacyCheckpoint.objects.get().revision == 0
 
 
 @pytest.mark.django_db(transaction=True)
