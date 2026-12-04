@@ -23,8 +23,9 @@ from shift_manager.accounts.models import (
     VisitExportRestriction,
 )
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
+from shift_manager.queue import privacy_journal
 from shift_manager.queue.details import FIELD_LABELS, ExportDateForm, PrivateVisitReporter
-from shift_manager.queue.models import Interaction
+from shift_manager.queue.models import Interaction, VisitDetails
 from shift_manager.queue.reports import local_day_interventions
 from shift_manager.queue.service import _location
 
@@ -149,6 +150,8 @@ def export_my_visits(request, location_id):
     organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
     if VisitExportRestriction.denies(organization.pk, store.pk, request.user.pk):
         raise PermissionDenied
+    if not privacy_journal.current():
+        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
 
     filters = ExportDateForm(request.POST)
     if not filters.is_valid():
@@ -162,6 +165,12 @@ def export_my_visits(request, location_id):
             ),
             day,
             zone,
+        )
+        .exclude(
+            entry__details__privacy__in=[
+                VisitDetails.Privacy.RESTRICTED,
+                VisitDetails.Privacy.BLOCKED,
+            ]
         )
         .select_related("entry__details", "entry__service_category")
         .order_by("ended_at", "pk")

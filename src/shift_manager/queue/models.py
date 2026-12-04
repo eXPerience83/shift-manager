@@ -144,7 +144,13 @@ class VisitDetails(models.Model):
         NIE = "nie", "NIE"
         CIF = "cif", "CIF"
 
+    class Privacy(models.IntegerChoices):
+        ORDINARY = 0, "Ordinary"
+        RESTRICTED = 1, "Restricted"
+        BLOCKED = 2, "Blocked"
+
     entry = models.OneToOneField(QueueEntry, on_delete=models.CASCADE, related_name="details")
+    privacy = models.PositiveSmallIntegerField(choices=Privacy.choices, default=Privacy.ORDINARY)
     customer_type = models.CharField(max_length=11, choices=CustomerType.choices, blank=True)
     customer_name = models.CharField(max_length=160, blank=True)
     document_type = models.CharField(max_length=3, choices=DocumentType.choices, blank=True)
@@ -158,10 +164,37 @@ class VisitDetails(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
+                condition=models.Q(privacy__in=[0, 1, 2]), name="valid_visit_detail_privacy"
+            ),
+            models.CheckConstraint(
                 condition=~models.Q(document_type="cif") | models.Q(customer_type="business"),
                 name="visit_cif_only_for_business",
-            )
+            ),
         ]
 
     def __str__(self):
         return f"Details for ticket {self.entry_id}"
+
+
+class VisitPrivacyAudit(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True)
+    action = models.CharField(max_length=16)
+    months = models.PositiveSmallIntegerField(null=True)
+    cutoff = models.DateTimeField(null=True)
+    count = models.PositiveBigIntegerField(default=0)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True)
+
+    def __str__(self):
+        return f"Visit privacy audit {self.pk}"
+
+
+class VisitPrivacyCheckpoint(models.Model):
+    """The last journal revision applied to this database."""
+
+    journal_id = models.CharField(max_length=32)
+    revision = models.PositiveBigIntegerField(default=0)
+
+    def __str__(self):
+        return "Visit privacy restore checkpoint"

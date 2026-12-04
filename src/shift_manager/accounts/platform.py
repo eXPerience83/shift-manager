@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.cache import never_cache
@@ -14,6 +15,7 @@ from django.views.decorators.http import require_http_methods
 
 from shift_manager.accounts.models import Factor, Location, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.models import VisitPrivacyAudit
 
 
 def require_platform_admin(request, *, writing=False):
@@ -119,4 +121,51 @@ def stores(request, organization_id):
             "language_return_url": reverse("platform-stores", args=[organization.pk]),
         },
         status=400 if editing else 200,
+    )
+
+
+class RetentionForm(forms.ModelForm):
+    visit_retention_months = forms.IntegerField(
+        required=False,
+        min_value=1,
+        max_value=32767,
+        label=gettext_lazy("Retention in calendar months"),
+        help_text=gettext_lazy("Leave blank to disable visit expiry."),
+    )
+
+    class Meta:
+        model = Organization
+        fields = ["visit_retention_months"]
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def visit_retention(request, organization_id):
+    writing = request.method == "POST"
+    require_platform_admin(request, writing=writing)
+    organizations = Organization.objects.all()
+    if writing:
+        organizations = organizations.select_for_update(no_key=True)
+    organization = get_object_or_404(organizations, pk=organization_id)
+    if writing:
+        require_recent_platform_factor(request)
+    form = RetentionForm(request.POST if writing else None, instance=organization)
+    if writing and form.is_valid():
+        if form.has_changed():
+            form.save()
+            VisitPrivacyAudit.objects.create(
+                organization=organization,
+                actor=request.user,
+                action="policy",
+                months=organization.visit_retention_months,
+                finished_at=timezone.now(),
+            )
+        return redirect("visit-retention", organization_id=organization.pk)
+    return render(
+        request,
+        "accounts/visit_retention.html",
+        {"form": form, "organization": organization},
+        status=400 if writing else 200,
     )

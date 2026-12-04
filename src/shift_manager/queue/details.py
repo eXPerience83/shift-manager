@@ -20,6 +20,7 @@ from django.views.decorators.http import require_http_methods
 
 from shift_manager.accounts.models import LocationGrant, Organization, VisitExportRestriction
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
+from shift_manager.queue import privacy_journal
 from shift_manager.queue.models import Interaction, ServiceCategory, VisitDetails
 from shift_manager.queue.service import QueueConflict, _location, complete_service
 
@@ -165,6 +166,8 @@ def close_with_details(request, location_id, entry_id, interaction_id):
 def _close_with_details(request, location_id, entry_id, interaction_id):
     writing = request.method == "POST"
     store = _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=writing)
+    if not privacy_journal.current():
+        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
     active = (
         Interaction.objects.select_related("entry")
         .filter(pk=interaction_id, entry_id=entry_id, entry__location=store, agent=request.user)
@@ -234,7 +237,14 @@ def my_visits(request, location_id, interaction_id=None):
 @transaction.atomic
 def _my_visits(request, location_id, interaction_id):
     writing = interaction_id is not None and request.method == "POST"
-    store = _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=writing)
+    reads_details = (
+        interaction_id is not None or request.method == "POST" or request.GET.get("pending") == "1"
+    )
+    store = _location(
+        request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=reads_details
+    )
+    if reads_details and not privacy_journal.current():
+        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
     organization = (
         Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
         if writing
@@ -249,7 +259,9 @@ def _my_visits(request, location_id, interaction_id):
         pending = "follow_up" not in hidden and request.GET.get("pending") == "1"
         if pending:
             interventions = interventions.filter(
-                transferred=False, entry__details__follow_up=True
+                transferred=False,
+                entry__details__follow_up=True,
+                entry__details__privacy=VisitDetails.Privacy.ORDINARY,
             ).select_related("entry__details")
         fields = [
             name
@@ -268,9 +280,9 @@ def _my_visits(request, location_id, interaction_id):
             matches = Q()
             for field in fields:
                 matches |= Q(**{f"entry__details__{field}__icontains": term})
-            interventions = interventions.filter(matches, transferred=False).select_related(
-                "entry__details"
-            )
+            interventions = interventions.filter(
+                matches, transferred=False, entry__details__privacy=VisitDetails.Privacy.ORDINARY
+            ).select_related("entry__details")
         pages = Paginator(interventions.order_by("-ended_at", "-pk"), 25)
         context.update(
             page=pages.get_page((request.POST if searching else request.GET).get("page")),
@@ -296,7 +308,9 @@ def _my_visits(request, location_id, interaction_id):
     values = []
     details = None
     if not selected.transferred:
-        records = VisitDetails.objects.filter(entry=selected.entry)
+        records = VisitDetails.objects.filter(
+            entry=selected.entry, privacy=VisitDetails.Privacy.ORDINARY
+        )
         if writing:
             records = records.select_for_update(no_key=True)
         details = records.first()

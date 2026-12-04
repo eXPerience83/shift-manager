@@ -1,0 +1,15 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Visit retention" %} · {{ organization.name }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  <h1>{% translate "Visit retention" %}</h1>
+  <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
+</header>
+<form class="panel" method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button class="button primary" type="submit">{% translate "Save retention period" %}</button>
+</form>
+{% endblock %}
