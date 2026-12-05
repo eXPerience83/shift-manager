@@ -6,6 +6,8 @@ Use these controls with synthetic data until the controller's decisions and the 
 
 A superadministrator with recent MFA can set or clear one period in **Organization stores → Visit retention**. The period applies to every store. Expiry starts from the definitive closing intervention's date in the store's time zone. Adding calendar months clamps to the last day of a shorter month. A visit expires at the start of the resulting local date, including visits with pending follow-up.
 
+An agent sees their own eligible pending follow-ups for the selected store. Date shortcuts and the Monday–Sunday agenda use the store's local date. An undated follow-up stays in the unscheduled list. Dismissing a reminder hides it for the current store's local day and session. The underlying tasks stay pending until resolved or no longer eligible. A store administrator's weekly view shows staff counts only, within the admin's explicitly authorized store. Approve the visibility of employee activity, the business purpose and permitted contact channels before collecting or using real data. A follow-up task grants no permission to contact a customer and does not change the expiry date.
+
 ```sh
 python -m django visit_privacy expire "$organization_id"
 python -m django visit_privacy expire "$organization_id" --apply \

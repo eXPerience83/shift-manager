@@ -10,6 +10,7 @@
     {% if pending %}
       <a href="{% url 'my-visits' store.pk %}">{% translate "All completed interventions" %}</a>
       {% if show_next_contact %}
+        <a href="{% url 'my-follow-up-agenda' store.pk %}">{% translate "My follow-up agenda" %}</a>
         <nav class="actions" aria-label="{% translate 'Follow-up filters' %}">
           <a href="?pending=1"{% if not period %} aria-current="page"{% endif %}>{% translate "All pending follow-ups" %}</a>
           <a href="?pending=1&amp;period=today"{% if period == 'today' %} aria-current="page"{% endif %}>{% translate "Due today" %}</a>

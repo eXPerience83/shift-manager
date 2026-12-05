@@ -1,0 +1,74 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% if team %}{% translate "Store follow-up agenda" %}{% else %}{% translate "My follow-up agenda" %}{% endif %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ store.name }}</p>
+  <h1>{% if team %}{% translate "Store follow-up agenda" %}{% else %}{% translate "My follow-up agenda" %}{% endif %}</h1>
+  <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
+  {% if not team %}
+    <nav class="actions" aria-label="{% translate 'Follow-up filters' %}">
+      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=overdue">{% translate "Overdue follow-ups" %}</a>
+      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=unscheduled">{% translate "Unscheduled follow-ups" %}</a>
+    </nav>
+  {% endif %}
+</header>
+
+<section class="panel stack" aria-labelledby="week-heading">
+  <h2 id="week-heading">{% blocktranslate with count=total %}Pending this week: {{ count }}{% endblocktranslate %}</h2>
+  <nav class="actions" aria-label="{% translate 'Week navigation' %}">
+    {% if previous %}<a class="button" href="{{ previous }}">{% translate "Previous week" %}</a>{% endif %}
+    <a class="button" href="{{ today }}">{% translate "Today" %}</a>
+    {% if next %}<a class="button" href="{{ next }}">{% translate "Next week" %}</a>{% endif %}
+  </nav>
+  {% if team %}
+    <form method="get" action="{{ base_url }}" class="actions">
+      <input type="hidden" name="day" value="{{ day|date:'Y-m-d' }}">
+      <label for="agenda-agent">{% translate "Agent" %}</label>
+      <select id="agenda-agent" name="agent">
+        <option value="">{% translate "All agents" %}</option>
+        {% for key, name in agents %}
+          <option value="{{ key }}"{% if key == selected_agent %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">{% translate "Apply" %}</button>
+    </form>
+  {% endif %}
+  <nav class="actions" aria-label="{% translate 'Days of the week' %}">
+    {% for item, count, url in days %}
+      <a class="button{% if item == day %} primary{% endif %}" href="{{ url }}"{% if item == day %} aria-current="date"{% endif %}>
+        <time datetime="{{ item|date:'Y-m-d' }}">{{ item|date:"D j M" }}</time>
+        · {{ count }}
+      </a>
+    {% endfor %}
+  </nav>
+</section>
+
+<section class="panel stack" aria-labelledby="agenda-day">
+  <h2 id="agenda-day">{{ day|date:"l, j F Y" }}</h2>
+  <p>{% blocktranslate with count=day_total %}Pending this day: {{ count }}{% endblocktranslate %}</p>
+  {% if team %}
+    <ul class="location-list">
+      {% for name, count in agent_counts %}
+        <li>{{ name }} · {{ count }}</li>
+      {% empty %}
+        <li>{% translate "No active agents." %}</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <ul class="location-list">
+      {% for intervention_id, number in contacts %}
+        <li><a href="{% url 'my-visit' store.pk intervention_id %}">{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</a></li>
+      {% empty %}
+        <li>{% translate "No follow-ups scheduled for this day." %}</li>
+      {% endfor %}
+    </ul>
+    {% if contacts.has_other_pages %}
+      <nav class="actions" aria-label="{% translate 'Ticket pages' %}">
+        {% if contacts.has_previous %}<a class="button" href="?day={{ day|date:'Y-m-d' }}&amp;page={{ contacts.previous_page_number }}">{% translate "Previous" %}</a>{% endif %}
+        {% if contacts.has_next %}<a class="button" href="?day={{ day|date:'Y-m-d' }}&amp;page={{ contacts.next_page_number }}">{% translate "Next" %}</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

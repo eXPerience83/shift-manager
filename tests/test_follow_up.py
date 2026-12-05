@@ -9,7 +9,7 @@ from test_visit_details import scenario as scenario
 from test_visit_details import sign_in
 from test_visit_retention import saved_visit
 
-from shift_manager.accounts.models import Location, LocationGrant
+from shift_manager.accounts.models import Location, LocationGrant, User
 from shift_manager.queue.follow_up import closure_expired_through
 from shift_manager.queue.models import VisitDetails
 from shift_manager.queue.retention import expires_on
@@ -150,3 +150,94 @@ def test_reminder_database_error_does_not_break_queue(scenario, monkeypatch):
     assert response.status_code == 200
     assert response.context["reminder"] is None
     assert b"My active visits" in response.content
+
+
+@pytest.mark.django_db
+def test_personal_week_uses_store_calendar_and_links_only_owned_tasks(scenario, monkeypatch):
+    store, _, actor, colleague = scenario
+    store.timezone_name = "America/Los_Angeles"
+    store.save(update_fields=["timezone_name"])
+    now = datetime(2029, 1, 1, 1, tzinfo=UTC)  # Sunday, December 31 in the store.
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    _, ending = saved_visit(store, actor, now, follow_up=True, next_contact=date(2028, 12, 31))
+    _, following = saved_visit(store, actor, now, follow_up=True, next_contact=date(2029, 1, 1))
+    saved_visit(store, actor, now, follow_up=True)
+    saved_visit(store, colleague, now, follow_up=True, next_contact=date(2028, 12, 31))
+    url = reverse("my-follow-up-agenda", args=[store.pk])
+    response = client.get(url, secure=True)
+    assert response.context["day"] == date(2028, 12, 31)
+    days = response.context["days"]
+    assert [day for day, _, _ in days] == [date(2028, 12, day) for day in range(25, 32)]
+    assert [count for _, count, _ in days] == [0] * 6 + [1]
+    assert list(response.context["contacts"]) == [(ending.pk, ending.entry.number)]
+    next_week = client.get(response.context["next"], secure=True)
+    assert next_week.context["days"][0][:2] == (date(2029, 1, 1), 1)
+    assert next_week.context["days"][-1][0] == date(2029, 1, 7)
+    monday = client.get(next_week.context["days"][0][2], secure=True)
+    assert list(monday.context["contacts"]) == [(following.pk, following.entry.number)]
+    assert client.get(next_week.context["today"], secure=True).context["day"] == date(2028, 12, 31)
+    assert client.get(url, {"day": "2028-02-29"}, secure=True).context["day"] == date(2028, 2, 29)
+    assert client.get(url, {"day": "2029-02-29"}, secure=True).status_code == 404
+    assert b"period=overdue" in response.content
+    assert b"period=unscheduled" in response.content
+
+
+@pytest.mark.django_db
+def test_store_agenda_requires_explicit_admin_and_only_discloses_counts(scenario, monkeypatch):
+    store, outside, actor, colleague = scenario
+    admin = User.objects.create_user(username="synthetic-store-admin")
+    coordinator = User.objects.create_user(username="synthetic-coordinator")
+    root = User.objects.create_user(username="synthetic-platform-admin", is_superuser=True)
+    LocationGrant.objects.create(
+        location=store, user=coordinator, role=LocationGrant.Role.COORDINATOR
+    )
+    grant = LocationGrant.objects.create(
+        location=store, user=admin, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    staff = {"follow_up": True, "next_contact": now.date(), "notes": "Private synthetic team note"}
+    _, final = saved_visit(store, actor, now, **staff)
+    saved_visit(store, colleague, now, **staff)
+    saved_visit(store, colleague, now, **staff, privacy=VisitDetails.Privacy.BLOCKED)
+    saved_visit(outside, colleague, now, **staff)
+    outside_agent = User.objects.create_user(username="synthetic-outside-only")
+    LocationGrant.objects.create(
+        location=outside, user=outside_agent, role=LocationGrant.Role.AGENT
+    )
+    saved_visit(outside, outside_agent, now, **staff)
+
+    url = reverse("store-follow-up-agenda", args=[store.pk])
+    response = sign_in(admin).get(url, secure=True)
+    assert response.context["agent_counts"] == [(actor.username, 1), (colleague.username, 1)]
+    assert response.context["total"] == response.context["day_total"] == 2
+    assert outside_agent.username.encode() not in response.content
+    assert b"Private synthetic team note" not in response.content
+    assert reverse("my-visit", args=[store.pk, final.pk]).encode() not in response.content
+    client = sign_in(admin)
+    assert client.post(url, {}, secure=True).status_code == 405
+    personal = reverse("my-follow-up-agenda", args=[store.pk])
+    assert client.get(personal, secure=True).status_code == 403
+    selected = client.get(url, {"day": "2028-02-29", "agent": colleague.pk}, secure=True)
+    assert selected.context["agent_counts"] == [(colleague.username, 1)]
+    assert client.get(selected.context["next"], secure=True).context["selected_agent"] == str(
+        colleague.pk
+    )
+    assert client.get(url, {"agent": outside_agent.pk}, secure=True).status_code == 404
+    other_store_url = reverse("store-follow-up-agenda", args=[outside.pk])
+    assert client.get(other_store_url, secure=True).status_code == 403
+    for denied in (actor, coordinator, root):
+        assert sign_in(denied).get(url, secure=True).status_code == 403
+
+    LocationGrant.objects.filter(location=store, user=colleague).delete()
+    assert client.get(url, {"agent": colleague.pk}, secure=True).status_code == 404
+    assert client.get(url, secure=True).context["total"] == 1
+    organization = store.organization
+    organization.hidden_visit_fields = ["next_contact"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert client.get(url, secure=True).status_code == 404
+    organization.hidden_visit_fields = []
+    organization.save(update_fields=["hidden_visit_fields"])
+    grant.delete()
+    assert client.get(url, secure=True).status_code == 403

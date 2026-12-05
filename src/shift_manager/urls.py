@@ -8,7 +8,7 @@ from django.views.i18n import set_language
 from shift_manager import health, shell
 from shift_manager.accounts import grants, platform, staff
 from shift_manager.accounts import views as account_views
-from shift_manager.queue import catalog, details, exports, follow_up, reports
+from shift_manager.queue import agenda, catalog, details, exports, follow_up, reports
 from shift_manager.queue import views as queue_views
 
 urlpatterns = [
@@ -69,6 +69,13 @@ urlpatterns = [
         name="close-visit-details",
     ),
     path("queue/<int:location_id>/visits/", details.my_visits, name="my-visits"),
+    path("queue/<int:location_id>/follow-ups/", agenda.weekly_agenda, name="my-follow-up-agenda"),
+    path(
+        "queue/<int:location_id>/follow-ups/store/",
+        agenda.weekly_agenda,
+        {"team": True},
+        name="store-follow-up-agenda",
+    ),
     path(
         "queue/<int:location_id>/follow-ups/dismiss/",
         follow_up.dismiss_reminder,

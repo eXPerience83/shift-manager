@@ -712,3 +712,42 @@ msgstr "Vencidos: %(count)s"
 
 msgid "Dismiss for today"
 msgstr "Ocultar por hoy"
+
+msgid "Store follow-up agenda"
+msgstr "Agenda de seguimientos de la tienda"
+
+msgid "My follow-up agenda"
+msgstr "Mi agenda de seguimientos"
+
+msgid "Follow-up navigation"
+msgstr "Navegación de seguimientos"
+
+msgid "Pending this week: %(count)s"
+msgstr "Pendientes esta semana: %(count)s"
+
+msgid "Week navigation"
+msgstr "Navegación entre semanas"
+
+msgid "Previous week"
+msgstr "Semana anterior"
+
+msgid "Next week"
+msgstr "Semana siguiente"
+
+msgid "All agents"
+msgstr "Todos los comerciales"
+
+msgid "Days of the week"
+msgstr "Días de la semana"
+
+msgid "Pending this day: %(count)s"
+msgstr "Pendientes este día: %(count)s"
+
+msgid "No active agents."
+msgstr "No hay comerciales activos."
+
+msgid "No follow-ups scheduled for this day."
+msgstr "No hay seguimientos programados para este día."
+
+msgid "Agent"
+msgstr "Comercial"
