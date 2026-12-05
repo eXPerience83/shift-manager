@@ -5,6 +5,7 @@ import secrets
 import pytest
 from cryptography.fernet import Fernet
 from django.test import Client
+from django.views.debug import ExceptionReporter
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
@@ -30,6 +31,34 @@ def local_admin(settings):
     session[VERIFIED] = {"start": now, "seen": now, "generation": str(actor.factor.generation)}
     session.save()
     return client, actor
+
+
+@pytest.mark.django_db
+def test_staff_creation_exception_report_redacts_passwords(local_admin, monkeypatch):
+    client, actor = local_admin
+    client.raise_request_exception = False
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"), name="Synthetic North"
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.LOCATION_ADMIN)
+    credential = secrets.token_urlsafe(24)
+
+    def fail_save(self):
+        raise RuntimeError("Synthetic staff creation failure")
+
+    monkeypatch.setattr("shift_manager.accounts.staff.AgentForm.save", fail_save)
+    response = client.post(
+        f"/queue/{store.pk}/staff/",
+        {"username": "synthetic-new-agent", "password1": credential, "password2": credential},
+        secure=True,
+    )
+    assert response.status_code == 500
+    report = ExceptionReporter(response.wsgi_request, *response.exc_info)
+    plain = report.get_traceback_text()
+    assert "Synthetic staff creation failure" in plain
+    assert "password1 = '********************'" in plain
+    assert "password2 = '********************'" in plain
+    assert credential not in report.get_traceback_html()
 
 
 @pytest.mark.django_db

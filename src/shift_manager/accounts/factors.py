@@ -13,11 +13,13 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
+from django.views.decorators.debug import sensitive_variables
 
 from shift_manager.accounts.models import Factor, FactorEvent, LoginWindow, RecoveryCode, User
 
 
 @lru_cache(maxsize=1)
+@sensitive_variables()
 def _load_cipher(key):
     try:
         return Fernet(key)
@@ -41,6 +43,7 @@ def _digest(code):
     return sha256(code.encode("ascii")).hexdigest()
 
 
+@sensitive_variables()
 @transaction.atomic
 def enroll(user):
     """Replace the existing factor and invalidate its sessions and recovery codes."""
@@ -87,6 +90,7 @@ def allow_password_attempt(address, username):
     return _reserve_password_attempt("account", username, minute, 8)
 
 
+@sensitive_variables()
 @transaction.atomic
 def verify_factor(user, code, *, recovery=False):
     factor = Factor.objects.select_for_update().filter(user=user).first()

@@ -7,6 +7,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError
+from django.views.decorators.debug import sensitive_variables
 
 from shift_manager.accounts.models import User
 
@@ -17,6 +18,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("username")
 
+    @sensitive_variables()
     def handle(self, *args, **options):
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             raise CommandError("Use an interactive, private terminal.")

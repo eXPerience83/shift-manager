@@ -36,6 +36,8 @@ INSTALLED_APPS = [
     "shift_manager.queue",
 ]
 MIDDLEWARE = [
+    "shift_manager.error_reporting.private_post_reports",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "shift_manager.health.RecoveryGateMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -45,6 +47,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "shift_manager.accounts.sessions.MFASessionMiddleware",
 ]
+X_FRAME_OPTIONS = "DENY"
+DEFAULT_EXCEPTION_REPORTER_FILTER = "shift_manager.error_reporting.PrivatePostReporterFilter"
 AUTH_USER_MODEL = "accounts.User"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
