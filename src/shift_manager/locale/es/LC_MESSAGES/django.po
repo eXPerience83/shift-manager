@@ -664,3 +664,27 @@ msgstr "%(seconds)d s"
 
 msgid "- Select an option -"
 msgstr "- Selecciona una opción -"
+
+msgid "Today"
+msgstr "Hoy"
+
+msgid "Tomorrow"
+msgstr "Mañana"
+
+msgid "In 7 days"
+msgstr "En 7 días"
+
+msgid "In 15 days"
+msgstr "En 15 días"
+
+msgid "Select follow-up before choosing a contact date."
+msgstr "Marca el seguimiento antes de elegir una fecha de contacto."
+
+msgid "Contact date shortcuts"
+msgstr "Atajos de fecha de contacto"
+
+msgid "All pending follow-ups"
+msgstr "Todos los seguimientos pendientes"
+
+msgid "Unscheduled follow-ups"
+msgstr "Seguimientos sin programar"

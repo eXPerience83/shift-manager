@@ -26,6 +26,7 @@
     {% csrf_token %}
     {% if follow_up_form.next_contact %}
       {{ follow_up_form.as_p }}
+      {% include 'queue/contact_date_choices.html' %}
       <button class="button primary" type="submit" name="action" value="reschedule">{% translate "Save contact date" %}</button>
     {% endif %}
     <button class="button" type="submit" name="action" value="resolve" formnovalidate>{% translate "Mark follow-up resolved" %}</button>

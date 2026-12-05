@@ -1,5 +1,7 @@
 """Exercise optional closure and the personal-data boundary through the actual views."""
 
+from datetime import UTC, datetime
+
 import pytest
 from cryptography.fernet import Fernet
 from django.db import DatabaseError, connection
@@ -277,6 +279,41 @@ def test_search_uses_only_visible_customer_details_on_own_closures(scenario):
 
 
 @pytest.mark.django_db
+def test_contact_date_validation_and_store_local_shortcuts(scenario, monkeypatch):
+    store, _, actor, _ = scenario
+    store.timezone_name = "America/Los_Angeles"
+    store.save(update_fields=["timezone_name"])
+    client = sign_in(actor)
+    ticket = enqueue(actor, store.pk)
+    intervention = start_service(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    monkeypatch.setattr(
+        "shift_manager.queue.details.timezone.localdate",
+        lambda *, timezone: datetime(2028, 3, 1, 1, tzinfo=UTC).astimezone(timezone).date(),
+    )
+    page = client.get(close, secure=True)
+    assert b'type="date" name="next_contact"' in page.content
+    assert b'data-contact-date="2028-02-29"' in page.content
+    assert b'data-contact-date="2028-03-01"' in page.content
+    assert b'data-contact-date="2028-03-07"' in page.content
+    assert b'data-contact-date="2028-03-15"' in page.content
+    assert client.post(close, {"next_contact": "2028-02-29"}, secure=True).status_code == 400
+    assert (
+        client.post(
+            close, {"follow_up": "on", "next_contact": "2027-02-29"}, secure=True
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            close, {"follow_up": "on", "next_contact": "2028-02-29"}, secure=True
+        ).status_code
+        == 302
+    )
+    assert ticket.details.next_contact.isoformat() == "2028-02-29"
+
+
+@pytest.mark.django_db
 def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(scenario):
     store, _, actor, colleague = scenario
     client = sign_in(actor)
@@ -290,12 +327,15 @@ def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(
     )
     detail = reverse("my-visit", args=[store.pk, intervention.pk])
     pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
+    unscheduled = pending + "&unscheduled=1"
+    assert detail.encode() in client.get(unscheduled, secure=True).content
     reschedule = {"action": "reschedule", "next_contact": "2027-01-19"}
     assert unauthorized.post(detail, reschedule, secure=True).status_code == 404
     assert client.post(detail, {**reschedule, "next_contact": "99"}, secure=True).status_code == 400
     assert client.post(detail, reschedule, secure=True).status_code == 302
     assert ticket.details.next_contact.isoformat() == "2027-01-19"
     assert detail.encode() in client.get(pending, secure=True).content
+    assert detail.encode() not in client.get(unscheduled, secure=True).content
 
     organization = store.organization
     organization.hidden_visit_fields = ["next_contact"]

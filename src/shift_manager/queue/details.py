@@ -1,5 +1,6 @@
 """Capture optional visit data separately from the authorized queue workflow."""
 
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from django import forms
@@ -43,6 +44,20 @@ FIELD_LABELS = {
 }
 
 
+def contact_date_widget():
+    return forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+
+
+def contact_date_choices(store):
+    today = timezone.localdate(timezone=ZoneInfo(store.timezone_name))
+    return (
+        (_("Today"), today),
+        (_("Tomorrow"), today + timedelta(days=1)),
+        (_("In 7 days"), today + timedelta(days=7)),
+        (_("In 15 days"), today + timedelta(days=15)),
+    )
+
+
 class VisitCategoryField(forms.ModelChoiceField):
     def label_from_instance(self, obj):
         return obj.display_name
@@ -59,7 +74,7 @@ class VisitForm(forms.ModelForm):
         labels = FIELD_LABELS
         widgets = {
             "notes": forms.Textarea(attrs={"rows": 3}),
-            "next_contact": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "next_contact": contact_date_widget(),
         }
 
     def __init__(self, *args, organization, writing=False, **kwargs):
@@ -74,6 +89,8 @@ class VisitForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if "follow_up" in self.fields and data.get("next_contact") and not data.get("follow_up"):
+            self.add_error("next_contact", _("Select follow-up before choosing a contact date."))
         if (
             data.get("document_type") == VisitDetails.DocumentType.CIF
             and data.get("customer_type") != VisitDetails.CustomerType.BUSINESS
@@ -95,7 +112,7 @@ class FollowUpForm(forms.Form):
     next_contact = forms.DateField(
         label=FIELD_LABELS["next_contact"],
         required=False,
-        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        widget=contact_date_widget(),
     )
 
     def __init__(self, *args, hidden, **kwargs):
@@ -232,6 +249,9 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             "store": store,
             "ticket": active.entry,
             "form": form,
+            "contact_date_choices": contact_date_choices(store)
+            if "next_contact" in form.fields
+            else (),
             "show_category": "category" not in organization.hidden_visit_fields,
             "language_return_url": reverse(
                 "close-visit-details", args=[location_id, entry_id, interaction_id]
@@ -276,12 +296,16 @@ def _my_visits(request, location_id, interaction_id):
     context = {"store": store, "store_timezone": ZoneInfo(store.timezone_name)}
     if interaction_id is None:
         pending = "follow_up" not in hidden and request.GET.get("pending") == "1"
+        show_next_contact = pending and "next_contact" not in hidden
+        unscheduled = show_next_contact and request.GET.get("unscheduled") == "1"
         if pending:
             interventions = interventions.filter(
                 transferred=False,
                 entry__details__follow_up=True,
                 entry__details__privacy=VisitDetails.Privacy.ORDINARY,
             ).select_related("entry__details")
+        if unscheduled:
+            interventions = interventions.filter(entry__details__next_contact__isnull=True)
         fields = [
             name
             for name in ("customer_name", "document_number", "phone", "email")
@@ -303,6 +327,11 @@ def _my_visits(request, location_id, interaction_id):
                 matches, transferred=False, entry__details__privacy=VisitDetails.Privacy.ORDINARY
             ).select_related("entry__details")
         pages = Paginator(interventions.order_by("-ended_at", "-pk"), 25)
+        list_url = reverse("my-visits", args=[store.pk])
+        if pending:
+            list_url += "?pending=1"
+        if unscheduled:
+            list_url += "&unscheduled=1"
         context.update(
             page=pages.get_page((request.POST if searching else request.GET).get("page")),
             pending=pending,
@@ -310,7 +339,9 @@ def _my_visits(request, location_id, interaction_id):
             search=search,
             searching=searching,
             show_customer_name=searching and "customer_name" in fields,
-            show_next_contact=pending and "next_contact" not in hidden,
+            show_next_contact=show_next_contact,
+            unscheduled=unscheduled,
+            list_url=list_url,
             export_form=(
                 None
                 if VisitExportRestriction.denies(store.organization_id, store.pk, request.user.pk)
@@ -381,6 +412,9 @@ def _my_visits(request, location_id, interaction_id):
         intervention=selected,
         detail_values=values,
         follow_up_form=follow_up_form,
+        contact_date_choices=(
+            contact_date_choices(store) if follow_up_form and follow_up_form.next_contact else ()
+        ),
         show_category="category" not in hidden,
     )
     return render(request, "queue/my_visit.html", context, status=status)

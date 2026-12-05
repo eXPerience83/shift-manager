@@ -9,6 +9,13 @@
   {% if show_follow_up %}
     {% if pending %}
       <a href="{% url 'my-visits' store.pk %}">{% translate "All completed interventions" %}</a>
+      {% if show_next_contact %}
+        {% if unscheduled %}
+          <a href="?pending=1">{% translate "All pending follow-ups" %}</a>
+        {% else %}
+          <a href="?pending=1&amp;unscheduled=1">{% translate "Unscheduled follow-ups" %}</a>
+        {% endif %}
+      {% endif %}
     {% else %}
       <a href="?pending=1">{% translate "Follow-up pending" %}</a>
     {% endif %}
@@ -16,12 +23,12 @@
 </header>
 {% if search %}
 <section class="panel">
-  <form id="visit-search" method="post" action="{% url 'my-visits' store.pk %}{% if pending %}?pending=1{% endif %}" class="stack">
+  <form id="visit-search" method="post" action="{{ list_url }}" class="stack">
     {% csrf_token %}
     {{ search.as_p }}
     <button class="button" type="submit">{% translate "Search visits" %}</button>
     {% if searching %}
-      <a href="{% url 'my-visits' store.pk %}{% if pending %}?pending=1{% endif %}">{% translate "Clear search" %}</a>
+      <a href="{{ list_url }}">{% translate "Clear search" %}</a>
     {% endif %}
   </form>
 </section>
@@ -54,8 +61,8 @@
     {% if page.has_previous %}<button class="button" type="submit" form="visit-search" name="page" value="{{ page.previous_page_number }}">{% translate "Previous" %}</button>{% endif %}
     {% if page.has_next %}<button class="button" type="submit" form="visit-search" name="page" value="{{ page.next_page_number }}">{% translate "Next" %}</button>{% endif %}
   {% else %}
-  {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if pending %}&amp;pending=1{% endif %}">{% translate "Previous" %}</a>{% endif %}
-  {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if pending %}&amp;pending=1{% endif %}">{% translate "Next" %}</a>{% endif %}
+    {% if page.has_previous %}<a href="{{ list_url }}{% if pending %}&amp;{% else %}?{% endif %}page={{ page.previous_page_number }}">{% translate "Previous" %}</a>{% endif %}
+    {% if page.has_next %}<a href="{{ list_url }}{% if pending %}&amp;{% else %}?{% endif %}page={{ page.next_page_number }}">{% translate "Next" %}</a>{% endif %}
   {% endif %}
 </nav>
 {% endif %}

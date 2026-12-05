@@ -328,6 +328,19 @@ if (visitForm) {
   }
 }
 
+for (const choices of document.querySelectorAll("[data-contact-date-choices]")) {
+  const form = choices.closest("form");
+  const date = form.elements.next_contact;
+  for (const button of choices.querySelectorAll("[data-contact-date]")) {
+    button.addEventListener("click", () => {
+      date.value = button.dataset.contactDate;
+      if (form.elements.follow_up) form.elements.follow_up.checked = true;
+      date.focus();
+    });
+  }
+  choices.hidden = false;
+}
+
 const restrictionForm = document.querySelector("[data-export-scope]");
 if (restrictionForm) {
   const scope = restrictionForm.elements.scope;

@@ -1,0 +1,6 @@
+{% load i18n %}
+<div class="actions" data-contact-date-choices role="group" aria-label="{% translate 'Contact date shortcuts' %}" hidden>
+  {% for label, day in contact_date_choices %}
+    <button class="button" type="button" data-contact-date="{{ day|date:'Y-m-d' }}">{{ label }}</button>
+  {% endfor %}
+</div>
