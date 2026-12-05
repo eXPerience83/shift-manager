@@ -1,7 +1,5 @@
 """Exercise optional closure and the personal-data boundary through the actual views."""
 
-from datetime import UTC, datetime
-
 import pytest
 from cryptography.fernet import Fernet
 from django.db import DatabaseError, connection
@@ -279,7 +277,7 @@ def test_search_uses_only_visible_customer_details_on_own_closures(scenario):
 
 
 @pytest.mark.django_db
-def test_contact_date_validation_and_store_local_shortcuts(scenario, monkeypatch):
+def test_contact_date_validation_and_store_local_shortcuts(scenario):
     store, _, actor, _ = scenario
     store.timezone_name = "America/Los_Angeles"
     store.save(update_fields=["timezone_name"])
@@ -287,16 +285,11 @@ def test_contact_date_validation_and_store_local_shortcuts(scenario, monkeypatch
     ticket = enqueue(actor, store.pk)
     intervention = start_service(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
-    monkeypatch.setattr(
-        "shift_manager.queue.details.timezone.localdate",
-        lambda *, timezone: datetime(2028, 3, 1, 1, tzinfo=UTC).astimezone(timezone).date(),
-    )
     page = client.get(close, secure=True)
     assert b'type="date" name="next_contact"' in page.content
-    assert b'data-contact-date="2028-02-29"' in page.content
-    assert b'data-contact-date="2028-03-01"' in page.content
-    assert b'data-contact-date="2028-03-07"' in page.content
-    assert b'data-contact-date="2028-03-15"' in page.content
+    assert b'data-contact-date-choices="America/Los_Angeles"' in page.content
+    for offset in (0, 1, 7, 15):
+        assert b'data-contact-date="%d"' % offset in page.content
     assert client.post(close, {"next_contact": "2028-02-29"}, secure=True).status_code == 400
     assert (
         client.post(

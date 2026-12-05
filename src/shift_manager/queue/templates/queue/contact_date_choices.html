@@ -1,6 +1,7 @@
 {% load i18n %}
-<div class="actions" data-contact-date-choices role="group" aria-label="{% translate 'Contact date shortcuts' %}" hidden>
-  {% for label, day in contact_date_choices %}
-    <button class="button" type="button" data-contact-date="{{ day|date:'Y-m-d' }}">{{ label }}</button>
-  {% endfor %}
+<div class="actions" data-contact-date-choices="{{ store.timezone_name }}" role="group" aria-label="{% translate 'Contact date shortcuts' %}" hidden>
+  <button class="button" type="button" data-contact-date="0">{% translate "Today" %}</button>
+  <button class="button" type="button" data-contact-date="1">{% translate "Tomorrow" %}</button>
+  <button class="button" type="button" data-contact-date="7">{% translate "In 7 days" %}</button>
+  <button class="button" type="button" data-contact-date="15">{% translate "In 15 days" %}</button>
 </div>

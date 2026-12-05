@@ -1,6 +1,5 @@
 """Capture optional visit data separately from the authorized queue workflow."""
 
-from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from django import forms
@@ -46,16 +45,6 @@ FIELD_LABELS = {
 
 def contact_date_widget():
     return forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
-
-
-def contact_date_choices(store):
-    today = timezone.localdate(timezone=ZoneInfo(store.timezone_name))
-    return (
-        (_("Today"), today),
-        (_("Tomorrow"), today + timedelta(days=1)),
-        (_("In 7 days"), today + timedelta(days=7)),
-        (_("In 15 days"), today + timedelta(days=15)),
-    )
 
 
 class VisitCategoryField(forms.ModelChoiceField):
@@ -249,9 +238,6 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             "store": store,
             "ticket": active.entry,
             "form": form,
-            "contact_date_choices": contact_date_choices(store)
-            if "next_contact" in form.fields
-            else (),
             "show_category": "category" not in organization.hidden_visit_fields,
             "language_return_url": reverse(
                 "close-visit-details", args=[location_id, entry_id, interaction_id]
@@ -401,11 +387,6 @@ def _my_visits(request, location_id, interaction_id):
         intervention=selected,
         detail_values=values,
         follow_up_form=follow_up_form,
-        contact_date_choices=(
-            contact_date_choices(store)
-            if follow_up_form is not None and "next_contact" in follow_up_form.fields
-            else ()
-        ),
         show_category="category" not in hidden,
     )
     return render(request, "queue/my_visit.html", context, status=status)
