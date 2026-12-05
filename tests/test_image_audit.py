@@ -239,7 +239,10 @@ class ImageAuditTests(unittest.TestCase):
             with (
                 patch("scripts.check_image_audit.POLICY", policy_path),
                 patch("scripts.check_image_audit.LICENSE_POLICY", license_path),
-                patch("scripts.check_image_audit.PYTHON_LICENSE_POLICY", python_path),
+                patch(
+                    "scripts.check_image_audit.load_python_inventory",
+                    return_value=json.loads(python_path.read_text()),
+                ),
             ):
                 with redirect_stdout(io.StringIO()) as output:
                     main([directory, "--private-ci"], today=date(2026, 12, 1))
