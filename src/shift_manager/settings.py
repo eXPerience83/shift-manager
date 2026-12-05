@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "shift_manager.queue",
 ]
 MIDDLEWARE = [
+    "shift_manager.error_reporting.private_post_reports",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "shift_manager.health.RecoveryGateMiddleware",

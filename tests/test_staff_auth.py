@@ -62,6 +62,23 @@ def test_sign_in_exception_report_redacts_password_in_nested_django_frames(staff
 
 
 @pytest.mark.django_db
+def test_sign_in_exception_report_redacts_password_before_view_runs(staff, monkeypatch, settings):
+    def fail_session_load(self):
+        raise RuntimeError("Synthetic session load failure")
+
+    monkeypatch.setattr("django.contrib.sessions.backends.db.SessionStore.load", fail_session_load)
+    client = Client(raise_request_exception=False)
+    client.cookies[settings.SESSION_COOKIE_NAME] = "a" * 32
+    response = begin(client, staff)
+    assert response.status_code == 500
+    report = ExceptionReporter(response.wsgi_request, *response.exc_info)
+    plain = report.get_traceback_text()
+    assert "Synthetic session load failure" in plain
+    assert "password = '********************'" in plain
+    assert staff[1] not in report.get_traceback_html()
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("recovery", [False, True])
 def test_factor_exception_report_redacts_post_codes_and_decrypted_seed(
     staff, monkeypatch, recovery
