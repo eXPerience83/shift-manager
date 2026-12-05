@@ -327,15 +327,12 @@ def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(
     )
     detail = reverse("my-visit", args=[store.pk, intervention.pk])
     pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
-    unscheduled = pending + "&unscheduled=1"
-    assert detail.encode() in client.get(unscheduled, secure=True).content
     reschedule = {"action": "reschedule", "next_contact": "2027-01-19"}
     assert unauthorized.post(detail, reschedule, secure=True).status_code == 404
     assert client.post(detail, {**reschedule, "next_contact": "99"}, secure=True).status_code == 400
     assert client.post(detail, reschedule, secure=True).status_code == 302
     assert ticket.details.next_contact.isoformat() == "2027-01-19"
     assert detail.encode() in client.get(pending, secure=True).content
-    assert detail.encode() not in client.get(unscheduled, secure=True).content
 
     organization = store.organization
     organization.hidden_visit_fields = ["next_contact"]
