@@ -1,12 +1,16 @@
 """Negative cases for the exact dependency admission gate."""
 
 import copy
+import hashlib
 import json
 import tomllib
 import unittest
+from email.message import Message
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
-from scripts.check_dependency_licenses import check_lock
+from scripts.check_dependency_licenses import candidate_inventory, check_installed, check_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,8 +33,10 @@ class DependencyLicenseTests(unittest.TestCase):
     def test_unreviewed_version(self):
         lock = copy.deepcopy(self.lock)
         next(p for p in lock["package"] if p["name"] == "django")["version"] = "0.0.1"
+        policy = copy.deepcopy(self.policy)
+        next(p for p in policy["packages"] if p["name"] == "django").pop("notice_sha256", None)
         with self.assertRaisesRegex(ValueError, "Unreviewed version"):
-            check_lock(lock, self.policy)
+            check_lock(lock, policy)
 
     def test_unknown_license(self):
         policy = copy.deepcopy(self.policy)
@@ -43,3 +49,79 @@ class DependencyLicenseTests(unittest.TestCase):
         policy["packages"] = [p for p in policy["packages"] if p["name"] != "ruff"]
         with self.assertRaisesRegex(ValueError, "Unreviewed or stale package"):
             check_lock(self.lock, policy)
+
+    def test_known_spdx_refresh_and_transitive_inventory(self):
+        lock = copy.deepcopy(self.lock)
+        policy = copy.deepcopy(self.policy)
+        for name in ("cryptography", "packaging"):
+            entry = next(p for p in policy["packages"] if p["name"] == name)
+            entry["notice_sha256"] = dict.fromkeys(entry["metadata"]["files"], "a" * 64)
+            next(p for p in lock["package"] if p["name"] == name)["version"] = "999.0.0"
+        inventory = candidate_inventory(lock, policy)
+        for name in ("cryptography", "packaging"):
+            entry = next(p for p in inventory["packages"] if p["name"] == name)
+            self.assertEqual(entry["version"], "999.0.0")
+            self.assertNotEqual(entry["reviewed_version"], entry["version"])
+            self.assertEqual(entry["source"], f"https://pypi.org/project/{name}/999.0.0/")
+        self.assertEqual(inventory, candidate_inventory(lock, policy))
+        self.assertNotEqual(policy["packages"], inventory["packages"])
+
+    def test_exception_and_legacy_versions_remain_pinned(self):
+        for name in ("psycopg", "sqlparse", "tzdata"):
+            with self.subTest(name=name):
+                lock = copy.deepcopy(self.lock)
+                next(p for p in lock["package"] if p["name"] == name)["version"] = "999.0.0"
+                with self.assertRaisesRegex(ValueError, "Unreviewed version"):
+                    check_lock(lock, self.policy)
+
+    def test_unreviewed_registry_and_scope(self):
+        lock = copy.deepcopy(self.lock)
+        next(p for p in lock["package"] if p["name"] == "django")["source"] = {
+            "registry": "https://example.invalid/simple"
+        }
+        with self.assertRaisesRegex(ValueError, "Unreviewed source"):
+            check_lock(lock, self.policy)
+        policy = copy.deepcopy(self.policy)
+        next(p for p in policy["packages"] if p["name"] == "django")["scope"] = "dev"
+        with self.assertRaisesRegex(ValueError, "Scope changed"):
+            check_lock(self.lock, policy)
+
+    def test_installed_refresh_requires_exact_metadata_and_notice_bytes(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "example-2.dist-info" / "licenses" / "LICENSE"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"synthetic reviewed notice")
+            m = Message()
+            m["Name"] = "example"
+            m["License-Expression"] = "MIT"
+            m["License-File"] = "LICENSE"
+            dist = SimpleNamespace(
+                metadata=m,
+                version="2",
+                files=[path.relative_to(root)],
+                locate_file=lambda relative: root / relative,
+            )
+            entry = {
+                "version": "2",
+                "metadata": {
+                    "expression": "MIT",
+                    "license": None,
+                    "classifiers": [],
+                    "files": ["LICENSE"],
+                },
+                "notice_sha256": {"LICENSE": hashlib.sha256(path.read_bytes()).hexdigest()},
+            }
+            reviewed = {"example": entry}
+            self.assertEqual(
+                check_installed(reviewed, {"example"}, [dist])["example"]["version"], "2"
+            )
+            path.write_bytes(b"changed terms")
+            with self.assertRaisesRegex(ValueError, "notice content differs"):
+                check_installed(reviewed, {"example"}, [dist])
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing or ambiguous installed license file"):
+                check_installed(reviewed, {"example"}, [dist])
+            m.replace_header("License-Expression", "GPL-3.0-only")
+            with self.assertRaisesRegex(ValueError, "metadata differs"):
+                check_installed(reviewed, {"example"}, [dist])
