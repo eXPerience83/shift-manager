@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 PYPI = "https://pypi.org/simple"
 
 
-
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -58,7 +57,10 @@ def version_refresh_allowed(entry):
         and bool(observed["files"])
         and isinstance(hashes, dict)
         and set(hashes) == set(observed["files"])
-        and all(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) for value in hashes.values())
+        and all(
+            isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
+            for value in hashes.values()
+        )
     )
 
 
@@ -93,12 +95,6 @@ def check_lock(lock, policy):
         )
         require(package["source"] == {"registry": PYPI}, f"Unreviewed source: {name}")
         require(entry["scope"] == ("runtime" if name in runtime else "dev"), f"Scope changed: {name}")
-        if "notice_sha256" in entry:
-            require(version_refresh_allowed(entry), f"Invalid notice baseline: {name}")
-        require(
-            version == entry["version"] or version_refresh_allowed(entry),
-            f"Unreviewed version: {name}: reviewed={entry['version']}, locked={version}",
-        )
         expression = entry["license"]
         exception = (
             name == "psycopg"
@@ -107,6 +103,12 @@ def check_lock(lock, policy):
             and entry.get("exception")
         )
         require(expression in policy["allowed_expressions"] or exception, f"License denied: {name}")
+        if "notice_sha256" in entry:
+            require(version_refresh_allowed(entry), f"Invalid notice baseline: {name}")
+        require(
+            version == entry["version"] or version_refresh_allowed(entry),
+            f"Unreviewed version: {name}: reviewed={entry['version']}, locked={version}",
+        )
         observed = entry["metadata"]
         if observed is not None and observed["expression"] is not None:
             require(observed["expression"] == expression, f"License expression differs: {name}")
@@ -162,7 +164,9 @@ def check_installed(reviewed, expected, distributions):
                 if str(path).endswith(("/licenses/" + filename, ".dist-info/" + filename))
                 and dist.locate_file(path).is_file()
             ]
-            require(len(paths) == 1, f"Missing or ambiguous installed license file: {name}: {filename}")
+            require(
+                len(paths) == 1, f"Missing or ambiguous installed license file: {name}: {filename}"
+            )
             hashes[filename] = hashlib.sha256(paths[0].read_bytes()).hexdigest()
         if "notice_sha256" in entry:
             require(
@@ -190,7 +194,9 @@ def main():
     print("LOCKED_NOTICE_EVIDENCE:", json.dumps(notices, sort_keys=True))
     for name, entry in sorted(reviewed.items()):
         if entry["version"] != entry["reviewed_version"] and name in expected:
-            print(f"VERSION REVIEW REQUIRED: {name}: {entry['reviewed_version']} -> {entry['version']}")
+            print(
+                f"VERSION REVIEW REQUIRED: {name}: {entry['reviewed_version']} -> {entry['version']}"
+            )
     print(f"License admission: {args.scope}: {len(expected)} installed distributions verified")
 
 

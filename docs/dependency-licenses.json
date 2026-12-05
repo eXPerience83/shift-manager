@@ -38,6 +38,9 @@
         "files": [
           "LICENSE"
         ]
+      },
+      "notice_sha256": {
+        "LICENSE": "5ba24ddc57067f9249add644c3afc41a5d6dc37e23433ef759d95df370b0af63"
       }
     },
     {
@@ -63,6 +66,11 @@
           "LICENSE.APACHE",
           "LICENSE.BSD"
         ]
+      },
+      "notice_sha256": {
+        "LICENSE": "3e0c7c091a948b82533ba98fd7cbb40432d6f1a9acbf85f5922d2f99a93ae6bb",
+        "LICENSE.APACHE": "aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe",
+        "LICENSE.BSD": "602c4c7482de6479dd2e9793cda275e5e63d773dacd1eca689232ab7008fb4fb"
       }
     },
     {
@@ -80,6 +88,11 @@
           "LICENSE.python",
           "AUTHORS"
         ]
+      },
+      "notice_sha256": {
+        "AUTHORS": "3a52477b64dda8accb17b4b23610a3a1a1f21c0059262fc8cffb02c4dd2fbe3e",
+        "LICENSE": "b846415d1b514e9c1dff14a22deb906d794bc546ca6129f950a18cd091e2a669",
+        "LICENSE.python": "765e2b1e339fef8d3e9f12892e7e072a8be309996a0be43ffc5796398ec4e7d4"
       }
     },
     {
@@ -95,6 +108,9 @@
         "files": [
           "LICENSE"
         ]
+      },
+      "notice_sha256": {
+        "LICENSE": "1457e30a8f71334f34f241b9f267e7f5556544937bc2c1751bc58b52250c0543"
       }
     },
     {
@@ -110,6 +126,9 @@
         "files": [
           "LICENSE"
         ]
+      },
+      "notice_sha256": {
+        "LICENSE": "3409fa91f7ace557894632676656e32264fe5ef7581535725dc9a23774551bd4"
       }
     },
     {
@@ -127,6 +146,11 @@
           "LICENSE.APACHE",
           "LICENSE.BSD"
         ]
+      },
+      "notice_sha256": {
+        "LICENSE": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48",
+        "LICENSE.APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+        "LICENSE.BSD": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"
       }
     },
     {
@@ -175,6 +199,9 @@
         "files": [
           "LICENSE"
         ]
+      },
+      "notice_sha256": {
+        "LICENSE": "0a9e78156ae8b96caf1b4f11ac2df424b83de29736f9e757630548a6272fdf90"
       }
     },
     {
@@ -191,6 +218,10 @@
           "AUTHORS",
           "LICENSE"
         ]
+      },
+      "notice_sha256": {
+        "AUTHORS": "71a83872ad82f57be692cf827e048e2cd51d45169cfa1ea3f28706d97a872c0f",
+        "LICENSE": "a9d66f1d526df02e29dce73436d34e56e8632f46c275bbdffc70569e882f9f17"
       }
     },
     {
@@ -206,6 +237,9 @@
         "files": [
           "LICENSE"
         ]
+      },
+      "notice_sha256": {
+        "LICENSE": "be5964e73ece3de8302aba92ab0a6a258fc0f2e2c03c23ee481fdf6685f7de8c"
       }
     },
     {
@@ -221,6 +255,9 @@
         "files": [
           "LICENSE"
         ]
+      },
+      "notice_sha256": {
+        "LICENSE": "ca836a5f9ecca3b2f350230faa20a48fb8b145653b5568d784862df864706b9b"
       }
     },
     {
@@ -254,6 +291,9 @@
         "files": [
           "LICENSE"
         ]
+      },
+      "notice_sha256": {
+        "LICENSE": "2597d854122b77ddc71971564ca2350a37608575ce324adc5650a2b2051c8f18"
       }
     },
     {

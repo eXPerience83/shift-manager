@@ -6,11 +6,11 @@ import json
 import tomllib
 import unittest
 from email.message import Message
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from pathlib import Path
 
-from scripts.check_dependency_licenses import candidate_inventory, check_lock, check_installed
+from scripts.check_dependency_licenses import candidate_inventory, check_installed, check_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,8 +33,10 @@ class DependencyLicenseTests(unittest.TestCase):
     def test_unreviewed_version(self):
         lock = copy.deepcopy(self.lock)
         next(p for p in lock["package"] if p["name"] == "django")["version"] = "0.0.1"
+        policy = copy.deepcopy(self.policy)
+        next(p for p in policy["packages"] if p["name"] == "django").pop("notice_sha256", None)
         with self.assertRaisesRegex(ValueError, "Unreviewed version"):
-            check_lock(lock, self.policy)
+            check_lock(lock, policy)
 
     def test_unknown_license(self):
         policy = copy.deepcopy(self.policy)
@@ -111,7 +113,9 @@ class DependencyLicenseTests(unittest.TestCase):
                 "notice_sha256": {"LICENSE": hashlib.sha256(path.read_bytes()).hexdigest()},
             }
             reviewed = {"example": entry}
-            self.assertEqual(check_installed(reviewed, {"example"}, [dist])["example"]["version"], "2")
+            self.assertEqual(
+                check_installed(reviewed, {"example"}, [dist])["example"]["version"], "2"
+            )
             path.write_bytes(b"changed terms")
             with self.assertRaisesRegex(ValueError, "notice content differs"):
                 check_installed(reviewed, {"example"}, [dist])

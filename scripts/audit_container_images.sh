@@ -19,6 +19,7 @@ fi
 
 readonly scanner="ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
 readonly root="${RUNNER_TEMP:?}/shift-container-audit"
+readonly repo_root="$(git rev-parse --show-toplevel)"
 mkdir -p "$root/images" "$root/cache" "$root/reports" "$root/tmp"
 trap 'rm -rf -- "$root/images" "$root/cache" "$root/tmp"' EXIT
 # License categories in Trivy 0.76 are config-file-only.
@@ -55,6 +56,16 @@ for service in app db; do
     image="$(docker inspect --format '{{.Image}}' "$container")"
   fi
   docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' "$image" > "$root/reports/$service-image.txt"
+  if [[ $service == app ]]; then
+    # Verify the exact installed runtime against the same candidate and notice policy.
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /app/.venv/bin/python \
+      --mount "type=bind,source=$repo_root/scripts/check_dependency_licenses.py,target=/audit/scripts/check_dependency_licenses.py,readonly" \
+      --mount "type=bind,source=$repo_root/uv.lock,target=/audit/uv.lock,readonly" \
+      --mount "type=bind,source=$repo_root/docs/dependency-licenses.json,target=/audit/docs/dependency-licenses.json,readonly" \
+      "$image" /audit/scripts/check_dependency_licenses.py runtime \
+      | tee "$root/reports/app-python-admission.txt"
+  fi
   # Capture the exact installed-to-source mapping from this same image; Trivy's
   # SrcVersion may omit a Debian source revision needed for primary evidence.
   printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\n' \
