@@ -50,10 +50,10 @@
     },
     {
       "name": "cryptography",
-      "version": "50.0.2",
+      "version": "51.0.0",
       "scope": "runtime",
       "license": "Apache-2.0 OR BSD-3-Clause",
-      "source": "https://pypi.org/project/cryptography/50.0.2/",
+      "source": "https://pypi.org/project/cryptography/51.0.0/",
       "metadata": {
         "expression": "Apache-2.0 OR BSD-3-Clause",
         "license": null,
