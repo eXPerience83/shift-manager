@@ -4,6 +4,7 @@
   --surface: #fff;
   --subtle: #edf2eb;
   --line: #cbd9ce;
+  --field-border: #62796b;
   --ink: #172b23;
   --muted: #4a6055;
   --accent: #14583e;
@@ -31,6 +32,7 @@
   --surface: #1c2d25;
   --subtle: #263a30;
   --line: #557061;
+  --field-border: #809c8b;
   --ink: #eef8ef;
   --muted: #b3c9b9;
   --accent: #a7e0b7;
@@ -48,6 +50,7 @@
     --surface: #1c2d25;
     --subtle: #263a30;
     --line: #557061;
+    --field-border: #809c8b;
     --ink: #eef8ef;
     --muted: #b3c9b9;
     --accent: #a7e0b7;
@@ -149,6 +152,9 @@ select {
   padding: 0.42rem 0.7rem;
   border-radius: 0.55rem;
   background: var(--surface);
+}
+:is(input:not([type="checkbox"], [type="hidden"]), select) {
+  border-color: var(--field-border);
 }
 button,
 .button {
@@ -513,6 +519,12 @@ main {
   background: var(--tint);
   color: var(--accent);
 }
+.ticket-info .status {
+  grid-column: 3;
+}
+.ticket-info .ticket-wait {
+  grid-column: 4;
+}
 .location-list {
   display: grid;
   gap: 0.65rem;
@@ -653,7 +665,7 @@ main {
   font: inherit;
   color: inherit;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-border);
   padding: 0.42rem 0.7rem;
   border-radius: 0.55rem;
 }

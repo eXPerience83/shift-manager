@@ -112,11 +112,14 @@ async function measureStores(page, context, origin, rounds, concurrency) {
 async function assertOfflineQueue(page, queueUrl) {
   const offline = await page.goto(queueUrl);
   assert.equal(offline.status(), 503);
-  assert.equal(
-    // biome-ignore lint/performance/useDomNodeTextContent: Assert the text rendered to users.
-    (await page.locator("body").innerText()).trim(),
+  assert.match(offline.headers()["cache-control"], /(?:^|,\s*)no-store(?:,|$)/);
+  assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  assert.deepEqual(await page.locator("main p").allTextContents(), [
     "You are offline. Reconnect and reload Shift Manager.",
-  );
+    "No tienes conexión. Conéctate y vuelve a cargar Shift Manager.",
+  ]);
+  assert.equal(await page.locator("main p").last().getAttribute("lang"), "es");
+  assert.equal(await page.locator("form").count(), 0);
 }
 
 async function signIn(page, origin, { username, password, seed, recovery }) {
@@ -563,10 +566,10 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v10/icon-192.png",
-        "/assets/v10/icon-512.png",
-        "/assets/v10/shell.css",
-        "/assets/v10/shell.js",
+        "/assets/v11/icon-192.png",
+        "/assets/v11/icon-512.png",
+        "/assets/v11/shell.css",
+        "/assets/v11/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);

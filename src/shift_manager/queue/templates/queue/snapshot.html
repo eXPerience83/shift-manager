@@ -21,7 +21,7 @@
               <div>
                 <strong class="number">#{{ ticket.number }}</strong>
                 <span class="status serving">{% translate "In service" %}</span>
-                {% if ticket.service_category_id %}<p class="muted">{{ ticket.get_category_display }}</p>{% endif %}
+                {% if show_category and ticket.service_category_id %}<p class="muted">{{ ticket.get_category_display }}</p>{% endif %}
                 {% include "queue/wait.html" with until=ticket.first_service_at %}
               </div>
               <div class="visit-actions">
@@ -60,7 +60,7 @@
       <h2 id="next">{% translate "Next in queue" %}</h2>
       {% if next_ticket %}
         <p class="next-number number">#{{ next_ticket.number }}</p>
-        {% if next_ticket.service_category_id %}<p>{{ next_ticket.get_category_display }}</p>{% endif %}
+        {% if show_category and next_ticket.service_category_id %}<p>{{ next_ticket.get_category_display }}</p>{% endif %}
         {% include "queue/wait.html" with ticket=next_ticket until=captured_at highlight=True %}
       {% else %}
         <p>{% translate "No tickets are waiting." %}</p>
@@ -102,7 +102,7 @@
       {% if can_create %}
         <form class="add-ticket actions" method="post" data-queue-write>
           {% csrf_token %}
-          {% if can_choose_category %}<label for="category">{% translate "Category (optional)" %}</label>
+          {% if show_category %}<label for="category">{% translate "Category (optional)" %}</label>
           <select id="category" name="category" data-queue-focus="category">
             <option value="">{% translate "No category" %}</option>
             {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
@@ -117,7 +117,9 @@
           <li>
             <div class="ticket-info">
               <strong class="number">#{{ ticket.number }}</strong>
-              <span class="muted category">{{ ticket.get_category_display|default:"—" }}</span>
+              {% if show_category %}
+                <span class="muted category">{{ ticket.get_category_display|default:"—" }}</span>
+              {% endif %}
               {% if show_absent %}
                 <span class="status">{% translate "Absent" %}</span>
               {% elif ticket.active_agent_id %}
