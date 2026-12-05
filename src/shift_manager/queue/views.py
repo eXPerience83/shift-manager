@@ -7,6 +7,7 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db import DatabaseError
 from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -17,6 +18,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.accounts.permissions import locations_for
+from shift_manager.queue.follow_up import reminder
 from shift_manager.queue.models import QueueEntry, QueueEvent, ServiceCategory
 from shift_manager.queue.service import (
     QUEUE_CREATE_ROLES,
@@ -96,6 +98,12 @@ def location_queue(request, location_id):
             status, problem = 400, gettext("Check the ticket and category, then try again.")
 
     context = _queue_context(request, store, entries)
+    if context["can_serve"]:
+        try:
+            context["reminder"] = reminder(request, store.pk)
+        except DatabaseError:
+            # A count timeout must leave the operational queue usable.
+            context["reminder"] = None
     context["problem"] = problem
     context["queue_diagnostics"] = settings.QUEUE_DIAGNOSTICS
     return render(request, "queue/location.html", context, status=status)

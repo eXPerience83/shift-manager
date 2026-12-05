@@ -13,6 +13,22 @@
      data-snapshot-url="{% url 'queue-snapshot' store.pk %}" hidden></div>
 {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
 
+{% if reminder %}
+  <div class="actions">
+    <a class="button" href="{% url 'my-visits' store.pk %}?pending=1">{% blocktranslate with count=reminder.total %}Follow-ups pending: {{ count }}{% endblocktranslate %}</a>
+  </div>
+  {% if reminder.show_notice %}
+    <aside class="panel actions" aria-label="{% translate 'Follow-up reminder' %}">
+      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=today">{% blocktranslate with count=reminder.due %}Due today: {{ count }}{% endblocktranslate %}</a>
+      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=overdue">{% blocktranslate with count=reminder.overdue %}Overdue: {{ count }}{% endblocktranslate %}</a>
+      <form method="post" action="{% url 'dismiss-follow-up-reminder' store.pk %}">
+        {% csrf_token %}
+        <button type="submit">{% translate "Dismiss for today" %}</button>
+      </form>
+    </aside>
+  {% endif %}
+{% endif %}
+
 {% include "queue/snapshot.html" %}
 {% if queue_diagnostics %}
 <details class="panel" data-queue-diagnostics

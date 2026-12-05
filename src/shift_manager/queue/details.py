@@ -21,6 +21,11 @@ from django.views.decorators.http import require_http_methods
 from shift_manager.accounts.models import LocationGrant, Organization, VisitExportRestriction
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
+from shift_manager.queue.follow_up import (
+    CONTACT_DATE,
+    ordinary_interventions,
+    pending_interventions,
+)
 from shift_manager.queue.models import (
     VISIT_PERSONAL_FIELDS,
     Interaction,
@@ -280,14 +285,25 @@ def _my_visits(request, location_id, interaction_id):
         entry__location=store, agent=request.user, ended_at__isnull=False
     ).select_related("entry__service_category")
     context = {"store": store, "store_timezone": ZoneInfo(store.timezone_name)}
+    now = timezone.now()
     if interaction_id is None:
-        pending = "follow_up" not in hidden and request.GET.get("pending") == "1"
+        pending = request.GET.get("pending") == "1"
+        if pending and "follow_up" in hidden:
+            raise Http404
+        show_next_contact = pending and "next_contact" not in hidden
+        period = request.GET.get("period", "") if show_next_contact else ""
+        today = now.astimezone(context["store_timezone"]).date()
+        date_filters = {
+            "today": {CONTACT_DATE: today},
+            "overdue": {f"{CONTACT_DATE}__lt": today},
+            "unscheduled": {f"{CONTACT_DATE}__isnull": True},
+        }
         if pending:
-            interventions = interventions.filter(
-                transferred=False,
-                entry__details__follow_up=True,
-                entry__details__privacy=VisitDetails.Privacy.ORDINARY,
+            interventions = pending_interventions(
+                interventions, store, organization, now
             ).select_related("entry__details")
+            if period in date_filters:
+                interventions = interventions.filter(**date_filters[period])
         fields = [
             name
             for name in ("customer_name", "document_number", "phone", "email")
@@ -305,10 +321,15 @@ def _my_visits(request, location_id, interaction_id):
             matches = Q()
             for field in fields:
                 matches |= Q(**{f"entry__details__{field}__icontains": term})
-            interventions = interventions.filter(
-                matches, transferred=False, entry__details__privacy=VisitDetails.Privacy.ORDINARY
-            ).select_related("entry__details")
+            if not pending:
+                interventions = ordinary_interventions(interventions, store, organization, now)
+            interventions = interventions.filter(matches).select_related("entry__details")
         pages = Paginator(interventions.order_by("-ended_at", "-pk"), 25)
+        list_url = reverse("my-visits", args=[store.pk])
+        if pending:
+            list_url += "?pending=1"
+        if period in date_filters:
+            list_url += f"&period={period}"
         context.update(
             page=pages.get_page((request.POST if searching else request.GET).get("page")),
             pending=pending,
@@ -316,7 +337,9 @@ def _my_visits(request, location_id, interaction_id):
             search=search,
             searching=searching,
             show_customer_name=searching and "customer_name" in fields,
-            show_next_contact=pending and "next_contact" not in hidden,
+            show_next_contact=show_next_contact,
+            period=period,
+            list_url=list_url,
             export_form=(
                 None
                 if VisitExportRestriction.denies(store.organization_id, store.pk, request.user.pk)
@@ -332,16 +355,17 @@ def _my_visits(request, location_id, interaction_id):
     selected = get_object_or_404(interventions, pk=interaction_id)
     values = []
     details = None
-    if not selected.transferred:
-        records = VisitDetails.objects.filter(
-            entry=selected.entry, privacy=VisitDetails.Privacy.ORDINARY
-        )
+    selected_query = interventions.filter(pk=selected.pk)
+    visible = ordinary_interventions(selected_query, store, organization, now)
+    eligible = pending_interventions(selected_query, store, organization, now)
+    if (eligible if writing else visible).exists():
+        records = VisitDetails.objects.filter(entry_id=selected.entry_id)
         if writing:
             records = records.select_for_update(no_key=True)
         details = records.first()
     follow_up_form = None
     status = 200
-    if details and details.follow_up and "follow_up" not in hidden:
+    if details and (writing or eligible.exists()):
         follow_up_form = FollowUpForm(
             request.POST if writing else None,
             hidden=hidden,

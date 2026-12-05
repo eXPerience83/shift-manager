@@ -25,6 +25,7 @@ from shift_manager.accounts.models import (
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.details import FIELD_LABELS, ExportDateForm, PrivateVisitReporter
+from shift_manager.queue.follow_up import closure_expired_through
 from shift_manager.queue.models import Interaction, VisitDetails
 from shift_manager.queue.reports import local_day_interventions
 from shift_manager.queue.service import _location
@@ -158,6 +159,14 @@ def export_my_visits(request, location_id):
         return HttpResponse(_("Choose a valid closure date."), status=400)
     day = filters.cleaned_data["day"]
     zone = ZoneInfo(store.timezone_name)
+    expired = (
+        closure_expired_through(
+            timezone.localdate(timezone=zone), organization.visit_retention_months
+        )
+        if organization.visit_retention_months
+        else None
+    )
+    include_details = expired is None or day > expired
     visits = (
         local_day_interventions(
             Interaction.objects.filter(
@@ -172,7 +181,7 @@ def export_my_visits(request, location_id):
                 VisitDetails.Privacy.BLOCKED,
             ]
         )
-        .select_related("entry__details", "entry__service_category")
+        .select_related("entry__details" if include_details else "entry")
         .order_by("ended_at", "pk")
     )
 
@@ -183,7 +192,7 @@ def export_my_visits(request, location_id):
     writer.writerow([_("Ticket"), _("Ended"), *(FIELD_LABELS[name] for name in fields)])
     for intervention in visits.iterator():
         entry = intervention.entry
-        details = getattr(entry, "details", None)
+        details = getattr(entry, "details", None) if include_details else None
         values = (
             entry.category_label if name == "category" else getattr(details, name, "")
             for name in fields
