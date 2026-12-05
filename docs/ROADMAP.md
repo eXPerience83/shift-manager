@@ -84,6 +84,7 @@ No dates or stable release numbers are committed yet.
 
 ## Current execution checkpoint
 
+- The independent audit's remaining R03–R08 corrections cover credential report filtering and framing (#8), queue category visibility, control contrast and bilingual offline navigation (#6, #7), and read-only build input diagnostics (#3, #9). Keep physical PWA update acceptance in #14 and the shared workstation improvement in #89 ahead of broad rollout.
 - Product functionality through #82 passed hosted PostgreSQL and the four-role HTTPS Chromium journey on main. The [synthetic acceptance record in #6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7405071836) includes the capture digest, offline denial, v8-to-v9 update and remaining device checks. Physical devices, exact VPS image admission and measured VPS load remain pending.
 - #43 runs the original Django rule with pinned offline Opengrep. #33 and #41 retain the OCI evidence and exact synthetic-CI security scope. Track off-CI review and the grouped residuals in #9.
 - The interface refinements in #86 cover the responsive visit form, active queue and 15-minute wait cue, authorized shortcuts, report cards, and administrative forms. See #6 and #7 for the exact integrated candidate and synthetic browser acceptance. Physical PWA acceptance remains in #14.

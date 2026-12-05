@@ -78,7 +78,7 @@ The application image uses CPython 3.15.2, Django 6.1.3 and Gunicorn 27.0.1. The
 
 For inherited Debian packages and the direct APT selections, use the exact source name/version in the platform TSV to locate the source record. Start with the installed copyright files and the common licenses in the actual artifact. The historical ledger records the version-specific Debian Sources links and the signed PGDG references. [Debian Sources](https://sources.debian.org/) · [Historical source ledger](https://github.com/eXPerience83/shift-manager/blob/b8b4abd07f292376f8e7f04d1be2d4f31be57402/docs/source-license-evidence.json)
 
-The pinned scanner and uv are construction or CI tools. Ruff and pytest are development dependencies. Hosted CodeRabbit is optional and its service terms are reviewed separately from the required open tooling. [Trivy license](https://github.com/aquasecurity/trivy/blob/v0.77.0/LICENSE) · [uv source and licenses](https://github.com/astral-sh/uv/tree/0.13.12)
+The pinned scanner and uv are construction or CI tools. Ruff and pytest are development dependencies. Hosted CodeRabbit is optional and its service terms are reviewed separately from the required open tooling. [Trivy license](https://github.com/aquasecurity/trivy/blob/v0.77.0/LICENSE) · [uv source and licenses](https://github.com/astral-sh/uv/tree/0.13.13)
 
 ### Debian source notices written as traditional prose
 
