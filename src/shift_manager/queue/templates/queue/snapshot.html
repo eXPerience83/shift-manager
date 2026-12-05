@@ -6,9 +6,6 @@
     <nav class="actions queue-shortcuts" aria-label="{% translate 'Store shortcuts' %}">
       {% if can_serve %}
         <a class="button" href="{% url 'my-visits' store.pk %}" data-queue-focus="my-visits">{% translate "My completed interventions" %}</a>
-        {% if "follow_up" not in store.organization.hidden_visit_fields %}
-          <a class="button" href="{% url 'my-visits' store.pk %}?pending=1" data-queue-focus="pending-visits">{% translate "Pending follow-ups" %}</a>
-        {% endif %}
       {% endif %}
       <a class="button" href="{% url 'daily-report' store.pk %}" data-queue-focus="daily-report">{% translate "Daily operations" %}</a>
     </nav>

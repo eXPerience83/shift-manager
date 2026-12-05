@@ -17,7 +17,7 @@ from django.utils import timezone
 from test_visit_details import sign_in
 
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
-from shift_manager.queue import exports, privacy_journal, retention
+from shift_manager.queue import details, exports, privacy_journal, retention
 from shift_manager.queue.models import (
     Interaction,
     QueueEntry,
@@ -177,8 +177,10 @@ def test_rights_and_replay_hide_stale_data_from_all_ordinary_routes(settings, jo
     visits = reverse("my-visits", args=[store.pk])
     detail = reverse("my-visit", args=[store.pk, intervention.pk])
     export = reverse("export-my-visits", args=[store.pk])
+    queue = reverse("location-queue", args=[store.pk])
     day = {"day": now.date().isoformat()}
     assert b"Fictional private" in client.get(detail, secure=True).content
+    assert client.get(queue, secure=True).context["reminder"]["total"] == 2
 
     with pytest.raises(privacy_journal.JournalError, match="No matching"):
         retention.protect(outside, held.pk, "restrict")
@@ -209,6 +211,9 @@ def test_rights_and_replay_hide_stale_data_from_all_ordinary_routes(settings, jo
     VisitDetails.objects.create(entry=removed, **exposed)
     assert client.get(reverse("ready"), secure=True).status_code == 503
     assert client.get(detail, secure=True).status_code == 503
+    assert client.get(queue, secure=True).context["reminder"] is None
+    assert client.get(visits, {"pending": "1"}, secure=True).status_code == 503
+    assert client.post(detail, {"action": "resolve"}, secure=True).status_code == 503
 
     assert client.post(export, day, secure=True).status_code == 503
     with pytest.raises(CommandError, match="confirmed revision"):
@@ -221,6 +226,7 @@ def test_rights_and_replay_hide_stale_data_from_all_ordinary_routes(settings, jo
     response = client.get(detail, secure=True)
     assert response.status_code == 200
     assert b"Fictional private" not in response.content
+    assert client.get(queue, secure=True).context["reminder"]["total"] == 0
     assert VisitPrivacyAudit.objects.filter(action="replay").count() == 1
     settings.VISIT_PRIVACY_JOURNAL = ""
     assert client.get(detail, secure=True).status_code == 503
@@ -304,7 +310,8 @@ def test_restore_before_closure_keeps_hold_and_allows_empty_completion(
 
 
 @pytest.mark.django_db(transaction=True)
-def test_postgresql_exports_wait_for_concurrent_erasure(settings, journal, monkeypatch):
+@pytest.mark.parametrize("operation", ["export", "reschedule"])
+def test_postgresql_personal_operations_wait_for_erasure(settings, journal, monkeypatch, operation):
     assert connection.vendor == "postgresql"
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     organization = Organization.objects.create(name="Synthetic")
@@ -312,15 +319,23 @@ def test_postgresql_exports_wait_for_concurrent_erasure(settings, journal, monke
     agent = User.objects.create_user(username="synthetic-agent")
     LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
     closed = timezone.now()
-    entry, _ = saved_visit(store, agent, closed, notes="Fictional erase race")
+    entry, intervention = saved_visit(
+        store, agent, closed, notes="Fictional erase race", follow_up=True
+    )
     client = sign_in(agent)
-    url = reverse("export-my-visits", args=[store.pk])
+    if operation == "export":
+        url = reverse("export-my-visits", args=[store.pk])
+        target, payload, expected = exports, {"day": closed.date().isoformat()}, 200
+    else:
+        url = reverse("my-visit", args=[store.pk, intervention.pk])
+        target = details
+        payload, expected = {"action": "reschedule", "next_contact": "2028-02-29"}, 404
     written = Event()
     resume_write = Event()
-    export_entered = Event()
+    request_entered = Event()
     pids = {}
     append = privacy_journal.append
-    lock_location = exports._location
+    lock_location = target._location
 
     def pause_after_append(*args, **kwargs):
         revision = append(*args, **kwargs)
@@ -336,24 +351,24 @@ def test_postgresql_exports_wait_for_concurrent_erasure(settings, journal, monke
         finally:
             connections.close_all()
 
-    def capture_export_pid(*args, **kwargs):
-        pids["export"] = connection.connection.info.backend_pid
-        export_entered.set()
+    def capture_request_pid(*args, **kwargs):
+        pids["request"] = connection.connection.info.backend_pid
+        request_entered.set()
         return lock_location(*args, **kwargs)
 
-    def export():
+    def post():
         close_old_connections()
         try:
-            return client.post(url, {"day": closed.date().isoformat()}, secure=True)
+            return client.post(url, payload, secure=True)
         finally:
             connections.close_all()
 
-    def export_waits_for_erasure():
+    def request_waits_for_erasure():
         deadline = monotonic() + 5
         with connection.cursor() as cursor:
             while monotonic() < deadline:
                 cursor.execute(
-                    "SELECT %s = ANY(pg_blocking_pids(%s))", [pids["erase"], pids["export"]]
+                    "SELECT %s = ANY(pg_blocking_pids(%s))", [pids["erase"], pids["request"]]
                 )
                 if cursor.fetchone()[0]:
                     return True
@@ -361,17 +376,18 @@ def test_postgresql_exports_wait_for_concurrent_erasure(settings, journal, monke
         return False
 
     monkeypatch.setattr(privacy_journal, "append", pause_after_append)
-    monkeypatch.setattr(exports, "_location", capture_export_pid)
+    monkeypatch.setattr(target, "_location", capture_request_pid)
     with ThreadPoolExecutor(max_workers=2) as pool:
         erasing = pool.submit(erase)
         try:
             assert written.wait(10)
-            exporting = pool.submit(export)
-            assert export_entered.wait(10)
-            assert export_waits_for_erasure()
+            requesting = pool.submit(post)
+            assert request_entered.wait(10)
+            assert request_waits_for_erasure()
         finally:
             resume_write.set()
         erasing.result(timeout=10)
-        response = exporting.result(timeout=10)
-    assert response.status_code == 200
+        response = requesting.result(timeout=10)
+    assert response.status_code == expected
     assert b"Fictional erase race" not in response.content
+    assert not VisitDetails.objects.filter(entry=entry).exists()

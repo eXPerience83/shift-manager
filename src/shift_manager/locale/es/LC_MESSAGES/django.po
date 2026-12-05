@@ -688,3 +688,27 @@ msgstr "Todos los seguimientos pendientes"
 
 msgid "Unscheduled follow-ups"
 msgstr "Seguimientos sin programar"
+
+msgid "Follow-up filters"
+msgstr "Filtros de seguimiento"
+
+msgid "Due today"
+msgstr "Para hoy"
+
+msgid "Overdue follow-ups"
+msgstr "Seguimientos vencidos"
+
+msgid "Follow-up reminder"
+msgstr "Recordatorio de seguimientos"
+
+msgid "Follow-ups pending: %(count)s"
+msgstr "Seguimientos pendientes: %(count)s"
+
+msgid "Due today: %(count)s"
+msgstr "Para hoy: %(count)s"
+
+msgid "Overdue: %(count)s"
+msgstr "Vencidos: %(count)s"
+
+msgid "Dismiss for today"
+msgstr "Ocultar por hoy"
