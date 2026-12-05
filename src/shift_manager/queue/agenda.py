@@ -1,0 +1,119 @@
+"""Weekly personal follow-ups and a count-only agenda for store administrators."""
+
+from datetime import date
+from zoneinfo import ZoneInfo
+
+from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Count
+from django.http import Http404, HttpResponse
+from django.shortcuts import render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from django.utils.translation import gettext as _
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
+
+from shift_manager.accounts.models import LocationGrant
+from shift_manager.queue import privacy_journal
+from shift_manager.queue.follow_up import CONTACT_DATE, pending_interventions
+from shift_manager.queue.models import Interaction
+from shift_manager.queue.service import Role, _location
+
+
+def _selected_day(raw, today):
+    if not raw:
+        return today
+    try:
+        day = parse_date(raw) if len(raw) == 10 else None
+    except ValueError as error:
+        raise Http404 from error
+    if day is None or day.isoformat() != raw:
+        raise Http404
+    return day
+
+
+@never_cache
+@require_safe
+@login_required
+@transaction.atomic
+def weekly_agenda(request, location_id, *, team=False):
+    role = Role.LOCATION_ADMIN if team else Role.AGENT
+    store = _location(request.user, location_id, roles=[role], lock=True)
+    organization = store.organization
+    if {"follow_up", "next_contact"}.intersection(organization.hidden_visit_fields):
+        raise Http404
+    if not privacy_journal.current():
+        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+
+    now = timezone.now()
+    today = now.astimezone(ZoneInfo(store.timezone_name)).date()
+    day = _selected_day(request.GET.get("day"), today)
+    monday = day.toordinal() - day.weekday()
+    last = min(monday + 6, date.max.toordinal())
+    days = [date.fromordinal(ordinal) for ordinal in range(monday, last + 1)]
+    raw_agent = request.GET.get("agent", "") if team else ""
+    filter_agent = None
+    roster = {}
+    interventions = Interaction.objects.all()
+    if team:
+        roster = {
+            str(agent_id): username
+            for agent_id, username in LocationGrant.objects.filter(
+                location=store, role=Role.AGENT, user__is_active=True
+            )
+            .order_by("user__username", "user_id")
+            .values_list("user_id", "user__username")
+        }
+        if raw_agent:
+            if raw_agent not in roster:
+                raise Http404
+            filter_agent = int(raw_agent)
+    else:
+        filter_agent = request.user.pk
+    if filter_agent is not None:
+        interventions = interventions.filter(agent_id=filter_agent)
+    pending = pending_interventions(interventions, store, organization, now)
+    week = pending.filter(**{f"{CONTACT_DATE}__range": (days[0], days[-1])})
+    counts = dict(week.values_list(CONTACT_DATE).annotate(total=Count("pk")))
+    selected = week.filter(**{CONTACT_DATE: day})
+    route = "store-follow-up-agenda" if team else "my-follow-up-agenda"
+    base_url = reverse(route, args=[store.pk])
+
+    def day_url(ordinal):
+        if not 1 <= ordinal <= date.max.toordinal():
+            return None
+        query = {"day": date.fromordinal(ordinal).isoformat()}
+        if raw_agent:
+            query["agent"] = raw_agent
+        return reverse(route, args=[store.pk], query=query)
+
+    context = {
+        "store": store,
+        "team": team,
+        "base_url": base_url,
+        "day": day,
+        "days": [(item, counts.get(item, 0), day_url(item.toordinal())) for item in days],
+        "total": sum(counts.values()),
+        "day_total": counts.get(day, 0),
+        "previous": day_url(day.toordinal() - 7),
+        "today": day_url(today.toordinal()),
+        "next": day_url(day.toordinal() + 7),
+    }
+    if team:
+        by_agent = dict(selected.values_list("agent_id").annotate(total=Count("pk")))
+        context.update(
+            agents=roster.items(),
+            selected_agent=raw_agent,
+            agent_counts=[
+                (name, by_agent.get(int(key), 0))
+                for key, name in roster.items()
+                if not raw_agent or raw_agent == key
+            ],
+        )
+    else:
+        results = selected.order_by("entry__number", "pk").values_list("pk", "entry__number")
+        context["contacts"] = Paginator(results, 25).get_page(request.GET.get("page"))
+    return render(request, "queue/agenda.html", context)

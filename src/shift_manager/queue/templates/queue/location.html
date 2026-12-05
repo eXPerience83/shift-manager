@@ -13,10 +13,20 @@
      data-snapshot-url="{% url 'queue-snapshot' store.pk %}" hidden></div>
 {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
 
-{% if reminder %}
-  <div class="actions">
+{% if reminder or can_manage_staff %}
+  <nav class="actions" aria-label="{% translate 'Follow-up navigation' %}">
+    {% if reminder %}
     <a class="button" href="{% url 'my-visits' store.pk %}?pending=1">{% blocktranslate with count=reminder.total %}Follow-ups pending: {{ count }}{% endblocktranslate %}</a>
-  </div>
+    {% endif %}
+    {% if "follow_up" not in store.organization.hidden_visit_fields and "next_contact" not in store.organization.hidden_visit_fields %}
+      {% if reminder %}
+        <a class="button" href="{% url 'my-follow-up-agenda' store.pk %}">{% translate "My follow-up agenda" %}</a>
+      {% endif %}
+      {% if can_manage_staff %}
+        <a class="button" href="{% url 'store-follow-up-agenda' store.pk %}">{% translate "Store follow-up agenda" %}</a>
+      {% endif %}
+    {% endif %}
+  </nav>
   {% if reminder.show_notice %}
     <aside class="panel actions" aria-label="{% translate 'Follow-up reminder' %}">
       <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=today">{% blocktranslate with count=reminder.due %}Due today: {{ count }}{% endblocktranslate %}</a>
