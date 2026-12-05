@@ -6,14 +6,28 @@ import csv
 import hashlib
 import json
 import tarfile
+import tomllib
 from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+
+if __package__:
+    from .check_dependency_licenses import candidate_inventory
+else:
+    from check_dependency_licenses import candidate_inventory
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 POLICY = DOCS / "private-ci-vulnerabilities.json"
 LICENSE_POLICY = DOCS / "image-license-policy.json"
 PYTHON_LICENSE_POLICY = DOCS / "dependency-licenses.json"
+PYTHON_LOCK = DOCS.parent / "uv.lock"
+
+
+def load_python_inventory():
+    return candidate_inventory(
+        tomllib.loads(PYTHON_LOCK.read_text(encoding="utf-8")),
+        json.loads(PYTHON_LICENSE_POLICY.read_text(encoding="utf-8")),
+    )
 
 
 def reviewed_keys(policy, today):
@@ -452,7 +466,11 @@ def main(argv=None, *, today=None):
         if service == "app":
             if "libpq5" not in names:
                 raise ValueError("app: missing expected libpq5 in SPDX inventory")
-            verify_app_inventory(sbom, inventory, json.loads(PYTHON_LICENSE_POLICY.read_text()))
+            python_inventory = load_python_inventory()
+            verify_app_inventory(sbom, inventory, python_inventory)
+            (args.reports / "python-dependency-inventory.json").write_text(
+                json.dumps(python_inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
         counts, deferred, failures = classify(service, report, policy, keys)
         print(f"{service}: {len(sbom['packages'])} SPDX package entries")
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
