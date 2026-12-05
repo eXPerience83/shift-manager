@@ -7,6 +7,7 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db import DatabaseError
 from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -98,7 +99,11 @@ def location_queue(request, location_id):
 
     context = _queue_context(request, store, entries)
     if context["can_serve"]:
-        context["reminder"] = reminder(request, store.pk)
+        try:
+            context["reminder"] = reminder(request, store.pk)
+        except DatabaseError:
+            # A count timeout must leave the operational queue usable.
+            context["reminder"] = None
     context["problem"] = problem
     context["queue_diagnostics"] = settings.QUEUE_DIAGNOSTICS
     return render(request, "queue/location.html", context, status=status)

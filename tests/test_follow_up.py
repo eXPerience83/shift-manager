@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from django.db import DatabaseError
 from django.urls import reverse
 from test_visit_details import scenario as scenario
 from test_visit_details import sign_in
@@ -112,6 +113,12 @@ def test_privacy_and_hidden_fields_exclude_follow_ups_before_cleanup(scenario, m
         assert detail.encode() not in pending_body
         assert b"Private excluded note" not in client.get(detail, secure=True).content
         assert client.post(detail, {"action": "resolve"}, secure=True).status_code == 404
+    export = client.post(
+        reverse("export-my-visits", args=[store.pk]), {"day": "2028-01-31"}, secure=True
+    )
+    assert export.status_code == 200
+    assert b"Private excluded note" not in export.content
+    assert b"2028-02-29" not in export.content
     assert VisitDetails.objects.filter(follow_up=True).count() == 3
 
     saved_visit(store, actor, now, follow_up=True, next_contact=now.date())
@@ -128,3 +135,18 @@ def test_privacy_and_hidden_fields_exclude_follow_ups_before_cleanup(scenario, m
         client.post(reverse("dismiss-follow-up-reminder", args=[store.pk]), secure=True).status_code
         == 403
     )
+
+
+@pytest.mark.django_db
+def test_reminder_database_error_does_not_break_queue(scenario, monkeypatch):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+
+    def unavailable(*args):
+        raise DatabaseError("Synthetic reminder count failure")
+
+    monkeypatch.setattr("shift_manager.queue.views.reminder", unavailable)
+    response = client.get(reverse("location-queue", args=[store.pk]), secure=True)
+    assert response.status_code == 200
+    assert response.context["reminder"] is None
+    assert b"My active visits" in response.content
