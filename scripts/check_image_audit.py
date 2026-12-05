@@ -228,10 +228,27 @@ def review_platform(service, reports, policy, scanner_inventory):
     observed = read_platform_rows(reports / f"{service}-dpkg-sources.tsv", DPKG_FIELDS)
     reviewed_dpkg = {row[:5] for row in reviewed}
     approved = {(row[0], row[1], row[5]) for row in reviewed}
-    build_inputs_match = all(
-        hashlib.sha256((DOCS.parent / path).read_bytes()).hexdigest() == digest
-        for path, digest in policy["build_inputs"].items()
-    )
+    build_input_mismatches = []
+    repository = DOCS.parent.resolve()
+    for path, digest in sorted(policy["build_inputs"].items()):
+        candidate = DOCS.parent / path
+        try:
+            source = candidate.resolve(strict=True)
+            if not source.is_relative_to(repository) or not source.is_file():
+                observed_build = None
+            else:
+                observed_build = hashlib.sha256(source.read_bytes()).hexdigest()
+        except OSError:
+            observed_build = None
+        if observed_build is None or observed_build != digest:
+            mismatch = {"path": path, "expected": digest, "observed": observed_build}
+            build_input_mismatches.append(mismatch)
+            if service == "app":
+                printed_observed = observed_build if observed_build is not None else "MISSING"
+                print(
+                    f"Build input mismatch: path={path} expected={digest} observed={printed_observed}"
+                )
+    build_inputs_match = not build_input_mismatches
     delta = {
         "status": "UNREVIEWED_CANDIDATE",
         "dpkg_fields": DPKG_FIELDS,
@@ -240,6 +257,7 @@ def review_platform(service, reports, policy, scanner_inventory):
         "scanner_added": sorted(scanner_inventory - approved),
         "scanner_removed": sorted(approved - scanner_inventory),
         "build_inputs_match": build_inputs_match,
+        "build_input_mismatches": build_input_mismatches,
     }
     # New rows carry scanner identity for review. Only exact baseline rows inherit an origin.
     purls = {

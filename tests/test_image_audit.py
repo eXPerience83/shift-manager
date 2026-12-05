@@ -521,6 +521,67 @@ class ImageAuditTests(unittest.TestCase):
             delta = json.loads((root / "app-platform-delta.json").read_text())
             self.assertEqual(delta["added"][0][-1], "1~changed")
 
+    def test_platform_delta_reports_changed_and_missing_build_inputs(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            docs = root / "docs"
+            docs.mkdir()
+            header = "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version"
+            purl = "pkg:deb/debian/demo@1"
+            row = "demo\t1\tall\tdemo\t1"
+            baseline = docs / "baseline.tsv"
+            baseline.write_text(f"{header}\tpurl\treviewed_origin\n{row}\t{purl}\tDebian main\n")
+            build_input = root / "Dockerfile"
+            build_input.write_text("FROM python:3.15\n")
+            expected = hashlib.sha256(build_input.read_bytes()).hexdigest()
+            policy = {
+                "inventories": {
+                    "app": {
+                        "path": baseline.name,
+                        "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
+                    }
+                },
+                "build_inputs": {build_input.name: expected},
+            }
+            observed = root / "app-dpkg-sources.tsv"
+            inventory = {("demo", "1", purl)}
+            observed.write_text(f"{header}\n{row}\n")
+            with patch("scripts.check_image_audit.DOCS", docs):
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(review_platform("app", root, policy, inventory), inventory)
+                self.assertEqual(output.getvalue(), "")
+
+                build_input.write_text("FROM python:3.16\n")
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertFalse(review_platform("app", root, policy, inventory))
+                changed = json.loads((root / "app-platform-delta.json").read_text())
+                observed_digest = hashlib.sha256(build_input.read_bytes()).hexdigest()
+                self.assertEqual(changed["added"], [])
+                self.assertEqual(changed["removed"], [])
+                self.assertEqual(changed["scanner_added"], [])
+                self.assertEqual(changed["scanner_removed"], [])
+                self.assertFalse(changed["build_inputs_match"])
+                self.assertEqual(
+                    changed["build_input_mismatches"],
+                    [{"path": "Dockerfile", "expected": expected, "observed": observed_digest}],
+                )
+                self.assertIn(
+                    f"path=Dockerfile expected={expected} observed={observed_digest}",
+                    output.getvalue(),
+                )
+
+                build_input.unlink()
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertFalse(review_platform("app", root, policy, inventory))
+                missing = json.loads((root / "app-platform-delta.json").read_text())
+                self.assertFalse(missing["build_inputs_match"])
+                self.assertEqual(
+                    missing["build_input_mismatches"],
+                    [{"path": "Dockerfile", "expected": expected, "observed": None}],
+                )
+                self.assertIn("path=Dockerfile", output.getvalue())
+                self.assertIn("observed=MISSING", output.getvalue())
+
     def test_required_notice_is_present_and_unchanged(self):
         with TemporaryDirectory() as directory:
             archive = Path(directory) / "notices.tar"
