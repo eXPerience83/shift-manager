@@ -20,7 +20,10 @@
       {% for field in form.hidden_fields %}{{ field }}{% endfor %}
       <div class="visit-fields">
         {% for field in form.visible_fields %}
-          <div class="form-field{% if field.name == 'notes' or field.name == 'customer_name' %} span-fields{% endif %}">{{ field.as_field_group }}</div>
+          <div class="form-field{% if field.name == 'notes' or field.name == 'customer_name' %} span-fields{% endif %}">
+            {{ field.as_field_group }}
+            {% if field.name == 'next_contact' %}{% include 'queue/contact_date_choices.html' %}{% endif %}
+          </div>
         {% endfor %}
       </div>
       <button class="button primary" type="submit">{% translate "Complete" %}</button>

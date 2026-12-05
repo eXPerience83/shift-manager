@@ -65,7 +65,7 @@
 * {
   box-sizing: border-box;
 }
-:is(.sidebar-toggle, .connection)[hidden] {
+:is(.sidebar-toggle, .connection, [data-contact-date-choices])[hidden] {
   display: none;
 }
 body,

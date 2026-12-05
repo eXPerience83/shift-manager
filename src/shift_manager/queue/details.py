@@ -43,6 +43,10 @@ FIELD_LABELS = {
 }
 
 
+def contact_date_widget():
+    return forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+
+
 class VisitCategoryField(forms.ModelChoiceField):
     def label_from_instance(self, obj):
         return obj.display_name
@@ -59,7 +63,7 @@ class VisitForm(forms.ModelForm):
         labels = FIELD_LABELS
         widgets = {
             "notes": forms.Textarea(attrs={"rows": 3}),
-            "next_contact": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "next_contact": contact_date_widget(),
         }
 
     def __init__(self, *args, organization, writing=False, **kwargs):
@@ -74,6 +78,8 @@ class VisitForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if "follow_up" in self.fields and data.get("next_contact") and not data.get("follow_up"):
+            self.add_error("next_contact", _("Select follow-up before choosing a contact date."))
         if (
             data.get("document_type") == VisitDetails.DocumentType.CIF
             and data.get("customer_type") != VisitDetails.CustomerType.BUSINESS
@@ -95,7 +101,7 @@ class FollowUpForm(forms.Form):
     next_contact = forms.DateField(
         label=FIELD_LABELS["next_contact"],
         required=False,
-        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        widget=contact_date_widget(),
     )
 
     def __init__(self, *args, hidden, **kwargs):

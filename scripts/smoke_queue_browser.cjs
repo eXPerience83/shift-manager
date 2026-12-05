@@ -481,6 +481,31 @@ async function verifyDiagnostics(page, context) {
   assert(await add.isEnabled());
 }
 
+async function verifyContactDate(page, queueUrl) {
+  await page.getByRole("button", { name: "Add ticket" }).click();
+  await page.getByRole("button", { name: "Call next" }).click();
+  await page.getByRole("link", { name: "Complete with details" }).click();
+  const shortcuts = page.getByRole("group", { name: "Contact date shortcuts" });
+  assert.equal(await shortcuts.getAttribute("data-contact-date-choices"), "America/Los_Angeles");
+  const field = page.getByLabel("Next contact date");
+  await page.clock.setFixedTime(new Date("2028-03-01T07:59:00Z"));
+  const today = shortcuts.getByRole("button", { name: "Today" });
+  await today.focus();
+  await today.press("Enter");
+  assert.equal(await field.inputValue(), "2028-02-29");
+  assert(await field.evaluate((input) => input === document.activeElement));
+  await page.clock.setFixedTime(new Date("2028-03-01T08:01:00Z"));
+  assert.equal(await field.inputValue(), "2028-02-29");
+  await today.click();
+  assert.equal(await field.inputValue(), "2028-03-01");
+  await shortcuts.getByRole("button", { name: "In 15 days" }).click();
+  assert.equal(await field.inputValue(), "2028-03-16");
+  assert(await page.getByLabel("Follow-up pending").isChecked());
+  await page.clock.setFixedTime(new Date());
+  await page.getByRole("button", { name: "Complete", exact: true }).click();
+  await page.waitForURL(queueUrl);
+}
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -490,7 +515,9 @@ async function smoke() {
   const location = required("SHIFT_SMOKE_LOCATION");
   const regression = process.env.SHIFT_SMOKE_QUEUE_REGRESSION || "";
   assert(
-    ["", "focus", "csrf", "lifecycle", "transfer", "diagnostics"].includes(regression),
+    ["", "focus", "csrf", "lifecycle", "transfer", "diagnostics", "contact-date"].includes(
+      regression,
+    ),
     "Invalid queue regression mode.",
   );
   const rounds = Number(process.env.SHIFT_SMOKE_LOAD_ROUNDS || 0);
@@ -544,6 +571,7 @@ async function smoke() {
     if (regression === "lifecycle") await verifyQueueLifecycle(page, queueUrl);
     if (regression === "transfer") await verifyTransfer(browser, page, queueUrl);
     if (regression === "diagnostics") await verifyDiagnostics(page, context);
+    if (regression === "contact-date") await verifyContactDate(page, queueUrl);
     if (regression === "csrf") {
       await verifySameUserReauthentication(page, queueUrl, {
         username,
@@ -566,10 +594,10 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v11/icon-192.png",
-        "/assets/v11/icon-512.png",
-        "/assets/v11/shell.css",
-        "/assets/v11/shell.js",
+        "/assets/v12/icon-192.png",
+        "/assets/v12/icon-512.png",
+        "/assets/v12/shell.css",
+        "/assets/v12/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);

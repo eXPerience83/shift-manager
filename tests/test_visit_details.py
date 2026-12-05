@@ -277,6 +277,36 @@ def test_search_uses_only_visible_customer_details_on_own_closures(scenario):
 
 
 @pytest.mark.django_db
+def test_contact_date_validation_and_store_local_shortcuts(scenario):
+    store, _, actor, _ = scenario
+    store.timezone_name = "America/Los_Angeles"
+    store.save(update_fields=["timezone_name"])
+    client = sign_in(actor)
+    ticket = enqueue(actor, store.pk)
+    intervention = start_service(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    page = client.get(close, secure=True)
+    assert b'type="date" name="next_contact"' in page.content
+    assert b'data-contact-date-choices="America/Los_Angeles"' in page.content
+    for offset in (0, 1, 7, 15):
+        assert b'data-contact-date="%d"' % offset in page.content
+    assert client.post(close, {"next_contact": "2028-02-29"}, secure=True).status_code == 400
+    assert (
+        client.post(
+            close, {"follow_up": "on", "next_contact": "2027-02-29"}, secure=True
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            close, {"follow_up": "on", "next_contact": "2028-02-29"}, secure=True
+        ).status_code
+        == 302
+    )
+    assert ticket.details.next_contact.isoformat() == "2028-02-29"
+
+
+@pytest.mark.django_db
 def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(scenario):
     store, _, actor, colleague = scenario
     client = sign_in(actor)

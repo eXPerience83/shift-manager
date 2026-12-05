@@ -328,6 +328,31 @@ if (visitForm) {
   }
 }
 
+for (const choices of document.querySelectorAll("[data-contact-date-choices]")) {
+  const form = choices.closest("form");
+  const date = form.elements.next_contact;
+  const storeDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: choices.dataset.contactDateChoices,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  for (const button of choices.querySelectorAll("[data-contact-date]")) {
+    button.addEventListener("click", () => {
+      const { year, month, day } = Object.fromEntries(
+        storeDate.formatToParts(new Date()).map(({ type, value }) => [type, value]),
+      );
+      const selected = new Date(
+        Date.UTC(Number(year), Number(month) - 1, Number(day) + Number(button.dataset.contactDate)),
+      );
+      date.value = selected.toISOString().slice(0, 10);
+      if (form.elements.follow_up) form.elements.follow_up.checked = true;
+      date.focus();
+    });
+  }
+  choices.hidden = false;
+}
+
 const restrictionForm = document.querySelector("[data-export-scope]");
 if (restrictionForm) {
   const scope = restrictionForm.elements.scope;
