@@ -68,11 +68,11 @@ def test_project_footer_preserves_version_attribution_and_repository(settings):
     assert response.status_code == 200
     assert f"v{settings.APP_VERSION}".encode() in response.content
     assert "by Roberto Ribes © 2026".encode() in response.content
-    assert (
+    link = (
         b'<a href="https://github.com/eXPerience83/shift-manager" '
         b'target="_blank" rel="noopener noreferrer">GitHub</a>'
-        in response.content
     )
+    assert link in response.content
 
 
 def test_language_switch_uses_post_csrf_and_renders_spanish(settings):
