@@ -1,0 +1,17 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Organization appearance" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  <h1>{% translate "Organization appearance" %}</h1>
+  <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
+</header>
+<section class="panel stack">
+  <form method="post" class="stack admin-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Save appearance" %}</button>
+  </form>
+</section>
+{% endblock %}

@@ -861,3 +861,15 @@ msgstr "Turquesa"
 
 msgid "Graphite"
 msgstr "Grafito"
+
+msgid "Organization appearance"
+msgstr "Apariencia de la organización"
+
+msgid "Default color palette"
+msgstr "Paleta de colores predeterminada"
+
+msgid "Organization default"
+msgstr "Predeterminada de la organización"
+
+msgid "Save appearance"
+msgstr "Guardar apariencia"

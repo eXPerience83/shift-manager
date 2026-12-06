@@ -28,7 +28,8 @@ const paletteKey = "shift-manager-palette";
 
 function applyPalette(value) {
   if (Array.from(palette.options).some((option) => option.value === value)) {
-    document.documentElement.dataset.palette = value;
+    const display = document.documentElement.dataset;
+    display.palette = value === "organization" ? display.defaultPalette : value;
     palette.value = value;
   }
 }

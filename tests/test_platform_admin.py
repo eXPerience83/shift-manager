@@ -387,3 +387,30 @@ def test_role_audit_migration_preserves_existing_events_and_guards_downgrade():
         restore = MigrationExecutor(connection)
         restore.migrate(restore.loader.graph.leaf_nodes())
     assert LocationGrantEvent.objects.count() == 2
+
+
+@pytest.mark.django_db
+def test_only_recent_mfa_platform_admin_can_set_scoped_palette(organizations):
+    parent, other = organizations
+    store = Location.objects.create(organization=parent, name="Synthetic North")
+    elsewhere = Location.objects.create(organization=other, name="Synthetic South")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    agent = User.objects.create_user(username="synthetic-agent")
+    for location in (store, elsewhere):
+        LocationGrant.objects.create(user=agent, location=location, role=LocationGrant.Role.AGENT)
+    route = f"/organizations/{parent.pk}/appearance/"
+    agent_client = sign_in(agent)
+    assert agent_client.post(route, {"appearance_palette": "blue"}, secure=True).status_code == 404
+    assert (
+        sign_in(root, age=301).post(route, {"appearance_palette": "blue"}, secure=True).status_code
+        == 403
+    )
+    operator = sign_in(root)
+    assert operator.post(route, {"appearance_palette": "unknown"}, secure=True).status_code == 400
+    assert operator.post(route, {"appearance_palette": "blue"}, secure=True).status_code == 302
+
+    first = agent_client.get(f"/queue/{store.pk}/", secure=True)
+    second = agent_client.get(f"/queue/{elsewhere.pk}/", secure=True)
+    assert b'data-default-palette="blue"' in first.content
+    assert b'data-default-palette="green"' in second.content
+    assert b'data-default-palette="green"' in Client().get("/", secure=True).content
