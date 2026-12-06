@@ -259,6 +259,8 @@ time compose_lab build db
 time compose_lab build app
 app_id=$(docker image inspect --format '{{.Id}}' "${lab_project}-app")
 db_id=$(docker image inspect --format '{{.Id}}' "${lab_project}-db")
+# The non-root audit process reads these three public files via read-only mounts.
+chmod a+r scripts/check_dependency_licenses.py uv.lock docs/dependency-licenses.json
 audit_root=$(mktemp -d)
 audit_rc=0
 RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images "$app_id" "$db_id" || audit_rc=$?
