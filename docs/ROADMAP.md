@@ -56,7 +56,7 @@ Freeze feature expansion until the functional MVP and technical pilot are accept
 | M2. Remaining functional scope | #6, #7, #8 | Compare the approved contract with integrated code and acceptance; implement only missing approved administration/role/queue/report/export journeys. Service stations, delegation and external export format require a concrete agreed need before implementation. Record deferred items explicitly; do not rebuild completed features. |
 | M3. Integrated synthetic acceptance | #6, #7, #8, #13, #16 | Exact main candidate, four-role end-to-end flows, MFA/revocation, permissions, concurrent claims, privacy lifecycle, export safety, responsive ES/EN and three themes, PWA/offline/cache, diagnostics and concise operator/admin instructions. Reuse earlier acceptance evidence and retest changed paths. |
 | M4. IONOS technical pilot (parallel) | #14, #9 | Authorized host, exact-image admission, synthetic-only HTTPS, physical PWA installation/update, encrypted backup, isolated restore/rollback and measured 34-store capacity. Separate from M1–M3; no actual service startup until explicit candidate approval. |
-| M5. Real-data/operational release decision | #13, #9, #14 | Approve controller purposes, fields, contact channels, employee visibility, retention, rights and recovery; resolve first-party authorization and applicable third-party obligations, accept exact security evidence, determine hosting capacity and obtain explicit production authorization. No automatic release or image publication. |
+| M5. Real-data/operational release decision | #13, #9, #14, #107 | Approve controller purposes, fields, contact channels, employee visibility, retention, rights and recovery; resolve first-party authorization and applicable third-party obligations, accept exact security evidence, determine hosting capacity and obtain explicit production authorization. No automatic release or image publication. |
 
 - **M1** passed synthetic acceptance and merged in #105. Closure with follow-up requires a usable phone or supported document and a next-action note. Empty closure and resolution of incomplete legacy tasks remain available.
 - **M2** found no remaining gaps in the approved four-role administration, queue, reporting and personal export journeys. Service stations, broader delegation, external export formats and expanded agendas remain outside this scope. See #6.
@@ -99,7 +99,7 @@ The earlier `READY_FOR_IONOS` plan prepared a private synthetic pilot and propos
 ### Historical checkpoint
 
 - The synthetic CI scope was established in #33 and retained by #41. The earlier integrated candidate `12ace3a` passed [main CI and encrypted restore](https://github.com/eXPerience83/shift-manager/actions/runs/46594908600). [#9](https://github.com/eXPerience83/shift-manager/issues/9) retains the historical 125 HIGH/CRITICAL matches and the CI-only scope through 2026-12-30 UTC.
-- #35, #45 and #50 were subsequently merged. Verified main at the scope change is `e804f761f9daa2bf631c1a29f006470d6efd9497` with [container CI](https://github.com/eXPerience83/shift-manager/actions/runs/46611994983). The contracted VPS has not yet been made available for SSH. No IONOS installation, local image admission or device result is recorded.
+- #35, #45 and #50 were subsequently merged. Verified main at the scope change is `e804f761f9daa2bf631c1a29f006470d6efd9497` with [container CI](https://github.com/eXPerience83/shift-manager/actions/runs/46611994983). At that historical checkpoint, the contracted VPS had not yet been made available for SSH. No IONOS installation, local image admission or device result was recorded.
 
 ## Cross-cutting maintenance
 
@@ -112,12 +112,12 @@ The earlier `READY_FOR_IONOS` plan prepared a private synthetic pilot and propos
 
 First deploy and validate the existing synthetic MVP in the isolated IONOS laboratory (#14), including physical PWA installation on Android and desktop. Preserve exact-image admission (#9). Do not confuse the laboratory with production hardening (#107).
 
-The following are high-priority product extensions, to be scoped and delivered in small independently reviewed slices after the pilot baseline. Their relative order is a proposal to refine with the owner, not a release commitment:
+The following are owner-confirmed high-priority product extensions, to be scoped and delivered in small independently reviewed slices after the pilot baseline. The proposed execution order is:
 
-- Advanced operational statistics and reporting (#108): useful date ranges, trends and authorized comparisons; retain consistent metric definitions and privacy boundaries.
-- Complete web administration (#109): reduce routine terminal-only account administration while preserving explicit role scope, MFA and recovery.
-- Application branding and appearance (#110): **superadministrator only** for shared branding; preserve individual language and theme preferences. Keep the public core generic.
-- Follow-up agenda improvements (#111): build on the completed #89; prioritize practical overdue/upcoming tasks and reminders. Evaluate broader views and delegation before implementation.
+1. Complete web administration (#109): reduce routine terminal-only account administration while preserving explicit role scope, MFA and recovery.
+2. Advanced operational statistics and reporting (#108): useful date ranges, trends and authorized comparisons; retain consistent metric definitions and privacy boundaries.
+3. Application branding and appearance (#110): **superadministrator only** for shared branding; preserve individual language and theme preferences. Keep the public core generic.
+4. Follow-up agenda improvements (#111): build on the completed #89; prioritize practical overdue/upcoming tasks and reminders. Evaluate broader views and delegation before implementation.
 
 Privacy (#13): the configurable visit-detail expiry and restricted terminal rights operations already exist. Test with synthetic data during the pilot; no approved production period or automatic expiry yet. Evaluate a restricted web rights workflow separately, with explicit controller-authorized permissions, not blanket access for technical administrators. Removing contact details alone does not establish anonymity of operational rows. Real-data policy, retention, statistics and rights acceptance remain production gates.
 
@@ -128,14 +128,16 @@ Optional future capabilities only: store queue displays and customer self-ticket
 - Third-party notices: follow the licensing adoption track above and #9; extend the existing **About** page only where warranted by actual delivery obligations.
 - External calendars and generic export/integration interfaces beyond the approved initial export.
 - Optional store queue displays and customer self-ticketing (#112) and secure external appointment booking feasibility (#12); disabled by default, independently scoped and security-reviewed before enabling.
-- Advanced reporting/notification automation only after a concrete need and approved privacy boundary.
+- Advanced notification automation only after a concrete need and approved privacy boundary; advanced operational reporting is tracked separately in #108.
 - No external proprietary integrations, organization-specific workflows or private assets in this repository.
 
 No dates or stable release numbers are committed yet.
 
 ## Current execution checkpoint
 
-- Independent audit corrections R01–R08 are integrated and validated. See the [closure evidence in #6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7436518994). Keep physical PWA update acceptance in #14. #89 tracks the contact date picker, personal reminders and lightweight weekly follow-up views ahead of broad rollout.
+- 2026-12-06: the maintainer verified the recovery console, the SSH host identity and independent administrative access, inventoried Ubuntu and the preinstalled Docker Engine/Compose, created a dedicated administrator and reported a successful package upgrade. No application deployment or image admission has occurred. Continue #14 with a concise verification of access and pilot isolation, then exact candidate build/audit, #9 admission, private HTTPS and authorized startup. Keep full production hardening separate in #107; preserve the pilot security gates. See #14 for current host evidence (no private identifiers).
+
+- Independent audit corrections R01–R08 are integrated and validated. See the [closure evidence in #6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7436518994). Keep physical PWA update acceptance in #14. #89 delivered the contact date picker, personal reminders and lightweight weekly follow-up views; further improvements are tracked in #111.
 - Product functionality through #82 passed hosted PostgreSQL and the four-role HTTPS Chromium journey on main. The [synthetic acceptance record in #6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7405071836) includes the capture digest, offline denial, v8-to-v9 update and remaining device checks. Physical devices, exact VPS image admission and measured VPS load remain pending.
 - #43 runs the original Django rule with pinned offline Opengrep. #33 and #41 retain the OCI evidence and exact synthetic-CI security scope. Track off-CI review and the grouped residuals in #9.
 - The interface refinements in #86 cover the responsive visit form, active queue and 15-minute wait cue, authorized shortcuts, report cards, and administrative forms. See #6 and #7 for the exact integrated candidate and synthetic browser acceptance. Physical PWA acceptance remains in #14.
