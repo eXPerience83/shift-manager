@@ -9,6 +9,8 @@ Development pilot for fictional data. The operational queue, multi-location acce
 - [Development rules](AGENTS.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Guía rápida de usuario](docs/USER_GUIDE.md)
+- [Guía rápida de administración](docs/ADMIN_GUIDE.md)
 - [Private pilot preparation](docs/TEST_DEPLOYMENT.md)
 
 ## License
