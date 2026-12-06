@@ -48,7 +48,7 @@ The owning issue [#9](https://github.com/eXPerience83/shift-manager/issues/9) tr
 
 ## MVP completion sequence — 2026-12-06
 
-Freeze feature expansion until the functional MVP and technical pilot are accepted. This is the ordered remaining work, not a new backlog or a claim that the product is ready.
+M1–M3 are complete. M4 remains open: the synthetic baseline is running and has passed the first browser walkthrough. Owner-approved product improvements may proceed in reviewed branches in parallel with remaining M4 acceptance; no deployment without exact-candidate admission and explicit authorization. This sequence is not a claim of production readiness.
 
 | Gate | Owner | Exit evidence |
 | --- | --- | --- |
@@ -108,26 +108,30 @@ The earlier `READY_FOR_IONOS` plan prepared a private synthetic pilot and propos
 - Keep build/dev-only tools out of the final runtime image; separate use permission from redistribution evidence. See [third-party policy](THIRD_PARTY.md). Generate SBOM for actual final artifacts; no fictitious component entries. Add periodic immutable-image rescans only after images are published.
 - Add focused CI jobs when code/artifacts exist; no empty scanner, SBOM, frontend or release jobs just to claim coverage. No new secrets or duplicate checks. Frontend quality work is scoped to phase 1; keep it dev-only and avoid redundant tools.
 
-## Post-pilot product priorities (owner decision, 2026-12-06)
+## Current ordered product priorities — 2026-12-06
 
-First deploy and validate the existing synthetic MVP in the isolated IONOS laboratory (#14), including physical PWA installation on Android and desktop. Preserve exact-image admission (#9). Do not confuse the laboratory with production hardening (#107).
+The initial synthetic pilot is operational on IONOS, with a temporarily admitted exact candidate. The owner has requested an accessible demonstration for additional authorized testers and the following product improvements. Finish the remaining pilot acceptance in parallel where authorized. Keep the 15–20 second randomized visible-queue refresh interval; do not introduce WebSockets or faster polling without a new owner decision.
 
-The following are owner-confirmed high-priority product extensions, to be scoped and delivered in small independently reviewed slices after the pilot baseline. The proposed execution order is:
-
-1. Complete web administration (#109): reduce routine terminal-only account administration while preserving explicit role scope, MFA and recovery.
-2. Advanced operational statistics and reporting (#108): useful date ranges, trends and authorized comparisons; retain consistent metric definitions and privacy boundaries.
-3. Application branding and appearance (#110): **superadministrator only** for shared branding; preserve individual language and theme preferences. Keep the public core generic.
-4. Follow-up agenda improvements (#111): build on the completed #89; prioritize practical overdue/upcoming tasks and reminders. Evaluate broader views and delegation before implementation.
+| Order | Owner | Deliverable |
+| --- | --- | --- |
+| 0. Pilot continuity and limited demonstration | #9, #14 | Respect existing admission expiry; propose a simple renewed, bounded admission and stop/revoke procedure. Additional named testers and source addresses require separate scope approval. Use a separate synthetic organization/store, individual temporary agent accounts and trusted HTTPS; no public SSH, real records, unrestricted access or runtime MFA bypass. The password-only demo depends on the reviewed policy slice below. |
+| 1. Staff access and web administration | #109, #8 | Fix the observed create_staff password-validation order defect. Deliver scoped web account provisioning, one-use initial password link, conditional private TOTP enrollment QR, recovery and revocation. Superadmin-only agent MFA policy (mandatory by recommended default, optional when explicitly allowed), strongest policy for multi-role users and mandatory privileged MFA. First implement the minimal reviewed policy path enabling synthetic password-only agents; then configurable idle/absolute session limits and optional revocable trusted-device MFA memory up to 30 days, without extending sessions or bypassing recent MFA for sensitive actions. Confirm defaults and shared-device policy with owner. Add searchable IANA time-zone selector. |
+| 2. Daily queue usability | #117, #7, #13 | Move one-click anonymous quick ticket into the first mobile viewport; dynamic category actions open a compact form with optional name, subject to approved visibility and lifecycle. Preserve queue semantics, historical labels, unsaved input, refresh interval and existing organization category catalog. |
+| 3. Appearance and branding | #7, #110 | Correctly expose actual version metadata (0.0.0 is current metadata, not necessarily a display defect), original author attribution Roberto Ribes © 2026 and link to public project. Extend selectable color palettes with accessible token-based themes, preserving personal light/dark/system preference. Then deliver shared branding controlled exclusively by superadministrator, retaining original attribution and required notices. |
+| 4. Advanced statistics and reporting | #108 | Useful date ranges, trends and authorized comparisons; retain consistent metric definitions and privacy boundaries. |
+| 5. Follow-up agenda improvements | #111 | Practical overdue/upcoming tasks and reminders; evaluate broader views and delegation before implementation. |
+| Parallel acceptance | #14, #9 | Physical Android/desktop PWA install and upgrade, 34-store measured capacity and multi-user concurrency, encrypted backup, isolated restore and compatible rollback. Reuse completed Playwright evidence and retest changed paths. |
+| Production release | #107, #13, #9 | Clean installation, strict security and privacy acceptance, entity rights, supported exact images, operational recovery, verified maintenance and controlled updates. Scope native Ubuntu patching/restarts, independent image snapshot maintenance, release identification, Edge/Stable semantics and a minimal documented update/backup/restore workflow; no automatic production deploy. |
 
 Privacy (#13): the configurable visit-detail expiry and restricted terminal rights operations already exist. Test with synthetic data during the pilot; no approved production period or automatic expiry yet. Evaluate a restricted web rights workflow separately, with explicit controller-authorized permissions, not blanket access for technical administrators. Removing contact details alone does not establish anonymity of operational rows. Real-data policy, retention, statistics and rights acceptance remain production gates.
 
-Optional future capabilities only: store queue displays and customer self-ticketing (#112) and external appointment booking (#12). Evaluate after core product validation and a concrete deployment need; independent, disabled by default, no implementation or hardware purchase implied.
+Optional future capabilities only: store queue displays and customer self-ticketing (#112), external appointment booking (#12), and professional WhatsApp / store review QR shortcuts (#118). Evaluate after core product validation and a concrete deployment need; independent, disabled by default, no implementation or hardware purchase implied.
 
 ## Future backlog (not MVP)
 
 - Third-party notices: follow the licensing adoption track above and #9; extend the existing **About** page only where warranted by actual delivery obligations.
 - External calendars and generic export/integration interfaces beyond the approved initial export.
-- Optional store queue displays and customer self-ticketing (#112) and secure external appointment booking feasibility (#12); disabled by default, independently scoped and security-reviewed before enabling.
+- Optional store queue displays and customer self-ticketing (#112), secure external appointment booking feasibility (#12), and customer-facing professional contact/store review QR shortcuts (#118); disabled by default, independently scoped and reviewed before enabling.
 - Advanced notification automation only after a concrete need and approved privacy boundary; advanced operational reporting is tracked separately in #108.
 - No external proprietary integrations, organization-specific workflows or private assets in this repository.
 
@@ -135,7 +139,7 @@ No dates or stable release numbers are committed yet.
 
 ## Current execution checkpoint
 
-- 2026-12-06: the maintainer verified the recovery console, the SSH host identity and independent administrative access, inventoried Ubuntu and the preinstalled Docker Engine/Compose, created a dedicated administrator and reported a successful package upgrade. No application deployment or image admission has occurred. Continue #14 with a concise verification of access and pilot isolation, then exact candidate build/audit, #9 admission, private HTTPS and authorized startup. Keep full production hardening separate in #107; preserve the pilot security gates. See #14 for current host evidence (no private identifiers).
+- 2026-12-06: the IONOS laboratory is isolated, exact candidate `e4a2263` was locally built/audited and temporarily admitted (#9), and the owner authorized startup. 31 migrations, HTTPS health, four-role TOTP and manual browser access passed. Playwright covered four roles, queue lifecycle/transfer, agenda, reports/exports, scoped administration and revocation, ES/EN and three display modes; second-session queue visibility measured 19.8 s. See [pilot evidence](https://github.com/eXPerience83/shift-manager/issues/14#issuecomment-7462178425). Known UX findings: mobile ticket creation below first viewport, free-text time zone, missing requested attribution and initial 0.0.0 project metadata. The `create_staff` provisioning-order defect is tracked in #109. Physical PWA/device tests, capacity, recovery and rollback remain open. Admission is time-bounded, not production or public-demo authorization. Preserve #107 as a separate strict release gate.
 
 - Independent audit corrections R01–R08 are integrated and validated. See the [closure evidence in #6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7436518994). Keep physical PWA update acceptance in #14. #89 delivered the contact date picker, personal reminders and lightweight weekly follow-up views; further improvements are tracked in #111.
 - Product functionality through #82 passed hosted PostgreSQL and the four-role HTTPS Chromium journey on main. The [synthetic acceptance record in #6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7405071836) includes the capture digest, offline denial, v8-to-v9 update and remaining device checks. Physical devices, exact VPS image admission and measured VPS load remain pending.
