@@ -8,6 +8,11 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+DEFAULT_AGENT_IDLE_MINUTES = 15
+DEFAULT_AGENT_ABSOLUTE_MINUTES = 8 * 60
+MAX_AGENT_IDLE_MINUTES = 8 * 60
+MAX_AGENT_ABSOLUTE_MINUTES = 24 * 60
+
 
 class User(AbstractUser):
     """Authentication identity, independent of operational permissions."""
@@ -19,14 +24,27 @@ class Organization(models.Model):
     visit_retention_months = models.PositiveSmallIntegerField(null=True, blank=True)
     agent_mfa_required = models.BooleanField(default=True)
     agent_mfa_revision = models.PositiveBigIntegerField(default=0)
+    agent_idle_minutes = models.PositiveSmallIntegerField(default=DEFAULT_AGENT_IDLE_MINUTES)
+    agent_absolute_minutes = models.PositiveSmallIntegerField(
+        default=DEFAULT_AGENT_ABSOLUTE_MINUTES
+    )
 
     class Meta:
         constraints = [
             models.CheckConstraint(
+                condition=models.Q(
+                    agent_idle_minutes__gte=1,
+                    agent_idle_minutes__lte=MAX_AGENT_IDLE_MINUTES,
+                    agent_absolute_minutes__lte=MAX_AGENT_ABSOLUTE_MINUTES,
+                    agent_absolute_minutes__gte=models.F("agent_idle_minutes"),
+                ),
+                name="organization_agent_session_limits",
+            ),
+            models.CheckConstraint(
                 condition=models.Q(visit_retention_months__isnull=True)
                 | models.Q(visit_retention_months__gt=0),
                 name="organization_visit_retention_positive",
-            )
+            ),
         ]
 
     def __str__(self):
@@ -41,6 +59,17 @@ class AgentMFAPolicyEvent(models.Model):
 
     def __str__(self):
         return f"Agent MFA policy event for organization {self.organization_id}"
+
+
+class AgentSessionPolicyEvent(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    idle_minutes = models.PositiveSmallIntegerField()
+    absolute_minutes = models.PositiveSmallIntegerField()
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Agent session policy event for organization {self.organization_id}"
 
 
 def validate_timezone(value):

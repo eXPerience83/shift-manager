@@ -13,7 +13,16 @@ from django.utils.translation import gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from shift_manager.accounts.models import AgentMFAPolicyEvent, Factor, Location, Organization, User
+from shift_manager.accounts.models import (
+    MAX_AGENT_ABSOLUTE_MINUTES,
+    MAX_AGENT_IDLE_MINUTES,
+    AgentMFAPolicyEvent,
+    AgentSessionPolicyEvent,
+    Factor,
+    Location,
+    Organization,
+    User,
+)
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.models import VisitPrivacyAudit
 
@@ -215,6 +224,66 @@ def agent_mfa_policy(request, organization_id):
     return render(
         request,
         "accounts/agent_mfa_policy.html",
+        {"form": form, "organization": organization},
+        status=400 if writing else 200,
+    )
+
+
+class AgentSessionPolicyForm(forms.ModelForm):
+    agent_idle_minutes = forms.IntegerField(
+        min_value=1,
+        max_value=MAX_AGENT_IDLE_MINUTES,
+        label=gettext_lazy("Agent inactivity limit (minutes)"),
+    )
+    agent_absolute_minutes = forms.IntegerField(
+        min_value=1,
+        max_value=MAX_AGENT_ABSOLUTE_MINUTES,
+        label=gettext_lazy("Agent maximum session duration (minutes)"),
+    )
+
+    class Meta:
+        model = Organization
+        fields = ["agent_idle_minutes", "agent_absolute_minutes"]
+
+    def clean(self):
+        values = super().clean()
+        idle = values.get("agent_idle_minutes")
+        absolute = values.get("agent_absolute_minutes")
+        if idle is not None and absolute is not None and idle > absolute:
+            self.add_error(
+                "agent_idle_minutes",
+                _("The inactivity limit cannot exceed the maximum session duration."),
+            )
+        return values
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def agent_session_policy(request, organization_id):
+    writing = request.method == "POST"
+    require_platform_admin(request, writing=writing)
+    organizations = Organization.objects.all()
+    if writing:
+        organizations = organizations.select_for_update(no_key=True)
+    organization = get_object_or_404(organizations, pk=organization_id)
+    if writing:
+        require_recent_platform_factor(request)
+    form = AgentSessionPolicyForm(request.POST if writing else None, instance=organization)
+    if writing and form.is_valid():
+        if form.has_changed():
+            organization.save(update_fields=["agent_idle_minutes", "agent_absolute_minutes"])
+            AgentSessionPolicyEvent.objects.create(
+                organization=organization,
+                actor=request.user,
+                idle_minutes=organization.agent_idle_minutes,
+                absolute_minutes=organization.agent_absolute_minutes,
+            )
+        return redirect("agent-session-policy", organization_id=organization.pk)
+    return render(
+        request,
+        "accounts/agent_session_policy.html",
         {"form": form, "organization": organization},
         status=400 if writing else 200,
     )

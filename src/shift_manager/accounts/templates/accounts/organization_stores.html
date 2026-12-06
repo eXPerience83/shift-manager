@@ -7,6 +7,7 @@
   <h1>{% translate "Organization stores" %}</h1>
   <div class="actions">
     <a class="button" href="{% url 'agent-mfa-policy' organization.pk %}">{% translate "Agent MFA policy" %}</a>
+    <a class="button" href="{% url 'agent-session-policy' organization.pk %}">{% translate "Agent session limits" %}</a>
     <a class="button" href="{% url 'organization-catalog' organization.pk %}">{% translate "Category catalog" %}</a>
     <a class="button" href="{% url 'visit-fields' organization.pk %}">{% translate "Visit fields" %}</a>
     <a class="button" href="{% url 'visit-retention' organization.pk %}">{% translate "Visit retention" %}</a>

@@ -784,3 +784,18 @@ msgstr "Los perfiles administrativos y las cuentas con un factor registrado siem
 
 msgid "Save MFA policy"
 msgstr "Guardar política de MFA"
+
+msgid "Agent session limits"
+msgstr "Límites de sesión de comerciales"
+
+msgid "Agent inactivity limit (minutes)"
+msgstr "Límite de inactividad de comerciales (minutos)"
+
+msgid "Agent maximum session duration (minutes)"
+msgstr "Duración máxima de la sesión de comerciales (minutos)"
+
+msgid "The inactivity limit cannot exceed the maximum session duration."
+msgstr "El límite de inactividad no puede superar la duración máxima de la sesión."
+
+msgid "Save session limits"
+msgstr "Guardar límites de sesión"
