@@ -401,3 +401,29 @@ def test_follow_up_requires_visible_identifier_and_next_action_but_empty_closure
     assert intervention.ended_at is None
     assert client.post(close, {}, secure=True).status_code == 302
     assert not VisitDetails.objects.filter(entry=ticket).exists()
+
+
+@pytest.mark.django_db
+def test_hidden_follow_up_does_not_offer_or_capture_a_contact_date(scenario):
+    store, _, actor, _ = scenario
+    organization = store.organization
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    client = sign_in(actor)
+    ticket = enqueue(actor, store.pk)
+    intervention = start_service(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    page = client.get(close, secure=True)
+    assert b'name="follow_up"' not in page.content
+    assert b'name="next_contact"' not in page.content
+    assert (
+        client.post(
+            close,
+            {"follow_up": "on", "next_contact": "2028-02-29", "notes": "Ordinary visit"},
+            secure=True,
+        ).status_code
+        == 302
+    )
+    assert not ticket.details.follow_up
+    assert ticket.details.next_contact is None
+    assert ticket.details.notes == "Ordinary visit"

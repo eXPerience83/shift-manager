@@ -6,9 +6,9 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Q, TextField, Value
-from django.db.models.functions import Replace, TruncDate
+from django.db import connection, transaction
+from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models.functions import Collate, TruncDate
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -30,7 +30,7 @@ DOCUMENT_PATTERNS = {
     VisitDetails.DocumentType.NIE: r"^[XxYyZz][0-9]{7}[A-Za-z]$",
     VisitDetails.DocumentType.CIF: r"^[A-Za-z][0-9]{7}[0-9A-Za-z]$",
 }
-NOTE_PATTERN = r"\w"
+NOTE_PATTERN = r"[[:alnum:]]"
 
 
 def document_patterns(hidden):
@@ -60,9 +60,16 @@ def has_identifier(data, hidden):
 
 
 def has_action_note(data, hidden):
-    return "notes" not in hidden and bool(
-        re.search(NOTE_PATTERN, (data.get("notes") or "").replace("_", ""))
-    )
+    if "notes" in hidden or not data.get("notes"):
+        return False
+    # Match the stored-note predicate using the same PostgreSQL Unicode rules,
+    # rather than relying on Python and the database locale agreeing on \w.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            'SELECT CAST(%s AS text) COLLATE "pg_unicode_fast" ~ %s',
+            [data["notes"], NOTE_PATTERN],
+        )
+        return bool(cursor.fetchone()[0])
 
 
 def identifier_filter(hidden):
@@ -132,9 +139,7 @@ def pending_interventions(interventions, store, organization, now):
     if "notes" in hidden:
         return pending.none()
     return pending.alias(
-        actionable_note=Replace(
-            "entry__details__notes", Value("_"), Value(""), output_field=TextField()
-        )
+        actionable_note=Collate("entry__details__notes", "pg_unicode_fast")
     ).filter(identifier_filter(hidden), actionable_note__regex=NOTE_PATTERN)
 
 

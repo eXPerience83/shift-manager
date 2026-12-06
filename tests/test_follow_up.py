@@ -288,6 +288,12 @@ def test_incomplete_follow_ups_are_not_counted_but_can_be_resolved(scenario, mon
     assert client.get(queue, secure=True).context["reminder"]["total"] == 0
     assert client.get(agenda, secure=True).context["total"] == 0
     assert valid.details.follow_up
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    valid_detail = reverse("my-visit", args=[store.pk, valid_intervention.pk])
+    assert client.post(valid_detail, {"action": "resolve"}, secure=True).status_code == 404
+    valid.details.refresh_from_db()
+    assert valid.details.follow_up
 
 
 @pytest.mark.django_db
@@ -312,6 +318,9 @@ def test_incomplete_follow_ups_are_not_counted_but_can_be_resolved(scenario, mon
         ({"document_type": "dni", "document_number": "ABC", "notes": "Revisar"}, False),
         ({"email": "fictional@example.invalid", "notes": "Revisar"}, False),
         ({"phone": "+12025550123", "notes": "É"}, True),
+        ({"phone": "+12025550123", "notes": "確認"}, True),
+        ({"phone": "+12025550123", "notes": "— … _"}, False),
+        ({"phone": "+12025550123", "notes": "📞"}, False),
     ],
 )
 def test_form_and_persisted_task_eligibility_agree(scenario, monkeypatch, fields, eligible):

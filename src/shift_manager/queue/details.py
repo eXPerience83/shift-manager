@@ -83,6 +83,9 @@ class VisitForm(forms.ModelForm):
         self.hidden_visit_fields = organization.hidden_visit_fields
         for name in self.hidden_visit_fields:
             self.fields.pop(name, None)
+        if "follow_up" not in self.fields:
+            # A contact date cannot be scheduled without the follow-up control.
+            self.fields.pop("next_contact", None)
         self.order_fields(FIELD_LABELS)
 
     def clean(self):
