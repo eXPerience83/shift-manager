@@ -14,9 +14,11 @@ from test_visit_retention import journal as _journal_fixture
 from test_visit_retention import resume, saved_visit
 
 from shift_manager.accounts.management.commands.recover_access import _write
-from shift_manager.accounts.models import Location, Organization, User
+from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.queue import privacy_journal, retention
+from shift_manager.queue.follow_up import pending_interventions
 from shift_manager.queue.models import (
+    Interaction,
     VisitDetails,
     VisitPrivacyAudit,
     VisitPrivacyCheckpoint,
@@ -331,3 +333,42 @@ def test_previous_journal_format_preserves_its_identity_and_revision(tmp_path, s
         # disappear on upgrade so downgrading won't bypass correction replay.
         with pytest.raises(sqlite3.OperationalError, match="no such table"):
             db.execute("SELECT MAX(revision) FROM operations")
+
+
+@pytest.mark.django_db
+def test_rectification_and_replay_preserve_ineligible_follow_up(journal, settings):
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    visit, intervention = saved_visit(store, agent, now)
+
+    def eligible():
+        return pending_interventions(
+            Interaction.objects.filter(pk=intervention.pk), store, organization, now
+        ).exists()
+
+    retention.protect(
+        organization,
+        visit.pk,
+        "rectify",
+        proposed={"follow_up": True, "next_contact": "2028-02-29"},
+    )
+    assert VisitDetails.objects.get(entry=visit).follow_up
+    assert not eligible()
+    VisitPrivacyCheckpoint.objects.update(revision=0)
+    VisitDetails.objects.filter(entry=visit).update(follow_up=False, next_contact=None)
+    resume(1)
+    restored = VisitDetails.objects.get(entry=visit)
+    assert restored.follow_up and restored.next_contact == date(2028, 2, 29)
+    assert not eligible()
+    retention.protect(
+        organization,
+        visit.pk,
+        "rectify",
+        proposed={"phone": "+12025550123", "notes": "Confirm synthetic delivery"},
+    )
+    assert eligible()
+    retention.protect(organization, visit.pk, "rectify", proposed={"phone": ""})
+    assert VisitDetails.objects.get(entry=visit).follow_up
+    assert not eligible()

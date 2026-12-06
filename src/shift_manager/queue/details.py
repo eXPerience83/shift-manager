@@ -23,8 +23,12 @@ from shift_manager.accounts.platform import require_platform_admin, require_rece
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
+    document_patterns,
+    has_action_note,
+    has_identifier,
     ordinary_interventions,
     pending_interventions,
+    resolvable_interventions,
 )
 from shift_manager.queue.models import (
     VISIT_PERSONAL_FIELDS,
@@ -77,19 +81,37 @@ class VisitForm(forms.ModelForm):
         if writing:
             categories = categories.select_for_update(no_key=True)
         self.fields["category"].queryset = categories.order_by("name")
-        for name in organization.hidden_visit_fields:
+        self.hidden_visit_fields = organization.hidden_visit_fields
+        for name in self.hidden_visit_fields:
             self.fields.pop(name, None)
+        self.follow_up_unavailable = "follow_up" in self.fields and (
+            "notes" not in self.fields
+            or ("phone" not in self.fields and not document_patterns(self.hidden_visit_fields))
+        )
+        if "follow_up" not in self.fields or self.follow_up_unavailable:
+            self.fields.pop("next_contact", None)
         self.order_fields(FIELD_LABELS)
 
     def clean(self):
         data = super().clean()
-        if "follow_up" in self.fields and data.get("next_contact") and not data.get("follow_up"):
+        if data.get("next_contact") and not data.get("follow_up"):
             self.add_error("next_contact", _("Select follow-up before choosing a contact date."))
         if (
             data.get("document_type") == VisitDetails.DocumentType.CIF
             and data.get("customer_type") != VisitDetails.CustomerType.BUSINESS
         ):
             self.add_error("document_type", _("CIF is available only for business customers."))
+        if data.get("follow_up") and self.follow_up_unavailable:
+            self.add_error(
+                None, _("Follow-up is unavailable with the current visit field settings.")
+            )
+        elif data.get("follow_up"):
+            if not has_identifier(data, self.hidden_visit_fields):
+                self.add_error(
+                    None, _("For follow-up, enter a valid phone or supported document number.")
+                )
+            if not has_action_note(data, self.hidden_visit_fields):
+                self.add_error(None, _("For follow-up, describe the next action in Notes."))
         return data
 
 
@@ -357,18 +379,22 @@ def _my_visits(request, location_id, interaction_id):
     details = None
     selected_query = interventions.filter(pk=selected.pk)
     visible = ordinary_interventions(selected_query, store, organization, now)
+    resolvable = resolvable_interventions(selected_query, store, organization, now)
     eligible = pending_interventions(selected_query, store, organization, now)
-    if (eligible if writing else visible).exists():
+    if (resolvable if writing else visible).exists():
         records = VisitDetails.objects.filter(entry_id=selected.entry_id)
         if writing:
             records = records.select_for_update(no_key=True)
         details = records.first()
     follow_up_form = None
+    legacy_follow_up = False
     status = 200
-    if details and (writing or eligible.exists()):
+    if details and (writing or resolvable.exists()):
+        legacy_follow_up = not eligible.exists()
+        form_hidden = {*hidden, "next_contact"} if legacy_follow_up else hidden
         follow_up_form = FollowUpForm(
             request.POST if writing else None,
-            hidden=hidden,
+            hidden=form_hidden,
             initial={"next_contact": details.next_contact},
         )
         if writing:
@@ -411,6 +437,7 @@ def _my_visits(request, location_id, interaction_id):
         intervention=selected,
         detail_values=values,
         follow_up_form=follow_up_form,
+        legacy_follow_up=legacy_follow_up,
         show_category="category" not in hidden,
     )
     return render(request, "queue/my_visit.html", context, status=status)

@@ -12,7 +12,17 @@
     <p class="problem" role="alert">{{ problem }}</p>
   {% else %}
     <h2 class="active-turn">{% blocktranslate with number=ticket.number %}Ticket {{ number }}{% endblocktranslate %}</h2>
-    <p>{% translate "All fields are optional." %}</p>
+    {% if form.follow_up_unavailable %}
+      <p>{% translate "All fields are optional." %}</p>
+      {% if not form.non_field_errors %}
+        <p>{% translate "Follow-up is unavailable with the current visit field settings." %}</p>
+      {% endif %}
+    {% elif form.follow_up %}
+      <p>{% translate "All fields are optional unless you request follow-up." %}</p>
+      <p>{% translate "For follow-up, enter a phone or document and the next action in Notes. Name recommended. Example: confirm the delivery date." %}</p>
+    {% else %}
+      <p>{% translate "All fields are optional." %}</p>
+    {% endif %}
     {% if show_category and ticket.category_label %}<p>{{ ticket.get_category_display }}</p>{% endif %}
     <form method="post" class="stack" autocomplete="off" data-visit-form>
       {% csrf_token %}
@@ -20,10 +30,12 @@
       {% for field in form.hidden_fields %}{{ field }}{% endfor %}
       <div class="visit-fields">
         {% for field in form.visible_fields %}
-          <div class="form-field{% if field.name == 'notes' or field.name == 'customer_name' %} span-fields{% endif %}">
-            {{ field.as_field_group }}
-            {% if field.name == 'next_contact' %}{% include 'queue/contact_date_choices.html' %}{% endif %}
-          </div>
+          {% if field.name != "follow_up" or not form.follow_up_unavailable %}
+            <div class="form-field{% if field.name == 'notes' or field.name == 'customer_name' %} span-fields{% endif %}">
+              {{ field.as_field_group }}
+              {% if field.name == 'next_contact' %}{% include 'queue/contact_date_choices.html' %}{% endif %}
+            </div>
+          {% endif %}
         {% endfor %}
       </div>
       <button class="button primary" type="submit">{% translate "Complete" %}</button>

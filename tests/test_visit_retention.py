@@ -170,7 +170,12 @@ def test_rights_and_replay_hide_stale_data_from_all_ordinary_routes(settings, jo
     agent = User.objects.create_user(username="synthetic-agent")
     LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
     now = timezone.now()
-    exposed = {"customer_name": "Fictional private", "notes": "Fictional note", "follow_up": True}
+    exposed = {
+        "customer_name": "Fictional private",
+        "phone": "+12025550123",
+        "notes": "Fictional note",
+        "follow_up": True,
+    }
     held, intervention = saved_visit(store, agent, now, **exposed)
     removed, _ = saved_visit(store, agent, now, **exposed)
     client = sign_in(agent)
@@ -320,7 +325,7 @@ def test_postgresql_personal_operations_wait_for_erasure(settings, journal, monk
     LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
     closed = timezone.now()
     entry, intervention = saved_visit(
-        store, agent, closed, notes="Fictional erase race", follow_up=True
+        store, agent, closed, phone="+12025550123", notes="Fictional erase race", follow_up=True
     )
     client = sign_in(agent)
     if operation == "export":

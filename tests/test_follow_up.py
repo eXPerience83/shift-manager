@@ -15,6 +15,12 @@ from shift_manager.queue.models import VisitDetails
 from shift_manager.queue.retention import expires_on
 
 
+def saved_follow_up(*args, **fields):
+    fields.setdefault("phone", "+12025550123")
+    fields.setdefault("notes", "Confirm synthetic delivery")
+    return saved_visit(*args, **fields)
+
+
 @pytest.mark.parametrize(
     ("today", "months"),
     [
@@ -43,7 +49,7 @@ def test_reminders_are_store_local_private_and_dismissal_only_hides_the_notice(
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
     client = sign_in(actor)
     earlier = now - timedelta(days=1)
-    due, final = saved_visit(
+    due, final = saved_follow_up(
         store,
         actor,
         earlier,
@@ -51,12 +57,12 @@ def test_reminders_are_store_local_private_and_dismissal_only_hides_the_notice(
         next_contact=date(2028, 2, 29),
         notes="Private due note",
     )
-    saved_visit(store, actor, earlier, follow_up=True, next_contact=date(2028, 2, 28))
-    saved_visit(store, actor, earlier, follow_up=True, next_contact=date(2028, 3, 1))
-    saved_visit(store, actor, earlier, follow_up=True)
-    saved_visit(store, colleague, earlier, follow_up=True, next_contact=date(2028, 2, 29))
+    saved_follow_up(store, actor, earlier, follow_up=True, next_contact=date(2028, 2, 28))
+    saved_follow_up(store, actor, earlier, follow_up=True, next_contact=date(2028, 3, 1))
+    saved_follow_up(store, actor, earlier, follow_up=True)
+    saved_follow_up(store, colleague, earlier, follow_up=True, next_contact=date(2028, 2, 29))
     for outside in (same_org_store, other_org_store):
-        saved_visit(outside, actor, earlier, follow_up=True, next_contact=date(2028, 2, 29))
+        saved_follow_up(outside, actor, earlier, follow_up=True, next_contact=date(2028, 2, 29))
         assert (
             client.get(reverse("location-queue", args=[outside.pk]), secure=True).status_code == 403
         )
@@ -94,7 +100,7 @@ def test_privacy_and_hidden_fields_exclude_follow_ups_before_cleanup(scenario, m
         (now, VisitDetails.Privacy.BLOCKED),
         (now, VisitDetails.Privacy.RESTRICTED),
     ):
-        _, intervention = saved_visit(
+        _, intervention = saved_follow_up(
             store,
             actor,
             closed,
@@ -121,7 +127,7 @@ def test_privacy_and_hidden_fields_exclude_follow_ups_before_cleanup(scenario, m
     assert b"2028-02-29" not in export.content
     assert VisitDetails.objects.filter(follow_up=True).count() == 3
 
-    saved_visit(store, actor, now, follow_up=True, next_contact=now.date())
+    saved_follow_up(store, actor, now, follow_up=True, next_contact=now.date())
     organization.hidden_visit_fields = ["next_contact"]
     organization.save(update_fields=["hidden_visit_fields"])
     assert client.get(queue, secure=True).context["reminder"] == {"total": 1, "show_notice": False}
@@ -160,10 +166,10 @@ def test_personal_week_uses_store_calendar_and_links_only_owned_tasks(scenario, 
     now = datetime(2029, 1, 1, 1, tzinfo=UTC)  # Sunday, December 31 in the store.
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
     client = sign_in(actor)
-    _, ending = saved_visit(store, actor, now, follow_up=True, next_contact=date(2028, 12, 31))
-    _, following = saved_visit(store, actor, now, follow_up=True, next_contact=date(2029, 1, 1))
-    saved_visit(store, actor, now, follow_up=True)
-    saved_visit(store, colleague, now, follow_up=True, next_contact=date(2028, 12, 31))
+    _, ending = saved_follow_up(store, actor, now, follow_up=True, next_contact=date(2028, 12, 31))
+    _, following = saved_follow_up(store, actor, now, follow_up=True, next_contact=date(2029, 1, 1))
+    saved_follow_up(store, actor, now, follow_up=True)
+    saved_follow_up(store, colleague, now, follow_up=True, next_contact=date(2028, 12, 31))
     url = reverse("my-follow-up-agenda", args=[store.pk])
     response = client.get(url, secure=True)
     assert response.context["day"] == date(2028, 12, 31)
@@ -198,15 +204,15 @@ def test_store_agenda_requires_explicit_admin_and_only_discloses_counts(scenario
     now = datetime(2028, 2, 29, 11, tzinfo=UTC)
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
     staff = {"follow_up": True, "next_contact": now.date(), "notes": "Private synthetic team note"}
-    _, final = saved_visit(store, actor, now, **staff)
-    saved_visit(store, colleague, now, **staff)
-    saved_visit(store, colleague, now, **staff, privacy=VisitDetails.Privacy.BLOCKED)
-    saved_visit(outside, colleague, now, **staff)
+    _, final = saved_follow_up(store, actor, now, **staff)
+    saved_follow_up(store, colleague, now, **staff)
+    saved_follow_up(store, colleague, now, **staff, privacy=VisitDetails.Privacy.BLOCKED)
+    saved_follow_up(outside, colleague, now, **staff)
     outside_agent = User.objects.create_user(username="synthetic-outside-only")
     LocationGrant.objects.create(
         location=outside, user=outside_agent, role=LocationGrant.Role.AGENT
     )
-    saved_visit(outside, outside_agent, now, **staff)
+    saved_follow_up(outside, outside_agent, now, **staff)
 
     url = reverse("store-follow-up-agenda", args=[store.pk])
     response = sign_in(admin).get(url, secure=True)
@@ -241,3 +247,90 @@ def test_store_agenda_requires_explicit_admin_and_only_discloses_counts(scenario
     organization.save(update_fields=["hidden_visit_fields"])
     grant.delete()
     assert client.get(url, secure=True).status_code == 403
+
+
+@pytest.mark.django_db
+def test_incomplete_follow_ups_are_not_counted_but_can_be_resolved(scenario, monkeypatch):
+    store, _, actor, colleague = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    valid, valid_intervention = saved_follow_up(
+        store, actor, now, follow_up=True, next_contact=now.date()
+    )
+    old, old_intervention = saved_visit(
+        store, actor, now, follow_up=True, next_contact=now.date(), notes="___..."
+    )
+    queue = reverse("location-queue", args=[store.pk])
+    pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    detail = reverse("my-visit", args=[store.pk, old_intervention.pk])
+    assert client.get(queue, secure=True).context["reminder"]["total"] == 1
+    assert detail.encode() not in client.get(pending, secure=True).content
+    assert list(client.get(agenda, secure=True).context["contacts"]) == [
+        (valid_intervention.pk, valid.number)
+    ]
+    assert sign_in(colleague).post(detail, {"action": "resolve"}, secure=True).status_code == 404
+    assert b'name="next_contact"' not in client.get(detail, secure=True).content
+    assert (
+        client.post(
+            detail, {"action": "reschedule", "next_contact": "2028-03-01"}, secure=True
+        ).status_code
+        == 400
+    )
+    assert client.post(detail, {"action": "resolve"}, secure=True).status_code == 302
+    old.details.refresh_from_db()
+    assert not old.details.follow_up
+    assert old.details.notes == "___..."
+    organization = store.organization
+    organization.hidden_visit_fields = ["phone"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert client.get(queue, secure=True).context["reminder"]["total"] == 0
+    assert client.get(agenda, secure=True).context["total"] == 0
+    assert valid.details.follow_up
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    valid_detail = reverse("my-visit", args=[store.pk, valid_intervention.pk])
+    assert client.post(valid_detail, {"action": "resolve"}, secure=True).status_code == 404
+    valid.details.refresh_from_db()
+    assert valid.details.follow_up
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("fields", "eligible"),
+    [
+        ({"phone": "+34 000 000 000", "notes": "Confirmar"}, True),
+        ({"phone": "letters", "notes": "Confirmar"}, False),
+        ({"phone": "000000000", "notes": "Confirmar"}, False),
+        ({"phone": "+12025550123", "notes": "_ !!!"}, False),
+        ({"document_type": "dni", "document_number": "00000000A", "notes": "Revisar"}, True),
+        ({"document_type": "nie", "document_number": "Z0000000A", "notes": "Revisar"}, True),
+        (
+            {
+                "customer_type": "business",
+                "document_type": "cif",
+                "document_number": "A00000000",
+                "notes": "Revisar",
+            },
+            True,
+        ),
+        ({"document_type": "dni", "document_number": "ABC", "notes": "Revisar"}, False),
+        ({"email": "fictional@example.invalid", "notes": "Revisar"}, False),
+        ({"phone": "+12025550123", "notes": "É"}, True),
+        ({"phone": "+12025550123", "notes": "確認"}, True),
+        ({"phone": "+12025550123", "notes": "— … _"}, False),
+        ({"phone": "+12025550123", "notes": "📞"}, False),
+    ],
+)
+def test_form_and_persisted_task_eligibility_agree(scenario, monkeypatch, fields, eligible):
+    from shift_manager.queue.details import VisitForm
+
+    store, _, actor, _ = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    form = VisitForm(data={**fields, "follow_up": True}, organization=store.organization)
+    assert form.is_valid() is eligible
+    saved_visit(store, actor, now, follow_up=True, next_contact=now.date(), **fields)
+    response = sign_in(actor).get(reverse("location-queue", args=[store.pk]), secure=True)
+    assert response.context["reminder"]["total"] == int(eligible)

@@ -80,7 +80,7 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
         "customer_name": "Fictional Company",
         "document_type": "cif",
         "document_number": "FICTICIO-11",
-        "phone": "+000000000",
+        "phone": "+12025550123",
         "email": "fictional@example.invalid",
         "notes": "<b>Synthetic note</b>",
         "follow_up": "on",
@@ -122,7 +122,9 @@ def test_transfer_keeps_old_intervention_without_exposing_closing_details(scenar
     close = reverse("close-visit-details", args=[store.pk, visit.pk, current.pk])
     assert (
         second.post(
-            close, {"notes": "Private synthetic notes", "follow_up": "on"}, secure=True
+            close,
+            {"notes": "Private synthetic notes", "follow_up": "on", "phone": "+12025550123"},
+            secure=True,
         ).status_code
         == 302
     )
@@ -293,13 +295,27 @@ def test_contact_date_validation_and_store_local_shortcuts(scenario):
     assert client.post(close, {"next_contact": "2028-02-29"}, secure=True).status_code == 400
     assert (
         client.post(
-            close, {"follow_up": "on", "next_contact": "2027-02-29"}, secure=True
+            close,
+            {
+                "follow_up": "on",
+                "phone": "+12025550123",
+                "notes": "Confirm synthetic delivery",
+                "next_contact": "2027-02-29",
+            },
+            secure=True,
         ).status_code
         == 400
     )
     assert (
         client.post(
-            close, {"follow_up": "on", "next_contact": "2028-02-29"}, secure=True
+            close,
+            {
+                "follow_up": "on",
+                "phone": "+12025550123",
+                "notes": "Confirm synthetic delivery",
+                "next_contact": "2028-02-29",
+            },
+            secure=True,
         ).status_code
         == 302
     )
@@ -315,7 +331,11 @@ def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(
     intervention = start_service(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     assert (
-        client.post(close, {"follow_up": "on", "notes": "Synthetic"}, secure=True).status_code
+        client.post(
+            close,
+            {"follow_up": "on", "notes": "Synthetic", "phone": "+12025550123"},
+            secure=True,
+        ).status_code
         == 302
     )
     detail = reverse("my-visit", args=[store.pk, intervention.pk])
@@ -349,3 +369,73 @@ def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(
     assert client.post(detail, reschedule, secure=True).status_code == 404
     LocationGrant.objects.filter(user=actor, location=store).delete()
     assert client.post(detail, reschedule, secure=True).status_code == 403
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("hidden", [["phone", "document_number"], ["notes"]])
+def test_follow_up_requires_visible_identifier_and_next_action_but_empty_closure_works(
+    scenario, hidden
+):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    ticket = enqueue(actor, store.pk)
+    intervention = start_service(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    follow_up = {"follow_up": "on"}
+    for fields in (
+        {},
+        {"phone": "+12025550123", "notes": " ___ ! "},
+        {"notes": "Review delivery", "email": "fictional@example.invalid"},
+        {"phone": "not-a-phone", "notes": "Review delivery"},
+    ):
+        assert client.post(close, {**follow_up, **fields}, secure=True).status_code == 400
+    organization = store.organization
+    organization.hidden_visit_fields = hidden
+    organization.save(update_fields=["hidden_visit_fields"])
+    page = client.get(close, secure=True)
+    message = b"Follow-up is unavailable with the current visit field settings."
+    assert message in page.content
+    assert b'name="follow_up"' not in page.content
+    assert b'name="next_contact"' not in page.content
+    rejected = client.post(
+        close,
+        {
+            **follow_up,
+            "phone": "+12025550123",
+            "notes": "Review delivery",
+            "next_contact": "2028-02-29",
+        },
+        secure=True,
+    )
+    assert rejected.status_code == 400
+    assert message in rejected.content
+    intervention.refresh_from_db()
+    assert intervention.ended_at is None
+    assert client.post(close, {}, secure=True).status_code == 302
+    assert not VisitDetails.objects.filter(entry=ticket).exists()
+
+
+@pytest.mark.django_db
+def test_hidden_follow_up_does_not_offer_or_capture_a_contact_date(scenario):
+    store, _, actor, _ = scenario
+    organization = store.organization
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    client = sign_in(actor)
+    ticket = enqueue(actor, store.pk)
+    intervention = start_service(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    page = client.get(close, secure=True)
+    assert b'name="follow_up"' not in page.content
+    assert b'name="next_contact"' not in page.content
+    assert (
+        client.post(
+            close,
+            {"follow_up": "on", "next_contact": "2028-02-29", "notes": "Ordinary visit"},
+            secure=True,
+        ).status_code
+        == 302
+    )
+    assert not ticket.details.follow_up
+    assert ticket.details.next_contact is None
+    assert ticket.details.notes == "Ordinary visit"
