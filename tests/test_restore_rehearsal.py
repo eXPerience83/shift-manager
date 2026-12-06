@@ -32,10 +32,12 @@ from shift_manager.accounts.models import (  # noqa: E402
     LocationGrant,
     Organization,
     RecoveryCheckpoint,
+    TrustedDevice,
     User,
     VisitExportRestriction,
 )
 from shift_manager.accounts.recovery import CUTOVER_PREFIX, _cutover  # noqa: E402
+from shift_manager.accounts.trusted_devices import new_device  # noqa: E402
 from shift_manager.queue import privacy_journal, retention  # noqa: E402
 from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails  # noqa: E402
 
@@ -137,6 +139,7 @@ def prepare():
             agent_mfa_required=False,
             agent_idle_minutes=30,
             agent_absolute_minutes=720,
+            agent_trusted_device_days=7,
         )
         store = Location.objects.create(organization=organization, name="Fictitious central")
         other = Location.objects.create(organization=organization, name="Fictitious branch")
@@ -149,6 +152,8 @@ def prepare():
                 state["codes"] = codes[:3]
             if label in ("revoked", "factor"):
                 state[f"{label}_code"] = codes[0]
+        current_agent = user("current")
+        assert new_device(current_agent, current_agent.factor.generation) is not None
         state["store"], state["other"] = store.pk, other.pk
         state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
         VisitExportRestriction.objects.create(
@@ -308,6 +313,8 @@ def verify_restore(state):
         assert restored_organization.agent_mfa_required
         assert restored_organization.agent_idle_minutes == 15
         assert restored_organization.agent_absolute_minutes == 480
+        assert restored_organization.agent_trusted_device_days == 0
+        assert not TrustedDevice.objects.exists()
         restored = RecoveryCheckpoint.objects.get(pk=1)
         apply_reference(REFERENCE, state["digest"])
         assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at

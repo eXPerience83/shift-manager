@@ -15,6 +15,13 @@ from django.views.decorators.http import require_http_methods, require_POST
 from shift_manager.accounts.factors import allow_password_attempt, mfa_configured, verify_factor
 from shift_manager.accounts.models import User
 from shift_manager.accounts.sessions import PENDING, VERIFIED, password_only_policy, session_time
+from shift_manager.accounts.trusted_devices import (
+    DEVICE_COOKIE,
+    consume_device,
+    device_policy,
+    new_device,
+    set_device_cookie,
+)
 
 
 class FactorForm(forms.Form):
@@ -24,6 +31,22 @@ class FactorForm(forms.Form):
         widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}),
     )
     recovery = forms.BooleanField(required=False, label=gettext_lazy("Use a recovery code"))
+
+    def __init__(self, *args, can_remember=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if can_remember:
+            self.fields["remember_device"] = forms.BooleanField(
+                required=False,
+                label=gettext_lazy("Remember this device"),
+                help_text=gettext_lazy("Choose this only on a device you control."),
+            )
+
+
+def _start_session(request, user, **proof):
+    login(request, user)
+    now = session_time()
+    request.session[VERIFIED] = {"start": now, "seen": now, **proof}
+    return redirect("home")
 
 
 @sensitive_post_parameters()
@@ -48,14 +71,12 @@ def sign_in(request):
             user = form.get_user()
             request.session.flush()
             if policy := password_only_policy(user):
-                login(request, user)
-                now = session_time()
-                request.session[VERIFIED] = {
-                    "start": now,
-                    "seen": now,
-                    "password_only_policy": policy,
-                }
-                return redirect("home")
+                return _start_session(request, user, password_only_policy=policy)
+            if remembered := consume_device(user, request.COOKIES.get(DEVICE_COOKIE)):
+                device, token = remembered
+                response = _start_session(request, user, trusted_device=device.pk)
+                set_device_cookie(response, device, token)
+                return response
             request.session[PENDING] = {
                 "user": user.pk,
                 "password": user.get_session_auth_hash(),
@@ -77,23 +98,24 @@ def factor(request):
     if not pending or pending["until"] <= session_time() or not mfa_configured():
         request.session.pop(PENDING, None)
         return redirect("sign-in")
-    form = FactorForm(request.POST if request.method == "POST" else None)
+    user = User.objects.filter(pk=pending["user"], is_active=True).first()
+    if not user or not constant_time_compare(user.get_session_auth_hash(), pending["password"]):
+        request.session.pop(PENDING, None)
+        return redirect("sign-in")
+    form = FactorForm(
+        request.POST if request.method == "POST" else None,
+        can_remember=device_policy(user) is not None,
+    )
     if request.method == "POST" and form.is_valid():
-        user = User.objects.filter(pk=pending["user"], is_active=True).first()
-        if user and constant_time_compare(user.get_session_auth_hash(), pending["password"]):
-            generation = verify_factor(
-                user, form.cleaned_data["code"], recovery=form.cleaned_data["recovery"]
-            )
-            if generation is not None:
-                request.session.pop(PENDING, None)
-                login(request, user)
-                now = session_time()
-                request.session[VERIFIED] = {
-                    "start": now,
-                    "seen": now,
-                    "generation": str(generation),
-                }
-                return redirect("home")
+        recovery = form.cleaned_data["recovery"]
+        generation = verify_factor(user, form.cleaned_data["code"], recovery=recovery)
+        if generation is not None:
+            request.session.pop(PENDING, None)
+            response = _start_session(request, user, generation=str(generation))
+            if not recovery and form.cleaned_data.get("remember_device"):
+                if remembered := new_device(user, generation):
+                    set_device_cookie(response, *remembered)
+            return response
         form.add_error(None, _("The code could not be verified."))
     return render(request, "accounts/factor.html", {"form": form})
 

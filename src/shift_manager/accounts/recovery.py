@@ -20,6 +20,7 @@ from shift_manager.accounts.models import (
     LocationGrant,
     Organization,
     RecoveryCheckpoint,
+    TrustedDevice,
     User,
     VisitExportRestriction,
 )
@@ -346,7 +347,9 @@ def reconcile(reference, digest):
     Organization.objects.update(
         agent_idle_minutes=Least("agent_idle_minutes", DEFAULT_AGENT_IDLE_MINUTES),
         agent_absolute_minutes=Least("agent_absolute_minutes", DEFAULT_AGENT_ABSOLUTE_MINUTES),
+        agent_trusted_device_days=0,
     )
+    TrustedDevice.objects.all().delete()
     Session.objects.all().delete()
     RecoveryCheckpoint.objects.update_or_create(
         pk=1, defaults={"recovery_id": recovery_id, "reference_digest": digest}

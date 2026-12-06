@@ -1,0 +1,22 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Trusted devices" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{% translate "Trusted devices" %}</h1>
+</header>
+<ul class="location-list">
+  {% for device in devices %}
+    <li class="panel stack">
+      <p>{% translate "Remembered on" %} <time datetime="{{ device.created_at|date:'c' }}">{{ device.created_at }}</time></p>
+      <p>{% translate "Expires on" %} <time datetime="{{ device.expires_at|date:'c' }}">{{ device.expires_at }}</time></p>
+      <form method="post" action="{% url 'revoke-trusted-device' device.pk %}">
+        {% csrf_token %}
+        <button type="submit">{% translate "Revoke device" %}</button>
+      </form>
+    </li>
+  {% empty %}
+    <li class="panel">{% translate "No trusted devices." %}</li>
+  {% endfor %}
+</ul>
+{% endblock %}

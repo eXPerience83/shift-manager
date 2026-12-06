@@ -11,6 +11,7 @@ from shift_manager.accounts.models import (
     Factor,
     LocationGrant,
 )
+from shift_manager.accounts.trusted_devices import device_session_is_valid
 
 PENDING = "pending_sign_in"
 VERIFIED = "verified_sign_in"
@@ -48,6 +49,8 @@ def password_only_policy(user):
 def session_factor_is_valid(user, marker):
     if generation := marker.get("generation"):
         return Factor.objects.filter(user=user, generation=generation).exists()
+    if device_id := marker.get("trusted_device"):
+        return device_session_is_valid(user, device_id)
     policy = marker.get("password_only_policy")
     if not policy or policy != password_only_policy(user):
         return False

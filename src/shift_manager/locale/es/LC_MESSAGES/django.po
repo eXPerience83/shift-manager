@@ -799,3 +799,30 @@ msgstr "El límite de inactividad no puede superar la duración máxima de la se
 
 msgid "Save session limits"
 msgstr "Guardar límites de sesión"
+
+msgid "Trusted device duration (days)"
+msgstr "Duración de los dispositivos de confianza (días)"
+
+msgid "Use 0 to disable trusted devices."
+msgstr "Usa 0 para desactivar los dispositivos de confianza."
+
+msgid "Remember this device"
+msgstr "Recordar este dispositivo"
+
+msgid "Choose this only on a device you control."
+msgstr "Elige esta opción solo en un dispositivo que controles."
+
+msgid "Trusted devices"
+msgstr "Dispositivos de confianza"
+
+msgid "Remembered on"
+msgstr "Registrado el"
+
+msgid "Expires on"
+msgstr "Caduca el"
+
+msgid "Revoke device"
+msgstr "Revocar dispositivo"
+
+msgid "No trusted devices."
+msgstr "No hay dispositivos de confianza."
