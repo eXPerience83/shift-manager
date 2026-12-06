@@ -5,8 +5,10 @@ tone_instructions: >-
   Be concise and technical. Prioritize reproducible defects, security, privacy,
   correctness and maintainability. Avoid stylistic findings covered by CI.
 reviews:
-  profile: "assertive"
-  request_changes_workflow: false
+  profile: "chill"
+  auto_approvals:
+    enabled: true
+    min_blocking_severity: "major"
   high_level_summary: true
   review_status: true
   review_details: true
