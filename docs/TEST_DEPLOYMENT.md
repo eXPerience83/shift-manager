@@ -136,11 +136,12 @@ The maintainer sets the IONOS external firewall to deny unneeded ingress. Allow 
 sudo ufw status verbose
 sudo ufw default deny incoming
 sudo ufw allow from 192.0.2.10/32 to any port 22 proto tcp
-sudo ufw allow from 192.0.2.20/32 to any port 443 proto tcp
 sudo ufw enable
 sudo ufw status numbered
 sudo ss -ltn
 ```
+
+Keep 443 closed during preparation. When the approved device test is ready, add the device CIDRs in both firewalls before enabling the assigned-address HTTPS listener. For example, use `sudo ufw allow from 192.0.2.20/32 to any port 443 proto tcp` for one approved IPv4 source.
 
 Keep PostgreSQL unpublished and Docker's backend publication on IPv4 loopback only. Docker's forwarding can bypass UFW for published ports. Retain Docker firewall rules, inspect actual Compose port bindings, and verify egress/ingress from the authorized client over each assigned IP family. IONOS documents DDoS filtering at layers 3/4 for VPS, which does not replace the allowlist or application rate limits. Use source-restricted key-only SSH and the existing password/MFA throttles. No extra security daemon is required at baseline.
 
