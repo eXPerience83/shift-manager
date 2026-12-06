@@ -22,7 +22,7 @@ SSH_HOST_FINGERPRINT="SHA256:VERIFIED_HOST_FINGERPRINT"
 
 Read this as data, not executable shell code. Use an existing SSH client with an interactive/secure password input; do not place the password in arguments, commands, logs or tool transcripts. Independently compare the server host key with the previously verified console fingerprint before sending credentials, and keep strict host-key checking enabled for subsequent connections. Do not use root login or disable host verification. If the client cannot consume the password securely or its source cannot be allowlisted, stop and use the maintainer's authorized terminal or console rather than adding an insecure workaround.
 
-Check the administrator's sudo access and effective SSH/firewall settings. If continuing from the separate environment, generate a new dedicated key there, preserve the maintainer's existing authorized keys, and install only the new public key for the approved account. Limit temporary access to the authorized window and revoke the key after handoff. Verify a fresh key-only login from that environment, and verify independent maintainer key/sudo access and console recovery before disabling remote root, password and keyboard-interactive authentication. If the new key cannot be established, leave the isolation gate pending and obtain an explicit scoped decision before any deviation; the password bootstrap is not authorization to start the application with password SSH exposed. After the transition, remove the temporary credential file and rotate the bootstrap password where applicable. Record only redacted results in #14.
+Check the administrator's sudo access and effective SSH/firewall settings. If continuing from the separate environment, generate a new dedicated key there, preserve the maintainer's existing authorized keys, and install only the new public key for the approved account. Set an explicit key expiry within the authorized window and revoke the key after handoff. A fresh key-only session should use `BatchMode=yes` and `IdentitiesOnly=yes` with that key and the verified host-key file. Verify a fresh key-only login from that environment, and verify independent maintainer key/sudo access and console recovery before disabling remote root, password and keyboard-interactive authentication. If the new key cannot be established, leave the isolation gate pending and obtain an explicit scoped decision before any deviation; the password bootstrap is not authorization to start the application with password SSH exposed. After the transition, remove the temporary credential file and rotate the bootstrap password where applicable. Record only redacted results in #14.
 
 For an already prepared host, skip the following fresh-host provisioning commands unless their specific prerequisites are missing. The dedicated restricted `pilot-ops` path remains available for separately authorized, non-privileged remote operations; it is not required merely to use an existing approved administrator for host preparation.
 
@@ -107,7 +107,7 @@ Docker socket access and membership in the `docker` group are effectively root a
 
 ## 2. Docker and ingress
 
-Inspect first with `command -v docker`, `sudo docker version`, `sudo docker compose version`, `sudo docker info --format '{{.DockerRootDir}}'` and `dpkg-query -W docker-ce docker.io docker-compose-plugin containerd.io 2>/dev/null`. Use a maintained Engine and Compose v2 with loopback-publish fixes (Engine 28 or newer). If absent, install using the official signed Docker APT repository for Ubuntu 26.04. Resolve conflicting packages only after reviewing the actual image and installed workloads. Do not mix package sources when upgrading an existing Engine.
+Inspect first with `command -v docker`, `sudo docker version`, `sudo docker compose version`, `sudo docker info --format '{{.DockerRootDir}}'` and `dpkg-query -W docker-ce docker.io docker-compose-plugin containerd.io 2>/dev/null`. Use a maintained Docker Engine with loopback-publish fixes (28 or newer) and its Compose CLI plugin. An existing newer Compose major can be retained once the preflight and resolved configuration succeed. If absent, install using the official signed Docker APT repository for Ubuntu 26.04. Resolve conflicting packages only after reviewing the actual image and installed workloads. Do not mix package sources when upgrading an existing Engine.
 
 ```bash
 sudo apt install ca-certificates curl
@@ -169,10 +169,12 @@ openssl verify -CAfile lab-ca.pem -verify_ip "$lab_address" lab-tls.pem
 openssl x509 -in lab-ca.pem -noout -fingerprint -sha256
 ```
 
-The Python application accepts the HTTPS scheme through its Unix socket only. On the fresh host, install Nginx from Ubuntu. Inspect any existing GID 10001 before assigning it. Only use the existing group if it is dedicated to this socket. On a new installation disable the default HTTP site after checking it is the stock symlink. Stage the leaf PEM and key through the maintainer's private channel, under root-only key permissions.
+The Python application accepts the HTTPS scheme through its Unix socket only. If Nginx is absent, prevent the package from starting its default HTTP listener during installation. Keep an existing proxy configuration under its own change procedure. Inspect any existing GID 10001 before assigning it. Only use the existing group if it is dedicated to this socket. On a new installation disable the default HTTP site after checking it is the stock symlink. Stage the leaf PEM and key through the maintainer's private channel, under root-only key permissions.
 
 ```bash
-sudo apt install git nginx openssl gnupg
+# For a fresh Nginx installation on the Ubuntu pilot.
+sudo systemctl mask --runtime nginx
+sudo apt install --no-install-recommends nginx
 getent group 10001 || sudo groupadd --gid 10001 shift-pilot-socket
 # After confirming GID 10001 is dedicated and the worker user is www-data:
 sudo usermod -aG "$(getent group 10001 | cut -d: -f1)" www-data
@@ -213,10 +215,13 @@ server {
 sudo unlink /etc/nginx/sites-enabled/default
 sudo ln -s /etc/nginx/sites-available/shift-lab /etc/nginx/sites-enabled/shift-lab
 sudo nginx -t
+sudo systemctl unmask --runtime nginx
 # Restart once to pick up the worker's new supplementary group.
 sudo systemctl restart nginx
 sudo ss -ltn
 ```
+
+During preparation, confirm the only Nginx listener is `127.0.0.1:8443`. With the application stopped, a successful certificate and IP SAN check over the tunnel returns HTTP 502 because the app socket is absent. Record this as proxy verification. Verify application HTTPS and socket permissions after authorized startup.
 
 For the setup tunnel run `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443` with the same identity and strict host verification as above. For a CLI probe with an IP SAN, preserve the URL and direct only the connection to the tunnel using `curl --cacert lab-ca.pem --connect-to "$lab_address:443:127.0.0.1:8443" "https://$lab_address/sign-in/"`. Use the allowlisted IP SAN origin for physical browser tests. Verify the HTTPS chain, secure CSRF cookie and no-store, then confirm normal and forged-scheme HTTP sign-in requests to `127.0.0.1:8000` both return 403. Validate socket ownership and exact loopback publication. Keep the existing authentication limits and record any 429 responses separately in the measured test. Use bounded Ubuntu log rotation for error logs and keep credentials out of evidence.
 
@@ -261,7 +266,7 @@ printf 'Audit exit: %s\nReports: %s/shift-container-audit/reports\nApp image: %s
   "$audit_rc" "$audit_root" "$app_id" "$db_id"
 ```
 
-Check the exit code and the final policy summary together. A complete audit with `Audit exit: 1` and `Strict release status: BLOCKED` is evidence for remediation or a scoped risk decision. Confirm the exact source and image IDs, scanner and database versions, both vulnerability JSON files and both SPDX reports. A nonzero exit alone does not distinguish policy findings from a technical failure. A failed, stale or incomplete audit blocks startup even if some reports exist. Keep the exit code, report path, image IDs and host details in the private record. The existing `--private-ci` option applies only to synthetic CI.
+Check the exit code and the final policy summary together. A complete audit with `Audit exit: 1` and `Strict release status: BLOCKED` is evidence for remediation or a scoped risk decision. Confirm the exact source and image IDs, scanner and database versions, both vulnerability JSON files and both SPDX reports. A nonzero exit alone does not distinguish policy findings from a technical failure. A failed, stale or incomplete audit blocks startup even if some reports exist. Keep the exit code, report path, image IDs and host details in the private record. The audit overrides image entrypoints for read-only inventory and notice collection. PostgreSQL and the application server stay stopped. The existing `--private-ci` option applies only to synthetic CI.
 
 Keep both services stopped until the exact images have a complete, current audit and all applicable controls are satisfied. If findings remain, obtain the maintainer's explicit scoped approval in #9 for any residual risk before starting either service.
 
