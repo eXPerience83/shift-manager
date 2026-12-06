@@ -766,3 +766,6 @@ msgstr "Para agendar un seguimiento, describe la próxima acción en Notas."
 
 msgid "This follow-up lacks usable details. It is not in the agenda and can be resolved here."
 msgstr "Este seguimiento no tiene datos suficientes. No aparece en la agenda y puedes resolverlo aquí."
+
+msgid "Follow-up is unavailable with the current visit field settings."
+msgstr "El seguimiento no está disponible con la configuración actual de los campos de atención."

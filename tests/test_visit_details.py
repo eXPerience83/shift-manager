@@ -372,7 +372,10 @@ def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(
 
 
 @pytest.mark.django_db
-def test_follow_up_requires_visible_identifier_and_next_action_but_empty_closure_works(scenario):
+@pytest.mark.parametrize("hidden", [["phone", "document_number"], ["notes"]])
+def test_follow_up_requires_visible_identifier_and_next_action_but_empty_closure_works(
+    scenario, hidden
+):
     store, _, actor, _ = scenario
     client = sign_in(actor)
     ticket = enqueue(actor, store.pk)
@@ -387,16 +390,25 @@ def test_follow_up_requires_visible_identifier_and_next_action_but_empty_closure
     ):
         assert client.post(close, {**follow_up, **fields}, secure=True).status_code == 400
     organization = store.organization
-    organization.hidden_visit_fields = ["phone", "document_number"]
+    organization.hidden_visit_fields = hidden
     organization.save(update_fields=["hidden_visit_fields"])
-    assert (
-        client.post(
-            close,
-            {**follow_up, "phone": "+12025550123", "notes": "Review delivery"},
-            secure=True,
-        ).status_code
-        == 400
+    page = client.get(close, secure=True)
+    message = b"Follow-up is unavailable with the current visit field settings."
+    assert message in page.content
+    assert b'name="follow_up"' not in page.content
+    assert b'name="next_contact"' not in page.content
+    rejected = client.post(
+        close,
+        {
+            **follow_up,
+            "phone": "+12025550123",
+            "notes": "Review delivery",
+            "next_contact": "2028-02-29",
+        },
+        secure=True,
     )
+    assert rejected.status_code == 400
+    assert message in rejected.content
     intervention.refresh_from_db()
     assert intervention.ended_at is None
     assert client.post(close, {}, secure=True).status_code == 302

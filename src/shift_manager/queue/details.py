@@ -23,6 +23,7 @@ from shift_manager.accounts.platform import require_platform_admin, require_rece
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
+    document_patterns,
     has_action_note,
     has_identifier,
     ordinary_interventions,
@@ -83,8 +84,11 @@ class VisitForm(forms.ModelForm):
         self.hidden_visit_fields = organization.hidden_visit_fields
         for name in self.hidden_visit_fields:
             self.fields.pop(name, None)
-        if "follow_up" not in self.fields:
-            # A contact date cannot be scheduled without the follow-up control.
+        self.follow_up_unavailable = "follow_up" in self.fields and (
+            "notes" not in self.fields
+            or ("phone" not in self.fields and not document_patterns(self.hidden_visit_fields))
+        )
+        if "follow_up" not in self.fields or self.follow_up_unavailable:
             self.fields.pop("next_contact", None)
         self.order_fields(FIELD_LABELS)
 
@@ -97,7 +101,11 @@ class VisitForm(forms.ModelForm):
             and data.get("customer_type") != VisitDetails.CustomerType.BUSINESS
         ):
             self.add_error("document_type", _("CIF is available only for business customers."))
-        if data.get("follow_up"):
+        if data.get("follow_up") and self.follow_up_unavailable:
+            self.add_error(
+                None, _("Follow-up is unavailable with the current visit field settings.")
+            )
+        elif data.get("follow_up"):
             if not has_identifier(data, self.hidden_visit_fields):
                 self.add_error(
                     None, _("For follow-up, enter a valid phone or supported document number.")
