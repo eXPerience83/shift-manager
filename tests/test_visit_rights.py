@@ -336,7 +336,7 @@ def test_previous_journal_format_preserves_its_identity_and_revision(tmp_path, s
 
 
 @pytest.mark.django_db
-def test_rectification_and_replay_preserve_flag_without_admitting_incomplete_task(journal, settings):
+def test_rectification_and_replay_preserve_ineligible_follow_up(journal, settings):
     settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
     organization, store, agent = records()
     LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
