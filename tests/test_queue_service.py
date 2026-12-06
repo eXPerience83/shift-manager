@@ -337,6 +337,8 @@ def test_postgresql_serializes_transfer_against_closure_and_revocation(
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(recipient)
     manager = staff("synthetic-manager", store, LocationGrant.Role.LOCATION_ADMIN)
+    enroll(manager)
+    manager_factor_generation = str(manager.factor.generation)
     subject = sender if competitor == "sender_revocation" else recipient
     grant = LocationGrant.objects.get(user=subject, location=store)
     entry = enqueue(sender, store.pk)
@@ -359,7 +361,9 @@ def test_postgresql_serializes_transfer_against_closure_and_revocation(
             return True
         request = RequestFactory().post("/")
         request.user = manager
-        request.session = {VERIFIED: {"start": session_time()}}
+        request.session = {
+            VERIFIED: {"start": session_time(), "generation": manager_factor_generation}
+        }
         response = revoke_agent(request, store.pk, grant.pk)
         assert response.status_code in (302, 409)
         return response.status_code == 302
