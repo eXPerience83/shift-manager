@@ -104,7 +104,14 @@
     {
       "description": "Require registry timestamp for ordinary Python and PostgreSQL Docker Hub version updates",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["python", "library/python", "docker.io/library/python", "postgres", "library/postgres", "docker.io/library/postgres"],
+      "matchPackageNames": [
+        "python",
+        "library/python",
+        "docker.io/library/python",
+        "postgres",
+        "library/postgres",
+        "docker.io/library/postgres"
+      ],
       "matchUpdateTypes": ["major", "minor", "patch"],
       "minimumReleaseAge": "3 days",
       "minimumReleaseAgeBehaviour": "timestamp-required",
