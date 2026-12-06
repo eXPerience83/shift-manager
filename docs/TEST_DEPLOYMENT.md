@@ -234,13 +234,17 @@ After authorized SSH, use the public repository URL below and the exact approved
 ```bash
 set -euo pipefail
 read -r -p 'Approved candidate SHA: ' candidate_sha
-git clone --branch main --single-branch https://github.com/eXPerience83/shift-manager.git
+# From an owner-only staging directory. Public source files keep standard modes.
+(
+  umask 022
+  git clone --branch main --single-branch https://github.com/eXPerience83/shift-manager.git
+  git -C shift-manager checkout --detach "$candidate_sha"
+)
 cd shift-manager
-git checkout --detach "$candidate_sha"
 bash scripts/check-test-host.sh
 ```
 
-Confirm Ubuntu 26.04 amd64, DRAM, swap, Docker filesystem capacity, time synchronization and networking. Share only redacted outputs. Use the clean exact reviewed commit and private env file. Follow [CONTAINERS.md](CONTAINERS.md) for the secrets contract, but stop before its startup commands until the next gate has passed. In a private shell, generate independent values with `openssl rand -hex 32` for the Django secret and each DB password and `openssl rand -base64 32 | tr '+/' '-_'` for the Fernet key. Store them in the mode-0600 env file outside the checkout and preserve the MFA key separately from the retained data backup. For the disposable baseline lab with fictional records set `SHIFT_MANAGER_RECOVERY_PROFILE=synthetic` explicitly. Rehearse the protected profile separately with the same fictional fixtures before any application acceptance for real data.
+Confirm Ubuntu 26.04 amd64, DRAM, swap, Docker filesystem capacity, time synchronization and networking. Share only redacted outputs. Use the clean exact reviewed commit and private env file. Keep the staging directory owner-only and the env file mode 0600. The Docker build preserves source file modes, and the audit reads public notices and dependency inputs as a non-root user. If a restrictive checkout umask made those files unreadable, create a fresh checkout with the modes above, rebuild both images and restart the strict audit against the new IDs. Follow [CONTAINERS.md](CONTAINERS.md) for the secrets contract, but stop before its startup commands until the next gate has passed. In a private shell, generate independent values with `openssl rand -hex 32` for the Django secret and each DB password and `openssl rand -base64 32 | tr '+/' '-_'` for the Fernet key. Store them in the mode-0600 env file outside the checkout and preserve the MFA key separately from the retained data backup. For the disposable baseline lab with fictional records set `SHIFT_MANAGER_RECOVERY_PROFILE=synthetic` explicitly. Rehearse the protected profile separately with the same fictional fixtures before any application acceptance for real data.
 
 ```bash
 set -euo pipefail
@@ -259,8 +263,6 @@ time compose_lab build db
 time compose_lab build app
 app_id=$(docker image inspect --format '{{.Id}}' "${lab_project}-app")
 db_id=$(docker image inspect --format '{{.Id}}' "${lab_project}-db")
-# The non-root audit process reads these three public files via read-only mounts.
-chmod a+r scripts/check_dependency_licenses.py uv.lock docs/dependency-licenses.json
 audit_root=$(mktemp -d)
 audit_rc=0
 RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images "$app_id" "$db_id" || audit_rc=$?
