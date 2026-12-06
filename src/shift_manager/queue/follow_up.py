@@ -1,13 +1,14 @@
 """Eligibility for ordinary visit details and pending follow-ups."""
 
+import re
 from calendar import monthrange
 from datetime import date
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Q
-from django.db.models.functions import TruncDate
+from django.db.models import Count, Exists, OuterRef, Q, TextField, Value
+from django.db.models.functions import Replace, TruncDate
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -20,6 +21,69 @@ from shift_manager.queue.service import Role, _location
 
 CONTACT_DATE = "entry__details__next_contact"
 DISMISSAL = "follow_up_dismissal"
+
+# Syntax checks, not identity or telephone ownership verification. Use the same
+# patterns for submitted values and persisted records on the supported database.
+PHONE_PATTERN = r"^\+?(?:[ ().-]*[0-9]){7,15}[ ()]*$"
+DOCUMENT_PATTERNS = {
+    VisitDetails.DocumentType.DNI: r"^[0-9]{8}[A-Za-z]$",
+    VisitDetails.DocumentType.NIE: r"^[XxYyZz][0-9]{7}[A-Za-z]$",
+    VisitDetails.DocumentType.CIF: r"^[A-Za-z][0-9]{7}[0-9A-Za-z]$",
+}
+NOTE_PATTERN = r"\w"
+
+
+def document_patterns(hidden):
+    if {"document_type", "document_number"}.intersection(hidden):
+        return {}
+    return {
+        kind: pattern
+        for kind, pattern in DOCUMENT_PATTERNS.items()
+        if kind != VisitDetails.DocumentType.CIF or "customer_type" not in hidden
+    }
+
+
+def has_identifier(data, hidden):
+    phone = data.get("phone") or ""
+    if (
+        "phone" not in hidden
+        and re.fullmatch(PHONE_PATTERN, phone)
+        and re.search(r"[1-9]", phone)
+    ):
+        return True
+    kind = data.get("document_type")
+    pattern = document_patterns(hidden).get(kind)
+    return bool(
+        pattern
+        and re.fullmatch(pattern, data.get("document_number") or "")
+        and (
+            kind != VisitDetails.DocumentType.CIF
+            or data.get("customer_type") == VisitDetails.CustomerType.BUSINESS
+        )
+    )
+
+
+def has_action_note(data, hidden):
+    return "notes" not in hidden and bool(
+        re.search(NOTE_PATTERN, (data.get("notes") or "").replace("_", ""))
+    )
+
+
+def identifier_filter(hidden):
+    result = Q(pk__in=[])
+    if "phone" not in hidden:
+        result |= Q(
+            entry__details__phone__regex=PHONE_PATTERN,
+        ) & Q(entry__details__phone__regex=r"[1-9]")
+    for kind, pattern in document_patterns(hidden).items():
+        document = Q(
+            entry__details__document_type=kind,
+            entry__details__document_number__regex=pattern,
+        )
+        if kind == VisitDetails.DocumentType.CIF:
+            document &= Q(entry__details__customer_type=VisitDetails.CustomerType.BUSINESS)
+        result |= document
+    return result
 
 
 def closure_expired_through(today, months):
@@ -54,7 +118,8 @@ def ordinary_interventions(interventions, store, organization, now):
     return interventions
 
 
-def pending_interventions(interventions, store, organization, now):
+def resolvable_interventions(interventions, store, organization, now):
+    """Allow an authorized final agent to resolve even an incomplete old task."""
     if "follow_up" in organization.hidden_visit_fields:
         return interventions.none()
     grant = LocationGrant.objects.filter(
@@ -63,6 +128,18 @@ def pending_interventions(interventions, store, organization, now):
     return ordinary_interventions(interventions, store, organization, now).filter(
         Exists(grant), agent__is_active=True, entry__details__follow_up=True
     )
+
+
+def pending_interventions(interventions, store, organization, now):
+    hidden = organization.hidden_visit_fields
+    pending = resolvable_interventions(interventions, store, organization, now)
+    if "notes" in hidden:
+        return pending.none()
+    return pending.alias(
+        actionable_note=Replace(
+            "entry__details__notes", Value("_"), Value(""), output_field=TextField()
+        )
+    ).filter(identifier_filter(hidden), actionable_note__regex=NOTE_PATTERN)
 
 
 @transaction.atomic

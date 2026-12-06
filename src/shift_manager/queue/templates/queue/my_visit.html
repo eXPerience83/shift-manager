@@ -22,6 +22,9 @@
 {% if follow_up_form %}
 <section class="panel">
   <h2>{% translate "Follow-up pending" %}</h2>
+  {% if legacy_follow_up %}
+    <p>{% translate "This follow-up lacks usable details. It is not in the agenda and can be resolved here." %}</p>
+  {% endif %}
   <form method="post" action="{% url 'my-visit' store.pk intervention.pk %}" class="stack">
     {% csrf_token %}
     {% if follow_up_form.next_contact %}
