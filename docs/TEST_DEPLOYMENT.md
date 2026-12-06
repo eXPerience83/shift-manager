@@ -1,10 +1,32 @@
 # Private IONOS pilot runbook
 
-`IONOS_PILOT_VALIDATED` is acceptance of the temporary synthetic laboratory on the contracted VPS. #14 tracks evidence and #9 tracks off-CI admission. Panel delivery and SSH authorization are pending. Keep all actual addresses, keys, certificate material, credentials and provider identifiers in the operator's private record.
+`IONOS_PILOT_VALIDATED` is acceptance of the temporary synthetic laboratory on the contracted VPS. #14 tracks evidence and #9 tracks off-CI admission. The host preparation checkpoint is recorded in #14; do not repeat completed installation or updates. Host isolation, exact-image admission and startup approval remain separate gates. Keep all actual addresses, keys, certificate material, credentials and provider identifiers in the operator's private record.
 
 ## 1. Console, access and Ubuntu
 
 The maintainer operates the IONOS panel. Keep its browser console and original administrator session available. Check the installed image in the panel. IONOS offers an Ubuntu 26.04 + Docker image, but an order specifying Ubuntu does not establish that Docker was installed. Do not reinstall an existing host just to obtain Docker. Start with the asset's existing approved console login.
+
+### Existing host: authorized password bootstrap from a separate environment
+
+An authorized operator (including local Codex running on a different computer or container) may use the existing non-root administrator account and its password for the initial SSH connection. A preinstalled client key is not a prerequisite for this bootstrap. Do not copy the maintainer's private key into another environment. Keep the existing administrator session and authenticated provider recovery console available. First establish the authorized client egress address and restrict the provider's SSH ingress to approved sources; do not widen access to accommodate an unknown or changing address.
+
+If credentials must be supplied to the operator, use a temporary private file outside the repository and outside the application's Compose environment, with owner-only permissions (or equivalent Windows ACLs). A possible local file format is:
+
+```dotenv
+SSH_HOST=PRIVATE_HOST
+SSH_PORT=22
+SSH_USER=PRIVATE_ADMIN_USER
+SSH_PASSWORD="PRIVATE_PASSWORD"
+SSH_HOST_FINGERPRINT="SHA256:VERIFIED_HOST_FINGERPRINT"
+```
+
+Read this as data, not executable shell code. Use an existing SSH client with an interactive/secure password input; do not place the password in arguments, commands, logs or tool transcripts. Independently compare the server host key with the previously verified console fingerprint before sending credentials, and keep strict host-key checking enabled for subsequent connections. Do not use root login or disable host verification. If the client cannot consume the password securely or its source cannot be allowlisted, stop and use the maintainer's authorized terminal or console rather than adding an insecure workaround.
+
+Check the administrator's sudo access and effective SSH/firewall settings. If continuing from the separate environment, generate a new dedicated key there, preserve the maintainer's existing authorized keys, and install only the new public key for the approved account. Limit temporary access to the authorized window and revoke the key after handoff. Verify a fresh key-only login from that environment, and verify independent maintainer key/sudo access and console recovery before disabling remote root, password and keyboard-interactive authentication. If the new key cannot be established, leave the isolation gate pending and obtain an explicit scoped decision before any deviation; the password bootstrap is not authorization to start the application with password SSH exposed. After the transition, remove the temporary credential file and rotate the bootstrap password where applicable. Record only redacted results in #14.
+
+For an already prepared host, skip the following fresh-host provisioning commands unless their specific prerequisites are missing. The dedicated restricted `pilot-ops` path remains available for separately authorized, non-privileged remote operations; it is not required merely to use an existing approved administrator for host preparation.
+
+### Fresh host or dedicated restricted operator
 
 On the authorized Remote Dev computer, generate a dedicated key in persistent, access-controlled storage if available, or inherited `TMPDIR` for the temporary session. Transmit only the public key and its fingerprint to the maintainer via the approved private channel. Never export the private key.
 
@@ -358,7 +380,7 @@ The reported lab resources are 1 vCore, 2 GB RAM and 60 GB NVMe on Linux S+ in t
 
 Run 2-store and 34-store profiles in separate projects. The existing load mode uses one authenticated session and can submit simultaneous requests across stores. Record that as one user with concurrent requests. Also run a small representative multi-user exercise with distinct temporary accounts from separate sessions, staggered normal actions and an intentional same-ticket claim race. Record achieved concurrency, p95, 4xx conflicts separately from unexpected responses, CPU, RAM, swap and disk high-water marks; verify no duplicate assignment, cross-scope visibility, loss, or OOM. Record any S+ limitation before proposing changes.
 
-For an update take a verified encrypted backup, retain current approved images and env, and build/scan the new candidate before a separate approval. Compare migrations before applying. Roll back the previous images against the current volume only where tested compatible; otherwise restore to a fresh volume using the backup and record the recovery point. The private HTTPS Compose overlay bounds app and DB logs using the local driver at 5 MB per file and three files per service container. It disables automatic restart. Perform any restart test manually during the approved window and stop the project at expiry. Review OS journal retention and keep only redacted evidence. At teardown stop the named project without deleting its volumes until the verified backup and disposal are approved. Remove only project-owned images, volumes and staging files after that review. Revoke test accounts and sessions, remove the root-managed `/etc/ssh/shift-pilot-keys/pilot-ops` file, remove any Docker group membership and terminate the account’s active sessions. Key expiry applies to new logins only. Remove temporary firewall access and client CA trust. If a clean reinstall becomes necessary, verify authorized backup/disposal and console access first, then the maintainer selects the intended Ubuntu image in IONOS and verifies the new host fingerprint before reusing any connection.
+For an update take a verified encrypted backup, retain current approved images and env, and build/scan the new candidate before a separate approval. Compare migrations before applying. Roll back the previous images against the current volume only where tested compatible; otherwise restore to a fresh volume using the backup and record the recovery point. The private HTTPS Compose overlay bounds app and DB logs using the local driver at 5 MB per file and three files per service container. It disables automatic restart. Perform any restart test manually during the approved window and stop the project at expiry. Review OS journal retention and keep only redacted evidence. At teardown stop the named project without deleting its volumes until the verified backup and disposal are approved. Remove only project-owned images, volumes and staging files after that review. Revoke test accounts and sessions, revoke any temporary administrator bootstrap key and remove its local credentials, remove the root-managed `/etc/ssh/shift-pilot-keys/pilot-ops` file, remove any Docker group membership and terminate the account’s active sessions. Key expiry applies to new logins only. Remove temporary firewall access and client CA trust. If a clean reinstall becomes necessary, verify authorized backup/disposal and console access first, then the maintainer selects the intended Ubuntu image in IONOS and verifies the new host fingerprint before reusing any connection.
 
 ## Pilot acceptance record
 
