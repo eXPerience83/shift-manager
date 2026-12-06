@@ -1,6 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
   "dependencyDashboard": {
     "enabled": true
   },
@@ -15,7 +18,9 @@
     {
       "customType": "regex",
       "description": "Maintain the pinned Renovate validator image in its workflow",
-      "managerFilePatterns": ["/^\\.github/workflows/renovate-validation\\.yml$/"],
+      "managerFilePatterns": [
+        "/^\\.github/workflows/renovate-validation\\.yml$/"
+      ],
       "matchStrings": [
         "ghcr\\.io/renovatebot/renovate:(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
@@ -26,7 +31,9 @@
     {
       "customType": "regex",
       "description": "Maintain the exact uv toolchain requirement in pyproject.toml",
-      "managerFilePatterns": ["/^pyproject\\.toml$/"],
+      "managerFilePatterns": [
+        "/^pyproject\\.toml$/"
+      ],
       "matchStrings": [
         "# Renovate: uv toolchain[ \\t]*\\r?\\nrequired-version = \"==(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
       ],
@@ -37,7 +44,9 @@
     {
       "customType": "regex",
       "description": "Maintain digest-pinned Trivy scanner used only in container CI",
-      "managerFilePatterns": ["/^scripts\\/audit_container_images\\.sh$/"],
+      "managerFilePatterns": [
+        "/^scripts\\/audit_container_images\\.sh$/"
+      ],
       "matchStrings": [
         "ghcr\\.io/aquasecurity/trivy:(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
@@ -49,71 +58,219 @@
   "packageRules": [
     {
       "description": "Group non-major GitHub Actions updates",
-      "matchManagers": ["github-actions"],
-      "matchDepTypes": ["action"],
-      "matchUpdateTypes": ["digest", "patch", "minor"],
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action"
+      ],
+      "matchUpdateTypes": [
+        "digest",
+        "patch",
+        "minor"
+      ],
       "groupName": "GitHub Actions non-major updates"
     },
     {
       "description": "Keep major upgrades individually reviewable",
-      "matchUpdateTypes": ["major"],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "groupName": null
     },
     {
-      "description": "Require verified 72-hour maturity for ordinary PyPI proposals",
-      "matchDatasources": ["pypi"],
+      "description": "Require verified 72-hour maturity for ordinary PyPI and npm proposals",
+      "matchDatasources": [
+        "pypi",
+        "npm"
+      ],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Require verified 72-hour maturity for GitHub release and tag version updates",
+      "matchDatasources": [
+        "github-releases",
+        "github-tags",
+        "github-release-attachments"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Require 72-hour maturity for GitHub Actions version updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Keep Action digest refreshes separately reviewable; verify exact commit maturity if timestamp unavailable or tag retargeted",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "GitHub Actions digest updates",
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Delay container updates where registry timestamps exist; verify provenance manually when absent",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Require registry timestamp for ordinary Python and PostgreSQL Docker Hub version updates",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "python",
+        "library/python",
+        "docker.io/library/python",
+        "postgres",
+        "library/postgres",
+        "docker.io/library/postgres"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
       "minimumReleaseAge": "3 days",
       "minimumReleaseAgeBehaviour": "timestamp-required",
       "internalChecksFilter": "strict"
     },
     {
       "description": "Pin Docker image digests",
-      "matchDatasources": ["docker"],
+      "matchDatasources": [
+        "docker"
+      ],
       "pinDigests": true
     },
     {
       "description": "Keep Docker digest refreshes separately reviewable",
-      "matchDatasources": ["docker"],
-      "matchUpdateTypes": ["digest"],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
       "groupName": null
     },
     {
       "description": "Keep uv toolchain and builder image version updates together; review digest-only refreshes separately",
-      "matchPackageNames": ["astral-sh/uv", "ghcr.io/astral-sh/uv"],
-      "matchUpdateTypes": ["patch", "minor", "major"],
+      "matchPackageNames": [
+        "astral-sh/uv",
+        "ghcr.io/astral-sh/uv"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "major"
+      ],
       "groupName": "uv toolchain version"
     },
     {
       "description": "Keep PostgreSQL versions consistent across the CI service and Compose",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["postgres", "library/postgres", "docker.io/library/postgres"],
-      "matchUpdateTypes": ["major", "minor", "patch"],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "postgres",
+        "library/postgres",
+        "docker.io/library/postgres"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
       "groupName": "PostgreSQL image version"
     },
     {
       "description": "Refresh PostgreSQL image digests together across CI and Compose",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["postgres", "library/postgres", "docker.io/library/postgres"],
-      "matchUpdateTypes": ["digest", "pinDigest"],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "postgres",
+        "library/postgres",
+        "docker.io/library/postgres"
+      ],
+      "matchUpdateTypes": [
+        "digest",
+        "pinDigest"
+      ],
       "groupName": "PostgreSQL image digest"
     },
     {
       "description": "Coordinate Python patch releases in setup-python and the Docker base image",
-      "matchDatasources": ["docker", "github-releases"],
+      "matchDatasources": [
+        "docker",
+        "github-releases"
+      ],
       "matchPackageNames": [
         "python",
         "library/python",
         "docker.io/library/python",
         "actions/python-versions"
       ],
-      "matchUpdateTypes": ["patch"],
+      "matchUpdateTypes": [
+        "patch"
+      ],
       "groupName": "Python runtime patch"
+    },
+    {
+      "description": "Delegate uv.lock maintenance release age to the pinned uv resolver cutoff",
+      "matchManagers": [
+        "pep621"
+      ],
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
+      ],
+      "minimumReleaseAge": null
     }
   ],
   "pep621": {
     "lockFileMaintenance": {
       "enabled": true,
-      "schedule": ["before 4am on monday"]
+      "schedule": [
+        "before 4am on monday"
+      ]
     }
   }
 }
