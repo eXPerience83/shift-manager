@@ -9,6 +9,20 @@
         <button class="primary" type="submit" name="action" value="enqueue" data-queue-focus="quick-enqueue">{% translate "Quick ticket" %}</button>
       </form>
     {% endif %}
+    {% if can_create and show_category and categories %}
+      <details class="queue-shortcuts" data-category-ticket>
+        <summary class="button" data-queue-focus="category-ticket">{% translate "Categorized ticket" %}</summary>
+        <form class="add-ticket actions" method="post" data-queue-write>
+          {% csrf_token %}
+          <label for="category">{% translate "Category (optional)" %}</label>
+          <select id="category" name="category" data-queue-focus="category">
+            <option value="">{% translate "No category" %}</option>
+            {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
+          </select>
+          <button type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Add ticket" %}</button>
+        </form>
+      </details>
+    {% endif %}
     <nav class="actions queue-shortcuts" aria-label="{% translate 'Store shortcuts' %}">
       {% if can_serve %}
         <a class="button" href="{% url 'my-visits' store.pk %}" data-queue-focus="my-visits">{% translate "My completed interventions" %}</a>
@@ -101,19 +115,6 @@
         <a class="button" href="{% url 'location-queue' store.pk %}{% if show_absent %}?view=absent{% if page.number > 1 %}&amp;page={{ page.number }}{% endif %}{% elif page.number > 1 %}?page={{ page.number }}{% endif %}" data-queue-refresh>{% translate "Update queue" %}</a>
       </div>
     </header>
-    <div data-queue-region>
-      {% if can_create and show_category and categories %}
-        <form class="add-ticket actions" method="post" data-queue-write>
-          {% csrf_token %}
-          <label for="category">{% translate "Category (optional)" %}</label>
-          <select id="category" name="category" data-queue-focus="category">
-            <option value="">{% translate "No category" %}</option>
-            {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
-          </select>
-          <button type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Add ticket" %}</button>
-        </form>
-      {% endif %}
-    </div>
     <div data-queue-region>
       <ul class="ticket-list board-list">
         {% for ticket in page %}

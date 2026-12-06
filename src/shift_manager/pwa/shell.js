@@ -222,6 +222,10 @@ if (connection) {
         }
       }
 
+      const nextCategory = next.querySelector("[data-category-ticket]");
+      if (nextCategory)
+        nextCategory.open = snapshot.querySelector("[data-category-ticket]")?.open === true;
+
       const focused = document.activeElement;
       const selection = new Map(
         Array.from(snapshot.querySelectorAll("select[data-queue-focus]"), (select) => [

@@ -85,7 +85,8 @@ def test_quick_ticket_is_anonymous_and_keeps_categorized_creation_separate(signe
     assert len(quick) == 2
     assert b'name="category"' not in quick[0]
     assert b'name="category"' in quick[1]
-    assert quick[1].index(b"My active visits") < quick[1].index(b'name="category"')
+    assert quick[1].index(b"data-category-ticket") < quick[1].index(b'name="category"')
+    assert quick[1].index(b'name="category"') < quick[1].index(b"My active visits")
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 302
     assert (
         client.post(path, {"action": "enqueue", "category": category.pk}, secure=True).status_code
@@ -97,6 +98,10 @@ def test_quick_ticket_is_anonymous_and_keeps_categorized_creation_separate(signe
 
     spanish = client.get(path, secure=True, headers={"Accept-Language": "es"})
     assert "Turno rápido" in spanish.text
+    assert "Turno con categoría" in spanish.text
+    category.active = False
+    category.save(update_fields=["active"])
+    assert b"data-category-ticket" not in client.get(path, secure=True).content
     grant.role = LocationGrant.Role.COORDINATOR
     grant.save(update_fields=["role"])
     assert b'data-queue-focus="quick-enqueue"' not in client.get(path, secure=True).content
