@@ -15,9 +15,7 @@ from shift_manager.accounts.models import Factor, LocationGrant, User
 @pytest.fixture
 def private_terminal(monkeypatch):
     terminal = SimpleNamespace(isatty=lambda: True)
-    monkeypatch.setattr(
-        create_staff, "sys", SimpleNamespace(stdin=terminal, stdout=terminal)
-    )
+    monkeypatch.setattr(create_staff, "sys", SimpleNamespace(stdin=terminal, stdout=terminal))
 
     def passwords(*values):
         supplied = iter(values)
