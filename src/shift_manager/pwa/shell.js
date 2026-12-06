@@ -23,6 +23,31 @@ theme.addEventListener("change", () => {
   }
 });
 
+const palette = document.querySelector("#palette");
+const paletteKey = "shift-manager-palette";
+
+function applyPalette(value) {
+  if (Array.from(palette.options).some((option) => option.value === value)) {
+    document.documentElement.dataset.palette = value;
+    palette.value = value;
+  }
+}
+
+try {
+  applyPalette(localStorage.getItem(paletteKey));
+} catch {
+  // The selector still works when browser storage is unavailable.
+}
+
+palette.addEventListener("change", () => {
+  applyPalette(palette.value);
+  try {
+    localStorage.setItem(paletteKey, palette.value);
+  } catch {
+    // Keep the palette for this page.
+  }
+});
+
 if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("/service-worker.js").catch(() => {
     // The online shell remains usable if the browser blocks registration.

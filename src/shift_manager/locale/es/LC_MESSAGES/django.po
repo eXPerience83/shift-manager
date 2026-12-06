@@ -829,7 +829,6 @@ msgstr "Revocar dispositivo"
 
 msgid "No trusted devices."
 msgstr "No hay dispositivos de confianza."
-
 msgid "Categorized ticket"
 msgstr "Turno con categoría"
 
@@ -841,3 +840,24 @@ msgstr "No hay zonas horarias que coincidan."
 
 msgid "Use browser time zone"
 msgstr "Usar la zona horaria del navegador"
+
+msgid "Color palette"
+msgstr "Paleta de colores"
+
+msgid "Green"
+msgstr "Verde"
+
+msgid "Blue"
+msgstr "Azul"
+
+msgid "Orange"
+msgstr "Naranja"
+
+msgid "Violet"
+msgstr "Violeta"
+
+msgid "Teal"
+msgstr "Turquesa"
+
+msgid "Graphite"
+msgstr "Grafito"
