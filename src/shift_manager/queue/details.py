@@ -318,6 +318,7 @@ def _my_visits(request, location_id, interaction_id):
         date_filters = {
             "today": {CONTACT_DATE: today},
             "overdue": {f"{CONTACT_DATE}__lt": today},
+            "upcoming": {f"{CONTACT_DATE}__gt": today},
             "unscheduled": {f"{CONTACT_DATE}__isnull": True},
         }
         if pending:
@@ -346,7 +347,8 @@ def _my_visits(request, location_id, interaction_id):
             if not pending:
                 interventions = ordinary_interventions(interventions, store, organization, now)
             interventions = interventions.filter(matches).select_related("entry__details")
-        pages = Paginator(interventions.order_by("-ended_at", "-pk"), 25)
+        order = (CONTACT_DATE, "-ended_at", "-pk") if period == "upcoming" else ("-ended_at", "-pk")
+        pages = Paginator(interventions.order_by(*order), 25)
         list_url = reverse("my-visits", args=[store.pk])
         if pending:
             list_url += "?pending=1"

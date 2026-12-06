@@ -185,6 +185,14 @@ def test_personal_week_uses_store_calendar_and_links_only_owned_tasks(scenario, 
     assert client.get(next_week.context["today"], secure=True).context["day"] == date(2028, 12, 31)
     assert client.get(url, {"day": "2028-02-29"}, secure=True).context["day"] == date(2028, 2, 29)
     assert client.get(url, {"day": "2029-02-29"}, secure=True).status_code == 404
+    assert b'type="date" id="agenda-day-input" name="day" value="2028-12-31"' in response.content
+    assert b"period=today" in response.content
+    assert b"period=upcoming" in response.content
+    pending = reverse("my-visits", args=[store.pk])
+    _, later = saved_follow_up(store, actor, now, follow_up=True, next_contact=date(2029, 1, 3))
+    saved_follow_up(store, colleague, now, follow_up=True, next_contact=date(2029, 1, 2))
+    upcoming = client.get(pending, {"pending": "1", "period": "upcoming"}, secure=True)
+    assert [item.pk for item in upcoming.context["page"]] == [following.pk, later.pk]
     assert b"period=overdue" in response.content
     assert b"period=unscheduled" in response.content
 
@@ -227,6 +235,8 @@ def test_store_agenda_requires_explicit_admin_and_only_discloses_counts(scenario
     assert client.get(personal, secure=True).status_code == 403
     selected = client.get(url, {"day": "2028-02-29", "agent": colleague.pk}, secure=True)
     assert selected.context["agent_counts"] == [(colleague.username, 1)]
+    assert b'type="date" id="agenda-day-input" name="day" value="2028-02-29"' in selected.content
+    assert f'<option value="{colleague.pk}" selected>'.encode() in selected.content
     assert client.get(selected.context["next"], secure=True).context["selected_agent"] == str(
         colleague.pk
     )
