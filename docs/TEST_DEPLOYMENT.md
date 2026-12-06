@@ -1,10 +1,32 @@
 # Private IONOS pilot runbook
 
-`IONOS_PILOT_VALIDATED` is acceptance of the temporary synthetic laboratory on the contracted VPS. #14 tracks evidence and #9 tracks off-CI admission. Panel delivery and SSH authorization are pending. Keep all actual addresses, keys, certificate material, credentials and provider identifiers in the operator's private record.
+`IONOS_PILOT_VALIDATED` is acceptance of the temporary synthetic laboratory on the contracted VPS. #14 tracks evidence and #9 tracks off-CI admission. The host preparation checkpoint is recorded in #14; do not repeat completed installation or updates. Host isolation, exact-image admission and startup approval remain separate gates. Keep all actual addresses, keys, certificate material, credentials and provider identifiers in the operator's private record.
 
 ## 1. Console, access and Ubuntu
 
 The maintainer operates the IONOS panel. Keep its browser console and original administrator session available. Check the installed image in the panel. IONOS offers an Ubuntu 26.04 + Docker image, but an order specifying Ubuntu does not establish that Docker was installed. Do not reinstall an existing host just to obtain Docker. Start with the asset's existing approved console login.
+
+### Existing host: authorized password bootstrap from a separate environment
+
+An authorized operator (including local Codex running on a different computer or container) may use the existing non-root administrator account and its password for the initial SSH connection. A preinstalled client key is not a prerequisite for this bootstrap. Do not copy the maintainer's private key into another environment. Keep the existing administrator session and authenticated provider recovery console available. First establish the authorized client egress address and restrict the provider's SSH ingress to approved sources; do not widen access to accommodate an unknown or changing address.
+
+If credentials must be supplied to the operator, use a temporary private file outside the repository and outside the application's Compose environment, with owner-only permissions (or equivalent Windows ACLs). A possible local file format is:
+
+```dotenv
+SSH_HOST=PRIVATE_HOST
+SSH_PORT=22
+SSH_USER=PRIVATE_ADMIN_USER
+SSH_PASSWORD="PRIVATE_PASSWORD"
+SSH_HOST_FINGERPRINT="SHA256:VERIFIED_HOST_FINGERPRINT"
+```
+
+Read this as data, not executable shell code. Use an existing SSH client with an interactive/secure password input; do not place the password in arguments, commands, logs or tool transcripts. Independently compare the server host key with the previously verified console fingerprint before sending credentials, and keep strict host-key checking enabled for subsequent connections. Do not use root login or disable host verification. If the client cannot consume the password securely or its source cannot be allowlisted, stop and use the maintainer's authorized terminal or console rather than adding an insecure workaround.
+
+Check the administrator's sudo access and effective SSH/firewall settings. If continuing from the separate environment, generate a new dedicated key there, preserve the maintainer's existing authorized keys, and install only the new public key for the approved account. Set an explicit key expiry within the authorized window and revoke the key after handoff. A fresh key-only session should use `BatchMode=yes` and `IdentitiesOnly=yes` with that key and the verified host-key file. Verify a fresh key-only login from that environment, and verify independent maintainer key/sudo access and console recovery before disabling remote root, password and keyboard-interactive authentication. If the new key cannot be established, leave the isolation gate pending and obtain an explicit scoped decision before any deviation; the password bootstrap is not authorization to start the application with password SSH exposed. After these access and recovery checks pass, close the original bootstrap SSH session from the separate environment. At handoff, close any remaining operator sessions when revoking the temporary key. After the transition, remove the temporary credential file and rotate the bootstrap password where applicable. Record only redacted results in #14.
+
+For an already prepared host, skip the following fresh-host provisioning commands unless their specific prerequisites are missing. The dedicated restricted `pilot-ops` path remains available for separately authorized, non-privileged remote operations; it is not required merely to use an existing approved administrator for host preparation.
+
+### Fresh host or dedicated restricted operator
 
 On the authorized Remote Dev computer, generate a dedicated key in persistent, access-controlled storage if available, or inherited `TMPDIR` for the temporary session. Transmit only the public key and its fingerprint to the maintainer via the approved private channel. Never export the private key.
 
@@ -85,7 +107,7 @@ Docker socket access and membership in the `docker` group are effectively root a
 
 ## 2. Docker and ingress
 
-Inspect first with `command -v docker`, `sudo docker version`, `sudo docker compose version`, `sudo docker info --format '{{.DockerRootDir}}'` and `dpkg-query -W docker-ce docker.io docker-compose-plugin containerd.io 2>/dev/null`. Use a maintained Engine and Compose v2 with loopback-publish fixes (Engine 28 or newer). If absent, install using the official signed Docker APT repository for Ubuntu 26.04. Resolve conflicting packages only after reviewing the actual image and installed workloads. Do not mix package sources when upgrading an existing Engine.
+Inspect first with `command -v docker`, `sudo docker version`, `sudo docker compose version`, `sudo docker info --format '{{.DockerRootDir}}'` and `dpkg-query -W docker-ce docker.io docker-compose-plugin containerd.io 2>/dev/null`. Use a maintained Docker Engine with loopback-publish fixes (28 or newer) and its Compose CLI plugin. An existing newer Compose major can be retained once the preflight and resolved configuration succeed. If absent, install using the official signed Docker APT repository for Ubuntu 26.04. Resolve conflicting packages only after reviewing the actual image and installed workloads. Do not mix package sources when upgrading an existing Engine.
 
 ```bash
 sudo apt install ca-certificates curl
@@ -114,11 +136,12 @@ The maintainer sets the IONOS external firewall to deny unneeded ingress. Allow 
 sudo ufw status verbose
 sudo ufw default deny incoming
 sudo ufw allow from 192.0.2.10/32 to any port 22 proto tcp
-sudo ufw allow from 192.0.2.20/32 to any port 443 proto tcp
 sudo ufw enable
 sudo ufw status numbered
 sudo ss -ltn
 ```
+
+Keep 443 closed during preparation. When the approved device test is ready, add the device CIDRs in both firewalls before enabling the assigned-address HTTPS listener. For example, use `sudo ufw allow from 192.0.2.20/32 to any port 443 proto tcp` for one approved IPv4 source.
 
 Keep PostgreSQL unpublished and Docker's backend publication on IPv4 loopback only. Docker's forwarding can bypass UFW for published ports. Retain Docker firewall rules, inspect actual Compose port bindings, and verify egress/ingress from the authorized client over each assigned IP family. IONOS documents DDoS filtering at layers 3/4 for VPS, which does not replace the allowlist or application rate limits. Use source-restricted key-only SSH and the existing password/MFA throttles. No extra security daemon is required at baseline.
 
@@ -147,10 +170,12 @@ openssl verify -CAfile lab-ca.pem -verify_ip "$lab_address" lab-tls.pem
 openssl x509 -in lab-ca.pem -noout -fingerprint -sha256
 ```
 
-The Python application accepts the HTTPS scheme through its Unix socket only. On the fresh host, install Nginx from Ubuntu. Inspect any existing GID 10001 before assigning it. Only use the existing group if it is dedicated to this socket. On a new installation disable the default HTTP site after checking it is the stock symlink. Stage the leaf PEM and key through the maintainer's private channel, under root-only key permissions.
+The Python application accepts the HTTPS scheme through its Unix socket only. If Nginx is absent, prevent the package from starting its default HTTP listener during installation. Keep an existing proxy configuration under its own change procedure. Inspect any existing GID 10001 before assigning it. Only use the existing group if it is dedicated to this socket. On a new installation disable the default HTTP site after checking it is the stock symlink. Stage the leaf PEM and key through the maintainer's private channel, under root-only key permissions.
 
 ```bash
-sudo apt install git nginx openssl gnupg
+# For a fresh Nginx installation on the Ubuntu pilot.
+sudo systemctl mask --runtime nginx
+sudo apt install --no-install-recommends nginx
 getent group 10001 || sudo groupadd --gid 10001 shift-pilot-socket
 # After confirming GID 10001 is dedicated and the worker user is www-data:
 sudo usermod -aG "$(getent group 10001 | cut -d: -f1)" www-data
@@ -191,10 +216,13 @@ server {
 sudo unlink /etc/nginx/sites-enabled/default
 sudo ln -s /etc/nginx/sites-available/shift-lab /etc/nginx/sites-enabled/shift-lab
 sudo nginx -t
+sudo systemctl unmask --runtime nginx
 # Restart once to pick up the worker's new supplementary group.
 sudo systemctl restart nginx
 sudo ss -ltn
 ```
+
+During preparation, confirm the only Nginx listener is `127.0.0.1:8443`. With the application stopped, a successful certificate and IP SAN check over the tunnel returns HTTP 502 because the app socket is absent. Record this as proxy verification. Verify application HTTPS and socket permissions after authorized startup.
 
 For the setup tunnel run `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443` with the same identity and strict host verification as above. For a CLI probe with an IP SAN, preserve the URL and direct only the connection to the tunnel using `curl --cacert lab-ca.pem --connect-to "$lab_address:443:127.0.0.1:8443" "https://$lab_address/sign-in/"`. Use the allowlisted IP SAN origin for physical browser tests. Verify the HTTPS chain, secure CSRF cookie and no-store, then confirm normal and forged-scheme HTTP sign-in requests to `127.0.0.1:8000` both return 403. Validate socket ownership and exact loopback publication. Keep the existing authentication limits and record any 429 responses separately in the measured test. Use bounded Ubuntu log rotation for error logs and keep credentials out of evidence.
 
@@ -202,18 +230,24 @@ For the setup tunnel run `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443` with the same
 
 ## 4. Build, audit and only then start
 
+Before checkout, verify that `git`, `gpg` and `openssl` are available, even if Nginx is already installed. Install any missing packages from Ubuntu APT (`git`, `gnupg` and `openssl`, respectively).
+
 After authorized SSH, use the public repository URL below and the exact approved SHA provided in #14. Run the existing `scripts/check-test-host.sh` as the intended Docker operator.
 
 ```bash
 set -euo pipefail
 read -r -p 'Approved candidate SHA: ' candidate_sha
-git clone --branch main --single-branch https://github.com/eXPerience83/shift-manager.git
+# From an owner-only staging directory. Public source files keep standard modes.
+(
+  umask 022
+  git clone --branch main --single-branch https://github.com/eXPerience83/shift-manager.git
+  git -C shift-manager checkout --detach "$candidate_sha"
+)
 cd shift-manager
-git checkout --detach "$candidate_sha"
 bash scripts/check-test-host.sh
 ```
 
-Confirm Ubuntu 26.04 amd64, DRAM, swap, Docker filesystem capacity, time synchronization and networking. Share only redacted outputs. Use the clean exact reviewed commit and private env file. Follow [CONTAINERS.md](CONTAINERS.md) for the secrets contract, but stop before its startup commands until the next gate has passed. In a private shell, generate independent values with `openssl rand -hex 32` for the Django secret and each DB password and `openssl rand -base64 32 | tr '+/' '-_'` for the Fernet key. Store them in the mode-0600 env file outside the checkout and preserve the MFA key separately from the retained data backup. For the disposable baseline lab with fictional records set `SHIFT_MANAGER_RECOVERY_PROFILE=synthetic` explicitly. Rehearse the protected profile separately with the same fictional fixtures before any application acceptance for real data.
+Confirm Ubuntu 26.04 amd64, DRAM, swap, Docker filesystem capacity, time synchronization and networking. Share only redacted outputs. Use the clean exact reviewed commit and private env file. Keep the staging directory owner-only and the env file mode 0600. The Docker build preserves source file modes, and the audit reads public notices and dependency inputs as a non-root user. If a restrictive checkout umask made those files unreadable, create a fresh checkout with the modes above, rebuild both images and restart the strict audit against the new IDs. Follow [CONTAINERS.md](CONTAINERS.md) for the secrets contract, but stop before its startup commands until the next gate has passed. In a private shell, generate independent values with `openssl rand -hex 32` for the Django secret and each DB password and `openssl rand -base64 32 | tr '+/' '-_'` for the Fernet key. Store them in the mode-0600 env file outside the checkout and preserve the MFA key separately from the retained data backup. For the disposable baseline lab with fictional records set `SHIFT_MANAGER_RECOVERY_PROFILE=synthetic` explicitly. Rehearse the protected profile separately with the same fictional fixtures before any application acceptance for real data.
 
 ```bash
 set -euo pipefail
@@ -239,7 +273,7 @@ printf 'Audit exit: %s\nReports: %s/shift-container-audit/reports\nApp image: %s
   "$audit_rc" "$audit_root" "$app_id" "$db_id"
 ```
 
-Check the exit code and the final policy summary together. A complete audit with `Audit exit: 1` and `Strict release status: BLOCKED` is evidence for remediation or a scoped risk decision. Confirm the exact source and image IDs, scanner and database versions, both vulnerability JSON files and both SPDX reports. A nonzero exit alone does not distinguish policy findings from a technical failure. A failed, stale or incomplete audit blocks startup even if some reports exist. Keep the exit code, report path, image IDs and host details in the private record. The existing `--private-ci` option applies only to synthetic CI.
+Check the exit code and the final policy summary together. A complete audit with `Audit exit: 1` and `Strict release status: BLOCKED` is evidence for remediation or a scoped risk decision. Confirm the exact source and image IDs, scanner and database versions, both vulnerability JSON files and both SPDX reports. A nonzero exit alone does not distinguish policy findings from a technical failure. A failed, stale or incomplete audit blocks startup even if some reports exist. Keep the exit code, report path, image IDs and host details in the private record. The audit overrides image entrypoints for read-only inventory and notice collection. PostgreSQL and the application server stay stopped. The existing `--private-ci` option applies only to synthetic CI.
 
 Keep both services stopped until the exact images have a complete, current audit and all applicable controls are satisfied. If findings remain, obtain the maintainer's explicit scoped approval in #9 for any residual risk before starting either service.
 
@@ -358,7 +392,7 @@ The reported lab resources are 1 vCore, 2 GB RAM and 60 GB NVMe on Linux S+ in t
 
 Run 2-store and 34-store profiles in separate projects. The existing load mode uses one authenticated session and can submit simultaneous requests across stores. Record that as one user with concurrent requests. Also run a small representative multi-user exercise with distinct temporary accounts from separate sessions, staggered normal actions and an intentional same-ticket claim race. Record achieved concurrency, p95, 4xx conflicts separately from unexpected responses, CPU, RAM, swap and disk high-water marks; verify no duplicate assignment, cross-scope visibility, loss, or OOM. Record any S+ limitation before proposing changes.
 
-For an update take a verified encrypted backup, retain current approved images and env, and build/scan the new candidate before a separate approval. Compare migrations before applying. Roll back the previous images against the current volume only where tested compatible; otherwise restore to a fresh volume using the backup and record the recovery point. The private HTTPS Compose overlay bounds app and DB logs using the local driver at 5 MB per file and three files per service container. It disables automatic restart. Perform any restart test manually during the approved window and stop the project at expiry. Review OS journal retention and keep only redacted evidence. At teardown stop the named project without deleting its volumes until the verified backup and disposal are approved. Remove only project-owned images, volumes and staging files after that review. Revoke test accounts and sessions, remove the root-managed `/etc/ssh/shift-pilot-keys/pilot-ops` file, remove any Docker group membership and terminate the account’s active sessions. Key expiry applies to new logins only. Remove temporary firewall access and client CA trust. If a clean reinstall becomes necessary, verify authorized backup/disposal and console access first, then the maintainer selects the intended Ubuntu image in IONOS and verifies the new host fingerprint before reusing any connection.
+For an update take a verified encrypted backup, retain current approved images and env, and build/scan the new candidate before a separate approval. Compare migrations before applying. Roll back the previous images against the current volume only where tested compatible; otherwise restore to a fresh volume using the backup and record the recovery point. The private HTTPS Compose overlay bounds app and DB logs using the local driver at 5 MB per file and three files per service container. It disables automatic restart. Perform any restart test manually during the approved window and stop the project at expiry. Review OS journal retention and keep only redacted evidence. At teardown stop the named project without deleting its volumes until the verified backup and disposal are approved. Remove only project-owned images, volumes and staging files after that review. Revoke test accounts and sessions, revoke any temporary administrator bootstrap key and remove its local credentials, remove the root-managed `/etc/ssh/shift-pilot-keys/pilot-ops` file, remove any Docker group membership and terminate the account’s active sessions. Key expiry applies to new logins only. Remove temporary firewall access and client CA trust. If a clean reinstall becomes necessary, verify authorized backup/disposal and console access first, then the maintainer selects the intended Ubuntu image in IONOS and verifies the new host fingerprint before reusing any connection.
 
 ## Pilot acceptance record
 
