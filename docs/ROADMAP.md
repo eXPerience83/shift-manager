@@ -108,11 +108,26 @@ The earlier `READY_FOR_IONOS` plan prepared a private synthetic pilot and propos
 - Keep build/dev-only tools out of the final runtime image; separate use permission from redistribution evidence. See [third-party policy](THIRD_PARTY.md). Generate SBOM for actual final artifacts; no fictitious component entries. Add periodic immutable-image rescans only after images are published.
 - Add focused CI jobs when code/artifacts exist; no empty scanner, SBOM, frontend or release jobs just to claim coverage. No new secrets or duplicate checks. Frontend quality work is scoped to phase 1; keep it dev-only and avoid redundant tools.
 
+## Post-pilot product priorities (owner decision, 2026-12-06)
+
+First deploy and validate the existing synthetic MVP in the isolated IONOS laboratory (#14), including physical PWA installation on Android and desktop. Preserve exact-image admission (#9). Do not confuse the laboratory with production hardening (#107).
+
+The following are high-priority product extensions, to be scoped and delivered in small independently reviewed slices after the pilot baseline. Their relative order is a proposal to refine with the owner, not a release commitment:
+
+- Advanced operational statistics and reporting (#108): useful date ranges, trends and authorized comparisons; retain consistent metric definitions and privacy boundaries.
+- Complete web administration (#109): reduce routine terminal-only account administration while preserving explicit role scope, MFA and recovery.
+- Application branding and appearance (#110): **superadministrator only** for shared branding; preserve individual language and theme preferences. Keep the public core generic.
+- Follow-up agenda improvements (#111): build on the completed #89; prioritize practical overdue/upcoming tasks and reminders. Evaluate broader views and delegation before implementation.
+
+Privacy (#13): the configurable visit-detail expiry and restricted terminal rights operations already exist. Test with synthetic data during the pilot; no approved production period or automatic expiry yet. Evaluate a restricted web rights workflow separately, with explicit controller-authorized permissions, not blanket access for technical administrators. Removing contact details alone does not establish anonymity of operational rows. Real-data policy, retention, statistics and rights acceptance remain production gates.
+
+Optional future capabilities only: store queue displays and customer self-ticketing (#112) and external appointment booking (#12). Evaluate after core product validation and a concrete deployment need; independent, disabled by default, no implementation or hardware purchase implied.
+
 ## Future backlog (not MVP)
 
 - Third-party notices: follow the licensing adoption track above and #9; extend the existing **About** page only where warranted by actual delivery obligations.
 - External calendars and generic export/integration interfaces beyond the approved initial export.
-- Secure external appointment booking feasibility (#12; disabled by default, independent threat model and security review before enabling).
+- Optional store queue displays and customer self-ticketing (#112) and secure external appointment booking feasibility (#12); disabled by default, independently scoped and security-reviewed before enabling.
 - Advanced reporting/notification automation only after a concrete need and approved privacy boundary.
 - No external proprietary integrations, organization-specific workflows or private assets in this repository.
 
