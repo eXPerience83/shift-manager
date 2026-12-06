@@ -14,7 +14,7 @@
   </form>
   {% if day %}
     <h2>{% if own %}{% translate "My interventions" %}{% else %}{% translate "Store activity" %}{% endif %}</h2>
-    <p>{{ day }} · {{ store.timezone_name }}</p>
+    <p>{{ day }}{% if end_day != day %} – {{ end_day }}{% endif %} · {{ store.timezone_name }}</p>
     <dl class="report-cards">
       {% if visits %}
         <div><dt>{% translate "Completed visits" %}</dt><dd>{{ visits.completed }}</dd></div>
@@ -24,6 +24,27 @@
       <div><dt>{% translate "Completed interventions" %}</dt><dd>{{ timings.count }}</dd></div>
       <div><dt>{% translate "Average intervention time" %}</dt><dd>{{ timings.duration|elapsed_time }}</dd></div>
     </dl>
+    {% if daily %}
+      <table>
+        <caption>{% translate "Daily totals" %}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{% translate "Date" %}</th>
+            <th scope="col">{% translate "Completed interventions" %}</th>
+            {% if not own %}<th scope="col">{% translate "Completed visits" %}</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for date, totals in daily %}
+            <tr>
+              <th scope="row">{{ date }}</th>
+              <td>{{ totals.interventions }}</td>
+              {% if not own %}<td>{{ totals.visits }}</td>{% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
   {% endif %}
 </section>
 {% endblock %}

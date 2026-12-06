@@ -873,3 +873,18 @@ msgstr "Predeterminada de la organización"
 
 msgid "Save appearance"
 msgstr "Guardar apariencia"
+
+msgid "End date (optional)"
+msgstr "Fecha final (opcional)"
+
+msgid "Choose a start date for the range."
+msgstr "Elige la fecha inicial del intervalo."
+
+msgid "Choose a range of up to 31 days in date order."
+msgstr "Elige un intervalo de hasta 31 días en orden cronológico."
+
+msgid "Daily totals"
+msgstr "Totales diarios"
+
+msgid "Date"
+msgstr "Fecha"
