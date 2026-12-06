@@ -16,6 +16,6 @@ Esta guía se usa en la validación del MVP con cuentas y datos ficticios.
 
 ## Privacidad y recuperación
 
-- Remite las solicitudes de derechos al responsable designado. Usa el flujo restringido para acceso, rectificación, restricción o supresión. La administración ordinaria de tienda no habilita ese flujo. [Operaciones de privacidad](VISIT_PRIVACY.md#restricted-rights-operations).
+- Remite las solicitudes de derechos al responsable designado. El operador autorizado tramita el acceso, la rectificación, la restricción o la supresión mediante el flujo restringido en una terminal privada. [Operaciones de privacidad](VISIT_PRIVACY.md#restricted-rights-operations).
 - La retención de datos de atención se configura por organización y se calcula desde el cierre definitivo en el calendario local. La fecha de seguimiento no prolonga ese periodo. El trabajo diario de caducidad queda desactivado durante esta validación.
 - Los ensayos de copia cifrada, restauración aislada, aplicación del diario de privacidad y vuelta a la versión anterior siguen los procedimientos operativos. [Recuperación y diario de privacidad](VISIT_PRIVACY.md#journal-and-isolated-restore) · [Prueba del piloto](TEST_DEPLOYMENT.md).
