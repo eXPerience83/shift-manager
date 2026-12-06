@@ -7,11 +7,14 @@ from django.conf import settings
 from django.contrib.sessions.models import Session
 from django.db import connection, transaction
 from django.db.models import F
+from django.db.models.functions import Least
 from django.utils.dateparse import parse_datetime
 from psycopg import sql
 
 from shift_manager.accounts.factors import mfa_configured
 from shift_manager.accounts.models import (
+    DEFAULT_AGENT_ABSOLUTE_MINUTES,
+    DEFAULT_AGENT_IDLE_MINUTES,
     Factor,
     Location,
     LocationGrant,
@@ -339,6 +342,10 @@ def reconcile(reference, digest):
     # A backup can predate an operator tightening the sign-in policy.
     Organization.objects.filter(agent_mfa_required=False).update(
         agent_mfa_required=True, agent_mfa_revision=F("agent_mfa_revision") + 1
+    )
+    Organization.objects.update(
+        agent_idle_minutes=Least("agent_idle_minutes", DEFAULT_AGENT_IDLE_MINUTES),
+        agent_absolute_minutes=Least("agent_absolute_minutes", DEFAULT_AGENT_ABSOLUTE_MINUTES),
     )
     Session.objects.all().delete()
     RecoveryCheckpoint.objects.update_or_create(

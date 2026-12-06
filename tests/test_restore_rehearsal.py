@@ -133,7 +133,10 @@ def prepare():
         apply_reference(baseline, sha256(baseline.read_bytes()).hexdigest())
         connection.close()
         organization = Organization.objects.create(
-            name="Fictitious organization", agent_mfa_required=False
+            name="Fictitious organization",
+            agent_mfa_required=False,
+            agent_idle_minutes=30,
+            agent_absolute_minutes=720,
         )
         store = Location.objects.create(organization=organization, name="Fictitious central")
         other = Location.objects.create(organization=organization, name="Fictitious branch")
@@ -301,7 +304,10 @@ def verify_restore(state):
         )
         assert request(client, "sign-in").status_code == 503
         apply_reference(REFERENCE, state["digest"])
-        assert Location.objects.get(pk=state["store"]).organization.agent_mfa_required
+        restored_organization = Location.objects.get(pk=state["store"]).organization
+        assert restored_organization.agent_mfa_required
+        assert restored_organization.agent_idle_minutes == 15
+        assert restored_organization.agent_absolute_minutes == 480
         restored = RecoveryCheckpoint.objects.get(pk=1)
         apply_reference(REFERENCE, state["digest"])
         assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at
