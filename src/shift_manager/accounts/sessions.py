@@ -43,7 +43,11 @@ def session_factor_is_valid(user, marker):
     if generation := marker.get("generation"):
         return Factor.objects.filter(user=user, generation=generation).exists()
     policy = marker.get("password_only_policy")
-    return bool(policy) and policy == password_only_policy(user)
+    if not policy or policy != password_only_policy(user):
+        return False
+    # Freeze the session's grant scope before views read current assignments.
+    user._session_agent_grants = tuple(policy)
+    return True
 
 
 class MFASessionMiddleware:

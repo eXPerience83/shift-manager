@@ -14,6 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from shift_manager.accounts.models import LocationGrant
+from shift_manager.accounts.permissions import grants_for
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
 from shift_manager.queue.service import QUEUE_READ_ROLES, _location
 
@@ -55,7 +56,7 @@ def local_day_interventions(interventions, day, zone):
 def daily_report(request, location_id):
     role = LocationGrant.Role
     store = _location(request.user, location_id, roles=QUEUE_READ_ROLES)
-    roles = set(store.grants.filter(user=request.user).values_list("role", flat=True))
+    roles = set(grants_for(request.user).filter(location=store).values_list("role", flat=True))
     if not roles:
         raise PermissionDenied
     can_compare = bool(roles.intersection({role.LOCATION_ADMIN, role.COORDINATOR}))

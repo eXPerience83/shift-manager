@@ -8,6 +8,7 @@ from django.contrib.auth import SESSION_KEY
 from django.test import Client
 from django.urls import reverse
 
+from shift_manager.accounts import sessions
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
     AgentMFAPolicyEvent,
@@ -132,3 +133,28 @@ def test_required_organization_and_enrollment_each_preserve_factor_challenge(age
     assert client.get(reverse("location-queue", args=[store.pk]), secure=True).status_code == 302
     assert sign_in(client, user, credential).url == reverse("factor")
     assert SESSION_KEY not in client.session
+
+
+def test_password_only_request_does_not_inherit_grants_added_after_session_check(
+    agent, monkeypatch
+):
+    user, credential, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("home")
+
+    check = sessions.session_factor_is_valid
+
+    def change_grants(session_user, marker):
+        valid = check(session_user, marker)
+        LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.COORDINATOR)
+        return valid
+
+    monkeypatch.setattr(sessions, "session_factor_is_valid", change_grants)
+    report = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert report.status_code == 200
+    assert report.context["own"]
+    assert report.context["visits"] is None
+
+    monkeypatch.setattr(sessions, "session_factor_is_valid", check)
+    assert client.get(reverse("daily-report", args=[store.pk]), secure=True).status_code == 302
