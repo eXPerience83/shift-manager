@@ -45,11 +45,7 @@ def document_patterns(hidden):
 
 def has_identifier(data, hidden):
     phone = data.get("phone") or ""
-    if (
-        "phone" not in hidden
-        and re.fullmatch(PHONE_PATTERN, phone)
-        and re.search(r"[1-9]", phone)
-    ):
+    if "phone" not in hidden and re.fullmatch(PHONE_PATTERN, phone) and re.search(r"[1-9]", phone):
         return True
     kind = data.get("document_type")
     pattern = document_patterns(hidden).get(kind)

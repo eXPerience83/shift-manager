@@ -124,7 +124,7 @@ def test_transfer_keeps_old_intervention_without_exposing_closing_details(scenar
         second.post(
             close,
             {"notes": "Private synthetic notes", "follow_up": "on", "phone": "+12025550123"},
-            secure=True
+            secure=True,
         ).status_code
         == 302
     )
@@ -302,7 +302,7 @@ def test_contact_date_validation_and_store_local_shortcuts(scenario):
                 "notes": "Confirm synthetic delivery",
                 "next_contact": "2027-02-29",
             },
-            secure=True
+            secure=True,
         ).status_code
         == 400
     )
@@ -315,7 +315,7 @@ def test_contact_date_validation_and_store_local_shortcuts(scenario):
                 "notes": "Confirm synthetic delivery",
                 "next_contact": "2028-02-29",
             },
-            secure=True
+            secure=True,
         ).status_code
         == 302
     )
