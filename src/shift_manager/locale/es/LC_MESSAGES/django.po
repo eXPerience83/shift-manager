@@ -130,6 +130,9 @@ msgstr "Anterior"
 msgid "Queue"
 msgstr "Cola"
 
+msgid "Quick ticket"
+msgstr "Turno rápido"
+
 msgid "Serve a waiting ticket first."
 msgstr "Atiende primero un turno en espera."
 
