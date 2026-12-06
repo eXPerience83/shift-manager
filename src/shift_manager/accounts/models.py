@@ -17,6 +17,8 @@ class Organization(models.Model):
     name = models.CharField(max_length=120, unique=True)
     hidden_visit_fields = models.JSONField(default=list, blank=True)
     visit_retention_months = models.PositiveSmallIntegerField(null=True, blank=True)
+    agent_mfa_required = models.BooleanField(default=True)
+    agent_mfa_revision = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         constraints = [
@@ -29,6 +31,16 @@ class Organization(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class AgentMFAPolicyEvent(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    required = models.BooleanField()
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Agent MFA policy event for organization {self.organization_id}"
 
 
 def validate_timezone(value):

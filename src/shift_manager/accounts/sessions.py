@@ -4,7 +4,7 @@ from django.contrib.auth import SESSION_KEY, logout
 from django.utils import timezone
 
 from shift_manager.accounts.factors import mfa_configured
-from shift_manager.accounts.models import Factor
+from shift_manager.accounts.models import Factor, LocationGrant
 
 PENDING = "pending_sign_in"
 VERIFIED = "verified_sign_in"
@@ -14,6 +14,36 @@ ABSOLUTE_SECONDS = 8 * 60 * 60
 
 def session_time():
     return int(timezone.now().timestamp())
+
+
+def password_only_policy(user):
+    """Return the effective policy snapshot only for eligible unenrolled agents."""
+    grants = list(
+        LocationGrant.objects.filter(
+            user=user,
+            user__is_active=True,
+            user__is_staff=False,
+            user__is_superuser=False,
+            user__factor__isnull=True,
+        ).values_list(
+            "pk",
+            "role",
+            "location__organization__agent_mfa_required",
+            "location__organization__agent_mfa_revision",
+        )
+    )
+    if not grants or any(
+        role != LocationGrant.Role.AGENT or required for _, role, required, _ in grants
+    ):
+        return None
+    return {str(grant): revision for grant, _, _, revision in grants}
+
+
+def session_factor_is_valid(user, marker):
+    if generation := marker.get("generation"):
+        return Factor.objects.filter(user=user, generation=generation).exists()
+    policy = marker.get("password_only_policy")
+    return bool(policy) and policy == password_only_policy(user)
 
 
 class MFASessionMiddleware:
@@ -31,9 +61,7 @@ class MFASessionMiddleware:
                 or not marker
                 or not 0 <= now - marker["start"] < ABSOLUTE_SECONDS
                 or not 0 <= now - marker["seen"] < IDLE_SECONDS
-                or not Factor.objects.filter(
-                    user=request.user, generation=marker["generation"]
-                ).exists()
+                or not session_factor_is_valid(request.user, marker)
             ):
                 logout(request)
         return self.get_response(request)

@@ -769,3 +769,18 @@ msgstr "Este seguimiento no tiene datos suficientes. No aparece en la agenda y p
 
 msgid "Follow-up is unavailable with the current visit field settings."
 msgstr "El seguimiento no está disponible con la configuración actual de los campos de atención."
+
+msgid "Agent MFA policy"
+msgstr "Política de MFA para comerciales"
+
+msgid "Required"
+msgstr "Obligatorio"
+
+msgid "Optional"
+msgstr "Opcional"
+
+msgid "Administrators and accounts with an enrolled factor always use MFA."
+msgstr "Los perfiles administrativos y las cuentas con un factor registrado siempre usan MFA."
+
+msgid "Save MFA policy"
+msgstr "Guardar política de MFA"
