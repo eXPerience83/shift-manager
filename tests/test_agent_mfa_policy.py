@@ -1,6 +1,7 @@
 """Exercise the organization MFA policy through the actual sign-in boundary."""
 
 import secrets
+from unittest.mock import patch
 
 import pyotp
 import pytest
@@ -243,10 +244,12 @@ def device_agent(agent):
 
 
 def verify_totp(client, seed, *, remember=False):
-    data = {"code": pyotp.TOTP(seed).now()}
+    now = timezone.now()
+    data = {"code": pyotp.TOTP(seed).at(now)}
     if remember:
         data["remember_device"] = "on"
-    return client.post(reverse("factor"), data, secure=True)
+    with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+        return client.post(reverse("factor"), data, secure=True)
 
 
 def test_device_opt_in_rotates_token_without_extending_expiry_and_supports_revocation(device_agent):
