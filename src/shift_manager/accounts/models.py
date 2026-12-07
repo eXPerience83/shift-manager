@@ -12,6 +12,7 @@ DEFAULT_AGENT_IDLE_MINUTES = 15
 DEFAULT_AGENT_ABSOLUTE_MINUTES = 8 * 60
 MAX_AGENT_IDLE_MINUTES = 8 * 60
 MAX_AGENT_ABSOLUTE_MINUTES = 24 * 60
+MAX_TRUSTED_DEVICE_DAYS = 30
 
 
 class User(AbstractUser):
@@ -28,9 +29,14 @@ class Organization(models.Model):
     agent_absolute_minutes = models.PositiveSmallIntegerField(
         default=DEFAULT_AGENT_ABSOLUTE_MINUTES
     )
+    agent_trusted_device_days = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(agent_trusted_device_days__lte=MAX_TRUSTED_DEVICE_DAYS),
+                name="organization_trusted_device_days",
+            ),
             models.CheckConstraint(
                 condition=models.Q(
                     agent_idle_minutes__gte=1,
@@ -66,6 +72,7 @@ class AgentSessionPolicyEvent(models.Model):
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     idle_minutes = models.PositiveSmallIntegerField()
     absolute_minutes = models.PositiveSmallIntegerField()
+    trusted_device_days = models.PositiveSmallIntegerField(default=0)
     at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -129,6 +136,18 @@ class Factor(models.Model):
 
     def __str__(self):
         return f"Factor for user {self.user_id}"
+
+
+class TrustedDevice(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    token_digest = models.CharField(max_length=64, unique=True)
+    binding = models.CharField(max_length=64)
+    factor_generation = models.UUIDField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    def __str__(self):
+        return f"Trusted device {self.pk}"
 
 
 class RecoveryCode(models.Model):

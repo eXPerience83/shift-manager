@@ -16,6 +16,7 @@ from django.views.decorators.http import require_http_methods
 from shift_manager.accounts.models import (
     MAX_AGENT_ABSOLUTE_MINUTES,
     MAX_AGENT_IDLE_MINUTES,
+    MAX_TRUSTED_DEVICE_DAYS,
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
     Factor,
@@ -241,9 +242,16 @@ class AgentSessionPolicyForm(forms.ModelForm):
         label=gettext_lazy("Agent maximum session duration (minutes)"),
     )
 
+    agent_trusted_device_days = forms.IntegerField(
+        min_value=0,
+        max_value=MAX_TRUSTED_DEVICE_DAYS,
+        label=gettext_lazy("Trusted device duration (days)"),
+        help_text=gettext_lazy("Use 0 to disable trusted devices."),
+    )
+
     class Meta:
         model = Organization
-        fields = ["agent_idle_minutes", "agent_absolute_minutes"]
+        fields = ["agent_idle_minutes", "agent_absolute_minutes", "agent_trusted_device_days"]
 
     def clean(self):
         values = super().clean()
@@ -273,12 +281,14 @@ def agent_session_policy(request, organization_id):
     form = AgentSessionPolicyForm(request.POST if writing else None, instance=organization)
     if writing and form.is_valid():
         if form.has_changed():
-            organization.save(update_fields=["agent_idle_minutes", "agent_absolute_minutes"])
+            organization.agent_mfa_revision += 1
+            organization.save(update_fields=[*form.Meta.fields, "agent_mfa_revision"])
             AgentSessionPolicyEvent.objects.create(
                 organization=organization,
                 actor=request.user,
                 idle_minutes=organization.agent_idle_minutes,
                 absolute_minutes=organization.agent_absolute_minutes,
+                trusted_device_days=organization.agent_trusted_device_days,
             )
         return redirect("agent-session-policy", organization_id=organization.pk)
     return render(

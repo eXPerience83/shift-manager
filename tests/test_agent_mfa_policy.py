@@ -1,12 +1,15 @@
 """Exercise the organization MFA policy through the actual sign-in boundary."""
 
 import secrets
+from unittest.mock import patch
 
+import pyotp
 import pytest
 from cryptography.fernet import Fernet
 from django.contrib.auth import SESSION_KEY
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from shift_manager.accounts import sessions
 from shift_manager.accounts.factors import enroll
@@ -16,9 +19,11 @@ from shift_manager.accounts.models import (
     Location,
     LocationGrant,
     Organization,
+    TrustedDevice,
     User,
 )
 from shift_manager.accounts.sessions import VERIFIED, session_limits, session_time
+from shift_manager.accounts.trusted_devices import DEVICE_COOKIE
 
 pytestmark = pytest.mark.django_db
 
@@ -165,7 +170,11 @@ def test_only_recent_mfa_platform_admin_can_save_session_policy(agent):
     user, _, store = agent
     organization = store.organization
     url = reverse("agent-session-policy", args=[organization.pk])
-    data = {"agent_idle_minutes": 30, "agent_absolute_minutes": 12 * 60}
+    data = {
+        "agent_idle_minutes": 30,
+        "agent_absolute_minutes": 12 * 60,
+        "agent_trusted_device_days": 0,
+    }
     root = User.objects.create_user(username="synthetic-root", is_superuser=True)
     old = verified_client(root, age=301)
     assert old.post(url, data, secure=True).status_code == 403
@@ -223,3 +232,121 @@ def test_smallest_commercial_limits_and_fixed_administrative_defaults(agent):
     assert session_limits(user) == (10 * 60, 600 * 60)
     LocationGrant.objects.create(user=user, location=other, role=LocationGrant.Role.COORDINATOR)
     assert session_limits(user) == (15 * 60, 480 * 60)
+
+
+@pytest.fixture
+def device_agent(agent):
+    user, credential, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_trusted_device_days=30)
+    seed, recovery = enroll(user)
+    user.refresh_from_db()
+    return user, credential, store, seed, recovery
+
+
+def verify_totp(client, seed, *, remember=False):
+    now = timezone.now()
+    data = {"code": pyotp.TOTP(seed).at(now)}
+    if remember:
+        data["remember_device"] = "on"
+    with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+        return client.post(reverse("factor"), data, secure=True)
+
+
+def test_device_opt_in_rotates_token_without_extending_expiry_and_supports_revocation(device_agent):
+    user, credential, _, seed, _ = device_agent
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    response = verify_totp(client, seed, remember=True)
+    assert response.url == reverse("home")
+    cookie = response.cookies[DEVICE_COOKIE]
+    assert cookie["secure"] and cookie["httponly"] and cookie["samesite"] == "Strict"
+    assert cookie["path"] == "/" and 0 < cookie["max-age"] <= 30 * 24 * 60 * 60
+    device = TrustedDevice.objects.get(user=user)
+    assert cookie.value != device.token_digest
+    expires = device.expires_at
+
+    client.post(reverse("sign-out"), secure=True)
+    response = sign_in(client, user, credential)
+    assert response.url == reverse("home")
+    assert response.cookies[DEVICE_COOKIE].value != cookie.value
+    device.refresh_from_db()
+    assert device.expires_at == expires
+    assert "generation" not in client.session[VERIFIED]
+
+    replay = Client()
+    replay.cookies[DEVICE_COOKIE] = cookie.value
+    assert sign_in(replay, user, credential).url == reverse("factor")
+
+    revoke = reverse("revoke-trusted-device", args=[device.pk])
+    other = User.objects.create_user(username="synthetic-other")
+    assert verified_client(other).post(revoke, secure=True).status_code == 404
+    assert client.post(revoke, secure=True).url == reverse("trusted-devices")
+    assert not TrustedDevice.objects.filter(pk=device.pk).exists()
+    assert client.get(reverse("trusted-devices"), secure=True).url.startswith(reverse("sign-in"))
+
+
+@pytest.mark.parametrize("change", ["expired", "password", "policy", "factor", "role"])
+def test_changed_device_binding_requires_actual_mfa(device_agent, change):
+    user, credential, store, seed, _ = device_agent
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert verify_totp(client, seed, remember=True).url == reverse("home")
+    client.post(reverse("sign-out"), secure=True)
+    if change == "expired":
+        TrustedDevice.objects.filter(user=user).update(expires_at=timezone.now())
+    elif change == "password":
+        credential = secrets.token_urlsafe(24)
+        user.set_password(credential)
+        user.save(update_fields=["password"])
+    elif change == "policy":
+        Organization.objects.filter(pk=store.organization_id).update(agent_mfa_revision=1)
+    elif change == "factor":
+        enroll(user)
+    elif change == "role":
+        LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.COORDINATOR)
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert SESSION_KEY not in client.session
+
+
+def test_devices_default_to_disabled_and_recovery_cannot_create_one(agent):
+    user, credential, store = agent
+    seed, recovery = enroll(user)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert b"remember_device" not in client.get(reverse("factor"), secure=True).content
+    assert DEVICE_COOKIE not in verify_totp(client, seed, remember=True).cookies
+    client.post(reverse("sign-out"), secure=True)
+    Organization.objects.filter(pk=store.organization_id).update(agent_trusted_device_days=30)
+    assert sign_in(client, user, credential).url == reverse("factor")
+    response = client.post(
+        reverse("factor"),
+        {"code": recovery[0], "recovery": "on", "remember_device": "on"},
+        secure=True,
+    )
+    assert response.url == reverse("home")
+    assert DEVICE_COOKIE not in response.cookies
+    assert not TrustedDevice.objects.filter(user=user).exists()
+
+
+def test_trusted_request_does_not_inherit_grants_added_after_session_check(
+    device_agent, monkeypatch
+):
+    user, credential, store, seed, _ = device_agent
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert verify_totp(client, seed, remember=True).url == reverse("home")
+    client.post(reverse("sign-out"), secure=True)
+    assert sign_in(client, user, credential).url == reverse("home")
+
+    check = sessions.session_factor_is_valid
+
+    def change_grants(session_user, marker):
+        valid = check(session_user, marker)
+        LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.COORDINATOR)
+        return valid
+
+    monkeypatch.setattr(sessions, "session_factor_is_valid", change_grants)
+    report = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert report.status_code == 200
+    assert report.context["own"]
+    assert report.context["visits"] is None

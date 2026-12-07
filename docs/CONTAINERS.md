@@ -69,7 +69,7 @@ server {
 
 With the socket enabled, verify that both a normal HTTP request and an HTTP request with a forged scheme to the loopback TCP backend return 403 for `/sign-in/`. Verify the HTTPS proxy returns 200 with a secure CSRF cookie and no-store. Also verify the backend's loopback-only publication and the proxy group's access from the authorized host. Record private paths, group IDs and addresses outside this repository.
 
-Create staff users through `python -m django create_staff <username>` and run `python -m django enroll_factor <username>` in an approved private terminal. Enrolling replaces the old factor and recovery codes and revokes existing sessions on their next request. Send the seed and one-time recovery codes through the approved private handoff. Keep passwords, seeds and recovery codes out of commands, shell history, screenshots and logs. Run `python -m django purge_auth_state` daily to remove expired sessions and stale sign-in counters. Enrollment and reset events record only the staff identity, action and time.
+Create staff users through `python -m django create_staff <username>` and run `python -m django enroll_factor <username>` in an approved private terminal. Enrolling replaces the old factor and recovery codes and revokes existing sessions on their next request. Send the seed and one-time recovery codes through the approved private handoff. Keep passwords, seeds and recovery codes out of commands, shell history, screenshots and logs. Run `python -m django purge_auth_state` daily to remove expired sessions, expired trusted devices and stale sign-in counters. Enrollment and reset events record only the staff identity, action and time.
 
 ### Prepare fictional operator roles
 
