@@ -15,9 +15,13 @@ reviews:
   collapse_walkthrough: true
   poem: false
   in_progress_fortune: false
+  disable_cache: false
+  abort_on_close: true
+  enable_prompt_for_ai_agents: true
   auto_review:
     enabled: true
     drafts: false
+    auto_pause_after_reviewed_commits: 5
     auto_incremental_review: true
   finishing_touches:
     docstrings:
@@ -29,6 +33,8 @@ reviews:
     fix_ci:
       enabled: false
     resolve_merge_conflict:
+      enabled: false
+    simplify:
       enabled: false
   path_instructions:
     - path: "**/*.py"
