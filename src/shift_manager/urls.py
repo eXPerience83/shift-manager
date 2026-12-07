@@ -25,6 +25,11 @@ urlpatterns = [
         name="agent-mfa-policy",
     ),
     path(
+        "organizations/<int:organization_id>/agent-sessions/",
+        platform.agent_session_policy,
+        name="agent-session-policy",
+    ),
+    path(
         "organizations/<int:organization_id>/stores/<int:location_id>/roles/",
         grants.manage,
         name="platform-roles",

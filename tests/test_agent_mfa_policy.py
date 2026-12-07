@@ -12,12 +12,13 @@ from shift_manager.accounts import sessions
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
     AgentMFAPolicyEvent,
+    AgentSessionPolicyEvent,
     Location,
     LocationGrant,
     Organization,
     User,
 )
-from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.accounts.sessions import VERIFIED, session_limits, session_time
 
 pytestmark = pytest.mark.django_db
 
@@ -158,3 +159,67 @@ def test_password_only_request_does_not_inherit_grants_added_after_session_check
 
     monkeypatch.setattr(sessions, "session_factor_is_valid", check)
     assert client.get(reverse("daily-report", args=[store.pk]), secure=True).status_code == 302
+
+
+def test_only_recent_mfa_platform_admin_can_save_session_policy(agent):
+    user, _, store = agent
+    organization = store.organization
+    url = reverse("agent-session-policy", args=[organization.pk])
+    data = {"agent_idle_minutes": 30, "agent_absolute_minutes": 12 * 60}
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    old = verified_client(root, age=301)
+    assert old.post(url, data, secure=True).status_code == 403
+    assert verified_client(user).post(url, data, secure=True).status_code == 404
+
+    operator = verified_client(root)
+    assert (
+        operator.post(url, {**data, "agent_absolute_minutes": 15}, secure=True).status_code == 400
+    )
+    assert operator.post(url, {**data, "agent_idle_minutes": 0}, secure=True).status_code == 400
+    assert operator.post(url, data, secure=True).status_code == 302
+    assert operator.post(url, data, secure=True).status_code == 302
+    organization.refresh_from_db()
+    assert organization.agent_idle_minutes == 30
+    assert organization.agent_absolute_minutes == 12 * 60
+    assert AgentSessionPolicyEvent.objects.get(organization=organization).actor == root
+
+
+@pytest.mark.parametrize("second_factor", [False, True])
+def test_new_duration_applies_to_running_agent_session(agent, second_factor):
+    user, credential, store = agent
+    organization = store.organization
+    if second_factor:
+        client = verified_client(user)
+    else:
+        Organization.objects.filter(pk=organization.pk).update(agent_mfa_required=False)
+        client = Client()
+        assert sign_in(client, user, credential).url == reverse("home")
+
+    session = client.session
+    marker = session[VERIFIED]
+    session[VERIFIED] = {**marker, "start": session_time() - 3 * 60}
+    session.save()
+    queue = reverse("location-queue", args=[store.pk])
+    assert client.get(queue, secure=True).status_code == 200
+    Organization.objects.filter(pk=organization.pk).update(
+        agent_idle_minutes=1, agent_absolute_minutes=2
+    )
+    assert client.get(queue, secure=True).status_code == 302
+    assert SESSION_KEY not in client.session
+
+
+def test_smallest_commercial_limits_and_fixed_administrative_defaults(agent):
+    user, _, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(
+        agent_idle_minutes=30, agent_absolute_minutes=720
+    )
+    other = Location.objects.create(
+        organization=Organization.objects.create(
+            name="Fictional Stores B", agent_idle_minutes=10, agent_absolute_minutes=600
+        ),
+        name="North",
+    )
+    LocationGrant.objects.create(user=user, location=other, role=LocationGrant.Role.AGENT)
+    assert session_limits(user) == (10 * 60, 600 * 60)
+    LocationGrant.objects.create(user=user, location=other, role=LocationGrant.Role.COORDINATOR)
+    assert session_limits(user) == (15 * 60, 480 * 60)

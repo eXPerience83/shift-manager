@@ -1,15 +1,21 @@
 """Require a live, MFA-verified session wherever Django exposes a user."""
 
 from django.contrib.auth import SESSION_KEY, logout
+from django.db.models import Count, Min, Q
 from django.utils import timezone
 
 from shift_manager.accounts.factors import mfa_configured
-from shift_manager.accounts.models import Factor, LocationGrant
+from shift_manager.accounts.models import (
+    DEFAULT_AGENT_ABSOLUTE_MINUTES,
+    DEFAULT_AGENT_IDLE_MINUTES,
+    Factor,
+    LocationGrant,
+)
 
 PENDING = "pending_sign_in"
 VERIFIED = "verified_sign_in"
-IDLE_SECONDS = 15 * 60
-ABSOLUTE_SECONDS = 8 * 60 * 60
+IDLE_SECONDS = DEFAULT_AGENT_IDLE_MINUTES * 60
+ABSOLUTE_SECONDS = DEFAULT_AGENT_ABSOLUTE_MINUTES * 60
 
 
 def session_time():
@@ -50,6 +56,19 @@ def session_factor_is_valid(user, marker):
     return True
 
 
+def session_limits(user):
+    if user.is_staff or user.is_superuser:
+        return IDLE_SECONDS, ABSOLUTE_SECONDS
+    limits = LocationGrant.objects.filter(user=user).aggregate(
+        privileged=Count("pk", filter=~Q(role=LocationGrant.Role.AGENT)),
+        idle=Min("location__organization__agent_idle_minutes"),
+        absolute=Min("location__organization__agent_absolute_minutes"),
+    )
+    if limits["privileged"] or limits["idle"] is None:
+        return IDLE_SECONDS, ABSOLUTE_SECONDS
+    return limits["idle"] * 60, limits["absolute"] * 60
+
+
 class MFASessionMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
@@ -63,11 +82,13 @@ class MFASessionMiddleware:
                 or not mfa_configured()
                 or not request.user.is_authenticated
                 or not marker
-                or not 0 <= now - marker["start"] < ABSOLUTE_SECONDS
-                or not 0 <= now - marker["seen"] < IDLE_SECONDS
                 or not session_factor_is_valid(request.user, marker)
             ):
                 logout(request)
+            else:
+                idle, absolute = session_limits(request.user)
+                if not (0 <= now - marker["start"] < absolute and 0 <= now - marker["seen"] < idle):
+                    logout(request)
         return self.get_response(request)
 
     def process_view(self, request, view_func, view_args, view_kwargs):
