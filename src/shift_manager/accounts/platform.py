@@ -13,7 +13,7 @@ from django.utils.translation import gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from shift_manager.accounts.models import Factor, Location, Organization, User
+from shift_manager.accounts.models import AgentMFAPolicyEvent, Factor, Location, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.models import VisitPrivacyAudit
 
@@ -35,6 +35,7 @@ def require_recent_platform_factor(request):
     marker = request.session.get(VERIFIED)
     if (
         not marker
+        or not marker.get("generation")
         or not 0 <= session_time() - marker["start"] < 300
         or not Factor.objects.filter(user=request.user, generation=marker["generation"]).exists()
     ):
@@ -166,6 +167,54 @@ def visit_retention(request, organization_id):
     return render(
         request,
         "accounts/visit_retention.html",
+        {"form": form, "organization": organization},
+        status=400 if writing else 200,
+    )
+
+
+class AgentMFAPolicyForm(forms.Form):
+    agent_mfa_required = forms.TypedChoiceField(
+        choices=[("True", gettext_lazy("Required")), ("False", gettext_lazy("Optional"))],
+        coerce=lambda value: value == "True",
+        label=gettext_lazy("Agent MFA policy"),
+        help_text=gettext_lazy(
+            "Administrators and accounts with an enrolled factor always use MFA."
+        ),
+    )
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def agent_mfa_policy(request, organization_id):
+    writing = request.method == "POST"
+    require_platform_admin(request, writing=writing)
+    organizations = Organization.objects.all()
+    if writing:
+        organizations = organizations.select_for_update(no_key=True)
+    organization = get_object_or_404(organizations, pk=organization_id)
+    if writing:
+        require_recent_platform_factor(request)
+    form = AgentMFAPolicyForm(
+        request.POST if writing else None,
+        initial={"agent_mfa_required": str(organization.agent_mfa_required)},
+    )
+    if writing and form.is_valid():
+        required = form.cleaned_data["agent_mfa_required"]
+        if required != organization.agent_mfa_required:
+            organization.agent_mfa_required = required
+            organization.agent_mfa_revision += 1
+            organization.save(update_fields=["agent_mfa_required", "agent_mfa_revision"])
+            AgentMFAPolicyEvent.objects.create(
+                organization=organization,
+                actor=request.user,
+                required=organization.agent_mfa_required,
+            )
+        return redirect("agent-mfa-policy", organization_id=organization.pk)
+    return render(
+        request,
+        "accounts/agent_mfa_policy.html",
         {"form": form, "organization": organization},
         status=400 if writing else 200,
     )

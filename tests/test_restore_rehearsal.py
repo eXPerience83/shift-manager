@@ -132,7 +132,9 @@ def prepare():
         )
         apply_reference(baseline, sha256(baseline.read_bytes()).hexdigest())
         connection.close()
-        organization = Organization.objects.create(name="Fictitious organization")
+        organization = Organization.objects.create(
+            name="Fictitious organization", agent_mfa_required=False
+        )
         store = Location.objects.create(organization=organization, name="Fictitious central")
         other = Location.objects.create(organization=organization, name="Fictitious branch")
         root = User.objects.create_user(username="synthetic-root", is_superuser=True)
@@ -169,6 +171,8 @@ def advance(state):
         store = Location.objects.get(pk=state["store"])
         other = Location.objects.get(pk=state["other"])
         organization = store.organization
+        organization.agent_mfa_required = True
+        organization.save(update_fields=["agent_mfa_required"])
         LocationGrant.objects.filter(user=user("revoked")).delete()
         LocationGrant.objects.create(
             user=user("current"), location=other, role=LocationGrant.Role.AGENT
@@ -297,6 +301,7 @@ def verify_restore(state):
         )
         assert request(client, "sign-in").status_code == 503
         apply_reference(REFERENCE, state["digest"])
+        assert Location.objects.get(pk=state["store"]).organization.agent_mfa_required
         restored = RecoveryCheckpoint.objects.get(pk=1)
         apply_reference(REFERENCE, state["digest"])
         assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at

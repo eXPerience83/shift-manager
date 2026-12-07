@@ -25,7 +25,11 @@ class AgentForm(UserCreationForm):
 def _admin_location(request, location_id, *, mutation=False):
     if mutation:
         marker = request.session.get(VERIFIED)
-        if not marker or not 0 <= session_time() - marker["start"] < 300:
+        if (
+            not marker
+            or not marker.get("generation")
+            or not 0 <= session_time() - marker["start"] < 300
+        ):
             raise PermissionDenied(_("Sign out and sign back in to manage staff."))
     roles = [LocationGrant.Role.LOCATION_ADMIN]
     allowed = locations_for(request.user, roles=roles)

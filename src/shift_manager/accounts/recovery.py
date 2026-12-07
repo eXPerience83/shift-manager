@@ -6,6 +6,7 @@ from hashlib import sha256
 from django.conf import settings
 from django.contrib.sessions.models import Session
 from django.db import connection, transaction
+from django.db.models import F
 from django.utils.dateparse import parse_datetime
 from psycopg import sql
 
@@ -335,6 +336,10 @@ def reconcile(reference, digest):
     locations = set(Location.objects.values_list("pk", flat=True))
     _reconcile_grants(reference, active, locations)
     _reconcile_exports(reference, identities, locations)
+    # A backup can predate an operator tightening the sign-in policy.
+    Organization.objects.filter(agent_mfa_required=False).update(
+        agent_mfa_required=True, agent_mfa_revision=F("agent_mfa_revision") + 1
+    )
     Session.objects.all().delete()
     RecoveryCheckpoint.objects.update_or_create(
         pk=1, defaults={"recovery_id": recovery_id, "reference_digest": digest}

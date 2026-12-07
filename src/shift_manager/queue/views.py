@@ -16,8 +16,7 @@ from django.utils.translation import gettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
-from shift_manager.accounts.models import LocationGrant
-from shift_manager.accounts.permissions import locations_for
+from shift_manager.accounts.permissions import grants_for, locations_for
 from shift_manager.queue.follow_up import reminder
 from shift_manager.queue.models import QueueEntry, QueueEvent, ServiceCategory
 from shift_manager.queue.service import (
@@ -59,9 +58,7 @@ class QueueCommand(forms.Form):
 @require_safe
 @login_required
 def locations(request):
-    staff_grant = LocationGrant.objects.filter(
-        location=OuterRef("pk"), user=request.user, role=Role.LOCATION_ADMIN
-    )
+    staff_grant = grants_for(request.user).filter(location=OuterRef("pk"), role=Role.LOCATION_ADMIN)
     stores = (
         locations_for(request.user, roles=QUEUE_READ_ROLES)
         .annotate(can_manage_staff=Exists(staff_grant))
@@ -135,9 +132,7 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         Q(first_service_at__isnull=True) | Q(active_agent_id__isnull=False), inactive_reason=""
     )
     user = request.user
-    roles = set(
-        LocationGrant.objects.filter(location=store, user=user).values_list("role", flat=True)
-    )
+    roles = set(grants_for(user).filter(location=store).values_list("role", flat=True))
     can_serve = Role.AGENT in roles
     own = active.filter(active_agent_id=user.pk) if can_serve else active.none()
     board = (

@@ -1,4 +1,4 @@
-"""A password starts a short challenge. Only a successful factor starts a session."""
+"""Staff sign-in applies the effective authentication policy before starting a session."""
 
 from django import forms
 from django.contrib.auth import login, logout
@@ -14,7 +14,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from shift_manager.accounts.factors import allow_password_attempt, mfa_configured, verify_factor
 from shift_manager.accounts.models import User
-from shift_manager.accounts.sessions import PENDING, VERIFIED, session_time
+from shift_manager.accounts.sessions import PENDING, VERIFIED, password_only_policy, session_time
 
 
 class FactorForm(forms.Form):
@@ -47,6 +47,15 @@ def sign_in(request):
         if form.is_valid():
             user = form.get_user()
             request.session.flush()
+            if policy := password_only_policy(user):
+                login(request, user)
+                now = session_time()
+                request.session[VERIFIED] = {
+                    "start": now,
+                    "seen": now,
+                    "password_only_policy": policy,
+                }
+                return redirect("home")
             request.session[PENDING] = {
                 "user": user.pk,
                 "password": user.get_session_auth_hash(),

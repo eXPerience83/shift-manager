@@ -1,0 +1,17 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Agent MFA policy" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  <h1>{% translate "Agent MFA policy" %}</h1>
+</header>
+<section class="panel stack">
+  <form method="post" class="stack admin-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Save MFA policy" %}</button>
+  </form>
+  <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
+</section>
+{% endblock %}

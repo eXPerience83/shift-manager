@@ -1,0 +1,160 @@
+"""Exercise the organization MFA policy through the actual sign-in boundary."""
+
+import secrets
+
+import pytest
+from cryptography.fernet import Fernet
+from django.contrib.auth import SESSION_KEY
+from django.test import Client
+from django.urls import reverse
+
+from shift_manager.accounts import sessions
+from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.models import (
+    AgentMFAPolicyEvent,
+    Location,
+    LocationGrant,
+    Organization,
+    User,
+)
+from shift_manager.accounts.sessions import VERIFIED, session_time
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def agent(settings):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    credential = secrets.token_urlsafe(24)
+    user = User.objects.create_user(username="synthetic-commercial", password=credential)
+    organization = Organization.objects.create(name="Fictional Stores")
+    store = Location.objects.create(organization=organization, name="Central")
+    LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.AGENT)
+    return user, credential, store
+
+
+def sign_in(client, user, credential):
+    return client.post(
+        reverse("sign-in"), {"username": user.username, "password": credential}, secure=True
+    )
+
+
+def verified_client(user, *, age=0):
+    enroll(user)
+    user.refresh_from_db()
+    client = Client()
+    client.force_login(user)
+    session = client.session
+    now = session_time()
+    session[VERIFIED] = {
+        "start": now - age,
+        "seen": now,
+        "generation": str(user.factor.generation),
+    }
+    session.save()
+    return client
+
+
+def test_only_platform_admin_with_recent_factor_can_change_policy(agent):
+    user, _, store = agent
+    organization = store.organization
+    url = reverse("agent-mfa-policy", args=[organization.pk])
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    old = verified_client(root, age=301)
+    assert old.get(url, secure=True).status_code == 200
+    assert old.post(url, {"agent_mfa_required": "False"}, secure=True).status_code == 403
+    agent_client = verified_client(user)
+    for role in LocationGrant.Role:
+        LocationGrant.objects.get_or_create(user=user, location=store, role=role)
+        assert agent_client.get(url, secure=True).status_code == 404
+        assert (
+            agent_client.post(url, {"agent_mfa_required": "False"}, secure=True).status_code == 404
+        )
+
+    operator = verified_client(root)
+    assert operator.post(url, {}, secure=True).status_code == 400
+    assert operator.post(url, {"agent_mfa_required": "False"}, secure=True).status_code == 302
+    assert operator.post(url, {"agent_mfa_required": "False"}, secure=True).status_code == 302
+    organization.refresh_from_db()
+    assert not organization.agent_mfa_required
+    assert organization.agent_mfa_revision == 1
+    event = AgentMFAPolicyEvent.objects.get(organization=organization)
+    assert event.actor == root
+    assert not event.required
+
+
+def test_password_only_agent_session_is_revoked_across_policy_changes(agent):
+    user, credential, store = agent
+    organization = store.organization
+    policy_url = reverse("agent-mfa-policy", args=[organization.pk])
+    queue_url = reverse("location-queue", args=[store.pk])
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert SESSION_KEY not in client.session
+    root = verified_client(User.objects.create_user(username="synthetic-root", is_superuser=True))
+    assert root.post(policy_url, {"agent_mfa_required": "False"}, secure=True).status_code == 302
+    assert sign_in(client, user, credential).url == reverse("home")
+    assert client.get(queue_url, secure=True).status_code == 200
+    assert client.get(policy_url, secure=True).status_code == 404
+
+    for value in ("True", "False"):
+        assert root.post(policy_url, {"agent_mfa_required": value}, secure=True).status_code == 302
+    assert client.get(queue_url, secure=True).status_code == 302
+    assert SESSION_KEY not in client.session
+
+
+@pytest.mark.parametrize(
+    "role", [LocationGrant.Role.COORDINATOR, LocationGrant.Role.LOCATION_ADMIN]
+)
+def test_administrative_grant_prevents_password_only_session(agent, role):
+    user, credential, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("home")
+    LocationGrant.objects.create(user=user, location=store, role=role)
+    assert client.get(reverse("location-queue", args=[store.pk]), secure=True).status_code == 302
+    assert SESSION_KEY not in client.session
+    assert sign_in(client, user, credential).url == reverse("factor")
+
+
+def test_required_organization_and_enrollment_each_preserve_factor_challenge(agent):
+    user, credential, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    other = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores B"), name="North"
+    )
+    grant = LocationGrant.objects.create(user=user, location=other, role=LocationGrant.Role.AGENT)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    grant.delete()
+    assert sign_in(client, user, credential).url == reverse("home")
+
+    enroll(user)
+    assert client.get(reverse("location-queue", args=[store.pk]), secure=True).status_code == 302
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert SESSION_KEY not in client.session
+
+
+def test_password_only_request_does_not_inherit_grants_added_after_session_check(
+    agent, monkeypatch
+):
+    user, credential, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("home")
+
+    check = sessions.session_factor_is_valid
+
+    def change_grants(session_user, marker):
+        valid = check(session_user, marker)
+        LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.COORDINATOR)
+        return valid
+
+    monkeypatch.setattr(sessions, "session_factor_is_valid", change_grants)
+    report = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert report.status_code == 200
+    assert report.context["own"]
+    assert report.context["visits"] is None
+
+    monkeypatch.setattr(sessions, "session_factor_is_valid", check)
+    assert client.get(reverse("daily-report", args=[store.pk]), secure=True).status_code == 302
