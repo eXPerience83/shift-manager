@@ -27,9 +27,9 @@ class Command(BaseCommand):
         if credential != getpass("Confirm password: "):
             raise CommandError("Passwords differ.")
         try:
-            user.full_clean()
             validate_password(credential, user=user)
             user.set_password(credential)
+            user.full_clean()
             user.save(force_insert=True)
         except ValidationError as error:
             raise CommandError(" ".join(error.messages)) from error
