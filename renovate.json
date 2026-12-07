@@ -60,8 +60,59 @@
       "groupName": null
     },
     {
-      "description": "Require verified 72-hour maturity for ordinary PyPI proposals",
-      "matchDatasources": ["pypi"],
+      "description": "Require verified 72-hour maturity for ordinary PyPI and npm proposals",
+      "matchDatasources": ["pypi", "npm"],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Require verified 72-hour maturity for GitHub release and tag version updates",
+      "matchDatasources": ["github-releases", "github-tags", "github-release-attachments"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Require 72-hour maturity for GitHub Actions version updates",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Keep Action digest refreshes separately reviewable; verify exact commit maturity if timestamp unavailable or tag retargeted",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "GitHub Actions digest updates",
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Delay container updates where registry timestamps exist; verify provenance manually when absent",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["major", "minor", "patch", "digest"],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Require registry timestamp for ordinary Python and PostgreSQL Docker Hub version updates",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "python",
+        "library/python",
+        "docker.io/library/python",
+        "postgres",
+        "library/postgres",
+        "docker.io/library/postgres"
+      ],
+      "matchUpdateTypes": ["major", "minor", "patch"],
       "minimumReleaseAge": "3 days",
       "minimumReleaseAgeBehaviour": "timestamp-required",
       "internalChecksFilter": "strict"
@@ -108,6 +159,12 @@
       ],
       "matchUpdateTypes": ["patch"],
       "groupName": "Python runtime patch"
+    },
+    {
+      "description": "Delegate uv.lock maintenance release age to the pinned uv resolver cutoff",
+      "matchManagers": ["pep621"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "minimumReleaseAge": null
     }
   ],
   "pep621": {
