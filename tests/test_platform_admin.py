@@ -185,6 +185,12 @@ def test_only_platform_admin_can_create_organizations_and_stores(organizations):
         old.post(path, {"name": "Expired", "timezone_name": "UTC"}, secure=True).status_code == 403
     )
     client = sign_in(root)
+    page = client.get(path, secure=True)
+    assert page.status_code == 200
+    assert b'<select name="timezone_name"' in page.content
+    assert b'<option value="UTC" selected>UTC</option>' in page.content
+    assert b'<option value="Europe/Madrid">Europe/Madrid</option>' in page.content
+    assert b'<option value="America/New_York">America/New York</option>' in page.content
     assert client.get("/catalogs/", secure=True).url == "/organizations/"
     response = client.post("/organizations/", {"name": "Synthetic New"}, secure=True)
     created = Organization.objects.get(name="Synthetic New")

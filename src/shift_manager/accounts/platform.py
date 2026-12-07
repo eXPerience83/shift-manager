@@ -1,5 +1,7 @@
 """Platform administration for organizations and their stores."""
 
+from zoneinfo import available_timezones
+
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -60,13 +62,23 @@ class OrganizationForm(forms.ModelForm):
 
 
 class StoreForm(forms.ModelForm):
+    timezone_name = forms.ChoiceField(
+        label=gettext_lazy("Time zone"),
+        help_text=gettext_lazy("Use an IANA time zone such as Europe/Madrid or UTC."),
+    )
+
     class Meta:
         model = Location
         fields = ["name", "timezone_name"]
-        labels = {"name": gettext_lazy("Name"), "timezone_name": gettext_lazy("Time zone")}
-        help_texts = {
-            "timezone_name": gettext_lazy("Use an IANA time zone such as Europe/Madrid or UTC.")
-        }
+        labels = {"name": gettext_lazy("Name")}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        zones = sorted(available_timezones() - {"UTC"})
+        self.fields["timezone_name"].choices = [
+            ("UTC", "UTC"),
+            *((zone, zone.replace("_", " ")) for zone in zones),
+        ]
 
 
 @never_cache
