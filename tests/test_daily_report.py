@@ -10,7 +10,7 @@ from shift_manager.accounts.models import Location, LocationGrant, Organization,
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent, VisitDetails
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     parent = Organization.objects.create(name="Synthetic A")
@@ -77,6 +77,22 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
     assert b"Synthetic PII sentinel" not in response.content
     assert b"synthetic-receiver" not in response.content
     assert decoded.get(f"/queue/{outside.pk}/reports/", secure=True).status_code == 403
+    period = decoded.get(url, {"day": "2026-12-03", "end_day": "2026-12-05"}, secure=True)
+    assert period.context["timings"]["count"] == 2
+    assert period.context["visits"]["completed"] == 1
+    assert [(row["interventions"], row["visits"]) for _, row in period.context["daily"]] == [
+        (1, 0),
+        (1, 1),
+        (0, 0),
+    ]
+    assert b"Synthetic PII sentinel" not in period.content
+    assert b"synthetic-receiver" not in period.content
+    for filters in (
+        {"end_day": "2026-12-05"},
+        {"day": "2026-12-05", "end_day": "2026-12-03"},
+        {"day": "2026-12-03", "end_day": "2027-01-03"},
+    ):
+        assert decoded.get(url, filters, secure=True).status_code == 400
     assert decoded.get(url, {"day": "invalid"}, secure=True).status_code == 400
     assert sign_in(root).get(url, secure=True).status_code == 403
     assert (
@@ -92,11 +108,14 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
         own.get(url, {"day": "2026-12-04", "own": "0"}, secure=True).context["timings"]["count"]
         == 0
     )
+    own_period = own.get(url, {"day": "2026-12-03", "end_day": "2026-12-05"}, secure=True)
+    assert [row["interventions"] for _, row in own_period.context["daily"]] == [1, 0, 0]
+    assert b"Completed visits" not in own_period.content
     LocationGrant.objects.filter(user=coordinator, location=store).delete()
     assert decoded.get(url, secure=True).status_code == 403
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_report_uses_actual_local_date_when_clocks_move_back_across_midnight(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     parent = Organization.objects.create(name="Synthetic A")

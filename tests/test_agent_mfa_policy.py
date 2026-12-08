@@ -141,6 +141,7 @@ def test_required_organization_and_enrollment_each_preserve_factor_challenge(age
     assert SESSION_KEY not in client.session
 
 
+@pytest.mark.django_db(transaction=True)
 def test_password_only_request_does_not_inherit_grants_added_after_session_check(
     agent, monkeypatch
 ):
@@ -328,6 +329,7 @@ def test_devices_default_to_disabled_and_recovery_cannot_create_one(agent):
     assert not TrustedDevice.objects.filter(user=user).exists()
 
 
+@pytest.mark.django_db(transaction=True)
 def test_trusted_request_does_not_inherit_grants_added_after_session_check(
     device_agent, monkeypatch
 ):

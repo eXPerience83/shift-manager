@@ -1,10 +1,12 @@
-"""Daily operational counts scoped to a store and the viewer's grants."""
+"""Operational counts scoped to a store and the viewer's grants."""
 
+from datetime import date
 from zoneinfo import ZoneInfo
 
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import connection, transaction
 from django.db.models import Avg, Count, F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, TruncDate
 from django.shortcuts import render
@@ -23,7 +25,21 @@ class ReportFilters(forms.Form):
     day = forms.DateField(
         label=_("Report date"), required=False, widget=forms.DateInput(attrs={"type": "date"})
     )
+    end_day = forms.DateField(
+        label=_("End date (optional)"),
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
     own = forms.BooleanField(label=_("Only my interventions"), required=False)
+
+    def clean(self):
+        filters = super().clean()
+        start, end = filters.get("day"), filters.get("end_day")
+        if end and not start and "day" not in self.errors:
+            self.add_error("day", _("Choose a start date for the range."))
+        elif start and end and not 0 <= (end - start).days < 31:
+            self.add_error("end_day", _("Choose a range of up to 31 days in date order."))
+        return filters
 
 
 def store_report(interventions):
@@ -44,10 +60,31 @@ def store_report(interventions):
 
 
 def local_day_interventions(interventions, day, zone):
+    return local_period_interventions(interventions, day, day, zone)
+
+
+def local_period_interventions(interventions, start, end, zone):
     # A clock change can move back across local midnight.
     return interventions.alias(local_end_date=TruncDate("ended_at", tzinfo=zone)).filter(
-        local_end_date=day
+        local_end_date__range=(start, end)
     )
+
+
+def daily_activity(interventions, start, end, *, own):
+    daily = (
+        interventions.annotate(local_end_date=F("local_end_date"))
+        .values("local_end_date")
+        .annotate(interventions=Count("pk"))
+    )
+    if not own:
+        daily = daily.annotate(visits=Count("entry_id", filter=Q(transferred=False), distinct=True))
+    by_day = {row["local_end_date"]: row for row in daily}
+    return [
+        (day, by_day.get(day, {"interventions": 0, "visits": 0}))
+        for day in (
+            date.fromordinal(ordinal) for ordinal in range(start.toordinal(), end.toordinal() + 1)
+        )
+    ]
 
 
 @never_cache
@@ -71,18 +108,25 @@ def daily_report(request, location_id):
         return render(request, "queue/daily_report.html", context, status=400)
     filters = form.cleaned_data if form.is_bound else {}
     day = filters.get("day") or today
+    end = filters.get("end_day") or day
     own = not can_compare or filters.get("own", False)
-    interventions = local_day_interventions(
-        Interaction.objects.filter(entry__location=store), day, zone
+    interventions = local_period_interventions(
+        Interaction.objects.filter(entry__location=store), day, end, zone
     )
     if own:
         interventions = interventions.filter(agent=request.user)
-    context.update(
-        day=day,
-        own=own,
-        timings=interventions.aggregate(
-            count=Count("pk"), duration=Avg(F("ended_at") - F("started_at"))
-        ),
-        visits=None if own else store_report(interventions),
-    )
+    with transaction.atomic():
+        # Keep daily rows and interval totals on the same PostgreSQL snapshot.
+        with connection.cursor() as cursor:
+            cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        context.update(
+            day=day,
+            end_day=end,
+            own=own,
+            daily=daily_activity(interventions, day, end, own=own) if end > day else [],
+            timings=interventions.aggregate(
+                count=Count("pk"), duration=Avg(F("ended_at") - F("started_at"))
+            ),
+            visits=None if own else store_report(interventions),
+        )
     return render(request, "queue/daily_report.html", context)
