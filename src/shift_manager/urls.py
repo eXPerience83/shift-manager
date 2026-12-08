@@ -26,6 +26,11 @@ urlpatterns = [
     path("organizations/", platform.organizations, name="platform-organizations"),
     path("organizations/<int:organization_id>/", platform.stores, name="platform-stores"),
     path(
+        "organizations/<int:organization_id>/appearance/",
+        platform.appearance,
+        name="organization-appearance",
+    ),
+    path(
         "organizations/<int:organization_id>/agent-mfa/",
         platform.agent_mfa_policy,
         name="agent-mfa-policy",
@@ -113,7 +118,7 @@ urlpatterns = [
     path("health/live/", health.live, name="live"),
     path("health/ready/", health.ready, name="ready"),
     *(
-        path(f"assets/v19/{name}", shell.public_asset, {"name": name})
+        path(f"assets/v20/{name}", shell.public_asset, {"name": name})
         for name in shell.PUBLIC_ASSETS
     ),
 ]

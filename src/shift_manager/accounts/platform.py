@@ -253,7 +253,6 @@ class AgentSessionPolicyForm(forms.ModelForm):
         max_value=MAX_AGENT_ABSOLUTE_MINUTES,
         label=gettext_lazy("Agent maximum session duration (minutes)"),
     )
-
     agent_trusted_device_days = forms.IntegerField(
         min_value=0,
         max_value=MAX_TRUSTED_DEVICE_DAYS,
@@ -275,6 +274,13 @@ class AgentSessionPolicyForm(forms.ModelForm):
                 _("The inactivity limit cannot exceed the maximum session duration."),
             )
         return values
+
+
+class AppearanceForm(forms.ModelForm):
+    class Meta:
+        model = Organization
+        fields = ["appearance_palette"]
+        labels = {"appearance_palette": gettext_lazy("Default color palette")}
 
 
 @never_cache
@@ -306,6 +312,32 @@ def agent_session_policy(request, organization_id):
     return render(
         request,
         "accounts/agent_session_policy.html",
+        {"form": form, "organization": organization},
+        status=400 if writing else 200,
+    )
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def appearance(request, organization_id):
+    writing = request.method == "POST"
+    require_platform_admin(request, writing=writing)
+    organizations = Organization.objects.all()
+    if writing:
+        organizations = organizations.select_for_update(no_key=True)
+    organization = get_object_or_404(organizations, pk=organization_id)
+    if writing:
+        require_recent_platform_factor(request)
+    form = AppearanceForm(request.POST if writing else None, instance=organization)
+    if writing and form.is_valid():
+        if form.has_changed():
+            organization.save(update_fields=["appearance_palette"])
+        return redirect("organization-appearance", organization_id=organization.pk)
+    return render(
+        request,
+        "accounts/organization_appearance.html",
         {"form": form, "organization": organization},
         status=400 if writing else 200,
     )

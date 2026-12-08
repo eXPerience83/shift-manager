@@ -8,6 +8,8 @@ from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
+from shift_manager.accounts.models import Palette
+
 ASSETS = Path(__file__).with_name("pwa")
 PUBLIC_ASSETS = {
     "shell.css": "text/css",
@@ -18,7 +20,7 @@ PUBLIC_ASSETS = {
 
 
 def site_metadata(_request):
-    return {"app_version": settings.APP_VERSION}
+    return {"app_version": settings.APP_VERSION, "palettes": Palette.choices}
 
 
 @require_safe

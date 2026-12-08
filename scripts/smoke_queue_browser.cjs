@@ -148,6 +148,28 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
   await page.waitForURL(new URL("/", origin).href);
 }
 
+async function verifyPalettePreferences(page) {
+  const html = page.locator("html");
+  const defaultPalette = await html.getAttribute("data-default-palette");
+  assert(defaultPalette, "Organization default palette is missing.");
+  const menu = page.locator(".user-menu");
+  const selector = menu.locator("#palette");
+  await menu.locator("summary").click();
+  assert.equal(await selector.inputValue(), "organization");
+
+  const override = defaultPalette === "blue" ? "green" : "blue";
+  await selector.selectOption(override);
+  assert.equal(await html.getAttribute("data-palette"), override);
+  await page.reload();
+  assert.equal(await html.getAttribute("data-palette"), override);
+
+  await menu.locator("summary").click();
+  await selector.selectOption("organization");
+  assert.equal(await html.getAttribute("data-palette"), defaultPalette);
+  await page.reload();
+  assert.equal(await html.getAttribute("data-palette"), defaultPalette);
+}
+
 async function signOut(page) {
   await page.locator(".user-menu summary").click();
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -541,6 +563,7 @@ async function smoke() {
       .click();
     const queueUrl = page.url();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
+    await verifyPalettePreferences(page);
 
     const quickTicket = page.getByRole("button", { name: "Quick ticket" });
     const quickBounds = await quickTicket.boundingBox();
@@ -601,10 +624,10 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v19/icon-192.png",
-        "/assets/v19/icon-512.png",
-        "/assets/v19/shell.css",
-        "/assets/v19/shell.js",
+        "/assets/v20/icon-192.png",
+        "/assets/v20/icon-512.png",
+        "/assets/v20/shell.css",
+        "/assets/v20/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);

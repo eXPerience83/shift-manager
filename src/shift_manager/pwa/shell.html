@@ -1,16 +1,17 @@
 {% load i18n %}
 {% get_current_language as current_language %}
+{% firstof store.organization.appearance_palette managed_store.organization.appearance_palette organization.appearance_palette "green" as branding_palette %}
 <!doctype html>
-<html lang="{{ current_language }}" data-theme="system">
+<html lang="{{ current_language }}" data-theme="system" data-palette="{{ branding_palette }}" data-default-palette="{{ branding_palette }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#143329">
   <title>{% block title %}Shift Manager{% endblock %}</title>
   <link rel="manifest" href="{% url 'manifest' %}">
-  <link rel="icon" href="/assets/v19/icon-192.png">
-  <link rel="stylesheet" href="/assets/v19/shell.css">
-  <script src="/assets/v19/shell.js" defer></script>
+  <link rel="icon" href="/assets/v20/icon-192.png">
+  <link rel="stylesheet" href="/assets/v20/shell.css">
+  <script src="/assets/v20/shell.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#content">{% translate "Skip to content" %}</a>
@@ -18,7 +19,7 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand-row">
         <a class="brand" href="{% url 'home' %}" aria-label="Shift Manager">
-          <img src="/assets/v19/icon-192.png" width="36" height="36" alt="">
+          <img src="/assets/v20/icon-192.png" width="36" height="36" alt="">
           <span>Shift Manager</span>
         </a>
         {% if user.is_authenticated %}
@@ -61,6 +62,7 @@
             </select>
             <label for="palette">{% translate "Color palette" %}</label>
             <select id="palette">
+              <option value="organization">{% translate "Organization default" %}</option>
               <option value="green">{% translate "Green" %}</option>
               <option value="blue">{% translate "Blue" %}</option>
               <option value="orange">{% translate "Orange" %}</option>

@@ -19,6 +19,15 @@ class User(AbstractUser):
     """Authentication identity, independent of operational permissions."""
 
 
+class Palette(models.TextChoices):
+    GREEN = "green", _("Green")
+    BLUE = "blue", _("Blue")
+    ORANGE = "orange", _("Orange")
+    VIOLET = "violet", _("Violet")
+    TEAL = "teal", _("Teal")
+    GRAPHITE = "graphite", _("Graphite")
+
+
 class Organization(models.Model):
     name = models.CharField(max_length=120, unique=True)
     hidden_visit_fields = models.JSONField(default=list, blank=True)
@@ -30,6 +39,9 @@ class Organization(models.Model):
         default=DEFAULT_AGENT_ABSOLUTE_MINUTES
     )
     agent_trusted_device_days = models.PositiveSmallIntegerField(default=0)
+    appearance_palette = models.CharField(
+        max_length=8, choices=Palette.choices, default=Palette.GREEN
+    )
 
     class Meta:
         constraints = [

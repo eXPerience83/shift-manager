@@ -13,6 +13,7 @@ def test_shell_and_worker_require_revalidation_without_storage():
     home = client.get("/")
     assert home.status_code == 200
     assert b'<link rel="manifest" href="/manifest.webmanifest">' in home.content
+    assert b'<option value="organization">Organization default</option>' in home.content
     assert "no-store" in home.headers["Cache-Control"]
 
     worker = client.get("/service-worker.js")
@@ -35,18 +36,18 @@ def test_manifest_icons_and_public_asset_allowlist():
     assert data["start_url"] == "/"
     assert data["display"] == "standalone"
     assert [icon["src"] for icon in data["icons"]] == [
-        "/assets/v19/icon-192.png",
-        "/assets/v19/icon-512.png",
+        "/assets/v20/icon-192.png",
+        "/assets/v20/icon-512.png",
     ]
     for asset in (
-        "/assets/v19/shell.css",
-        "/assets/v19/shell.js",
-        "/assets/v19/icon-192.png",
-        "/assets/v19/icon-512.png",
+        "/assets/v20/shell.css",
+        "/assets/v20/shell.js",
+        "/assets/v20/icon-192.png",
+        "/assets/v20/icon-512.png",
     ):
         assert asset.encode() in worker_content
-    assert b'const version = prefix + "v19";' in worker_content
-    for asset in ("/assets/v19/shell.css", "/assets/v19/shell.js", "/assets/v19/icon-192.png"):
+    assert b'const version = prefix + "v20";' in worker_content
+    for asset in ("/assets/v20/shell.css", "/assets/v20/shell.js", "/assets/v20/icon-192.png"):
         assert asset.encode() in shell_content
 
     for icon in data["icons"]:
@@ -58,8 +59,8 @@ def test_manifest_icons_and_public_asset_allowlist():
         size = int.from_bytes(png[16:20])
         assert icon["sizes"] == f"{size}x{size}"
 
-    assert client.get("/assets/v19/shell.html").status_code == 404
-    assert client.get("/assets/v19/worker.js").status_code == 404
+    assert client.get("/assets/v20/shell.html").status_code == 404
+    assert client.get("/assets/v20/worker.js").status_code == 404
     assert client.get("/assets/v10/shell.css").status_code == 404
 
 
@@ -95,4 +96,5 @@ def test_language_switch_uses_post_csrf_and_renders_spanish(settings):
     assert response.headers["Content-Language"] == "es"
     assert b'<html lang="es"' in response.content
     assert b"Iniciar sesi\xc3\xb3n" in response.content
+    assert "Predeterminada de la organización".encode() in response.content
     assert "no-store" in response.headers["Cache-Control"]
