@@ -10,7 +10,7 @@ from shift_manager.accounts.models import Location, LocationGrant, Organization,
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent, VisitDetails
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     parent = Organization.objects.create(name="Synthetic A")
@@ -115,7 +115,7 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
     assert decoded.get(url, secure=True).status_code == 403
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_report_uses_actual_local_date_when_clocks_move_back_across_midnight(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     parent = Organization.objects.create(name="Synthetic A")
