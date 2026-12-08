@@ -601,10 +601,10 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v18/icon-192.png",
-        "/assets/v18/icon-512.png",
-        "/assets/v18/shell.css",
-        "/assets/v18/shell.js",
+        "/assets/v19/icon-192.png",
+        "/assets/v19/icon-512.png",
+        "/assets/v19/shell.css",
+        "/assets/v19/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);
