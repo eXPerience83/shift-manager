@@ -1,9 +1,13 @@
 """Create isolated synthetic locations for the authorized private rehearsal."""
 
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from shift_manager.accounts.models import (
     Location,
@@ -12,11 +16,20 @@ from shift_manager.accounts.models import (
     User,
     validate_timezone,
 )
-from shift_manager.queue.models import BUILT_IN_CATEGORY_NAMES, ServiceCategory
+from shift_manager.queue.models import (
+    BUILT_IN_CATEGORY_NAMES,
+    Interaction,
+    QueueEntry,
+    ServiceCategory,
+    VisitDetails,
+)
 
 
 class Command(BaseCommand):
-    help = "Create up to 34 fictional stores and scoped grants in the dedicated pilot database."
+    help = (
+        "Create fictional pilot stores, queue activity, and scoped grants "
+        "in the dedicated database."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("--agent", required=True, help="Existing synthetic staff username.")
@@ -27,6 +40,11 @@ class Command(BaseCommand):
         parser.add_argument("--locations", type=int, default=2, choices=range(1, 35))
         parser.add_argument(
             "--timezone", default="UTC", help="IANA time zone for operating stores."
+        )
+        parser.add_argument(
+            "--demo-content",
+            action="store_true",
+            help="Add fictional history and queue activity for a walkthrough.",
         )
         parser.add_argument("--confirm-synthetic", action="store_true")
 
@@ -46,6 +64,7 @@ class Command(BaseCommand):
                 options["location_admin"],
                 options["locations"],
                 options["timezone"],
+                options["demo_content"],
             )
         except ValidationError as error:
             raise CommandError(error.messages[0]) from error
@@ -53,12 +72,13 @@ class Command(BaseCommand):
             raise CommandError(
                 "Pilot seeding was rolled back after a database conflict."
             ) from error
+        content = "sample activity and " if options["demo_content"] else ""
         self.stdout.write(
-            f"Created {options['locations']} fictional locations and explicit grants."
+            f"Created {options['locations']} fictional locations, {content}explicit grants."
         )
 
     @transaction.atomic
-    def _seed(self, agent_name, coordinator_name, admin_name, count, timezone_name):
+    def _seed(self, agent_name, coordinator_name, admin_name, count, timezone_name, demo_content):
         if not 1 <= count <= 34:
             raise CommandError("Choose between 1 and 34 locations.")
         if Organization.objects.exists():
@@ -81,7 +101,10 @@ class Command(BaseCommand):
         if accounts.keys() != set(names):
             raise CommandError("Create active, unprivileged synthetic staff identities first.")
 
-        organization = Organization.objects.create(name="Fictional Stores A")
+        # Optional commercial MFA applies only to the explicitly selected synthetic demo profile.
+        organization = Organization.objects.create(
+            name="Fictional Stores A", agent_mfa_required=not demo_content
+        )
         ServiceCategory.objects.bulk_create(
             ServiceCategory(organization=organization, legacy_code=code, name=name)
             for code, name in BUILT_IN_CATEGORY_NAMES.items()
@@ -115,3 +138,75 @@ class Command(BaseCommand):
         LocationGrant.objects.bulk_create(grants)
         other = Organization.objects.create(name="Fictional Stores B")
         Location.objects.create(organization=other, name="Synthetic Control")
+        if demo_content:
+            categories = list(
+                ServiceCategory.objects.filter(organization=organization).order_by("pk")
+            )
+            categories.extend(
+                ServiceCategory.objects.bulk_create(
+                    [
+                        ServiceCategory(organization=organization, name="Product advice"),
+                        ServiceCategory(organization=organization, name="Returns"),
+                    ]
+                )
+            )
+            self._seed_activity(locations, accounts[agent_name], categories)
+
+    @staticmethod
+    def _seed_activity(locations, agent, categories):
+        """Populate only fictional queue and follow-up records for a short demonstration."""
+        now = timezone.now()
+        today = timezone.localdate(now, ZoneInfo(locations[0].timezone_name))
+        store = locations[0]
+        for number, days_ago in enumerate((28, 20, 13, 7, 2, 0), start=1):
+            arrived = now - timedelta(days=days_ago, hours=2)
+            entry = QueueEntry.objects.create(
+                location=store,
+                number=number,
+                service_category=categories[number % len(categories)],
+                category_label=categories[number % len(categories)].name,
+                created_by=agent,
+                arrived_at=arrived,
+            )
+            Interaction.objects.create(
+                entry=entry,
+                agent=agent,
+                started_at=arrived + timedelta(minutes=8),
+                ended_at=arrived + timedelta(minutes=25),
+            )
+            if number <= 4:
+                offsets = (-3, 0, 3, None)
+                offset = offsets[number - 1]
+                VisitDetails.objects.create(
+                    entry=entry,
+                    customer_type=VisitDetails.CustomerType.RESIDENTIAL,
+                    customer_name=f"Demo Visitor {number:02}",
+                    phone=f"+120255501{number:02}",
+                    email=f"visitor{number:02}@example.invalid",
+                    notes="Review the fictional request and confirm the next step.",
+                    follow_up=True,
+                    next_contact=today + timedelta(days=offset) if offset is not None else None,
+                )
+
+        # A current service interaction and two waiting turns make the queue useful at a glance.
+        active_store = locations[1] if len(locations) > 1 else store
+        active_number = 1 if active_store != store else 7
+        active = QueueEntry.objects.create(
+            location=active_store,
+            number=active_number,
+            service_category=categories[0],
+            category_label=categories[0].name,
+            created_by=agent,
+            arrived_at=now - timedelta(minutes=12),
+        )
+        Interaction.objects.create(entry=active, agent=agent, started_at=now - timedelta(minutes=5))
+        first_waiting = 7 if active_store != store else 8
+        for number in range(first_waiting, first_waiting + 2):
+            QueueEntry.objects.create(
+                location=store,
+                number=number,
+                service_category=categories[number % len(categories)],
+                category_label=categories[number % len(categories)].name,
+                created_by=agent,
+                arrived_at=now - timedelta(minutes=10 - number),
+            )

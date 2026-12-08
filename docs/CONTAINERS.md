@@ -83,6 +83,14 @@ docker compose run --rm --no-deps app python -m django seed_pilot \
   --coordinator synthetic-coordinator --location-admin synthetic-location-admin
 ```
 
+This default profile leaves the queue empty for browser smoke tests and keeps commercial MFA
+required. For a walkthrough only, add `--demo-content` in the same disposable `shift_test`
+database. It adds fictional completed visits, pending follow-ups, two waiting turns, one active
+interaction and two dynamic categories. The synthetic organization allows commercial MFA to be
+optional; privileged accounts still require MFA. The sample uses reserved `.invalid` email
+addresses and fictional `555-0101`–`555-0104` numbers. Never contact these entries. Recreate the
+disposable database to reset the walkthrough fixture.
+
 Use `--timezone Europe/Madrid` to test a specific IANA time zone in the fictional operating stores. Existing locations and seeds without this option default to UTC. The queue displays the store zone and calculates waiting time from the server timestamps.
 
 The agent receives explicit access to each fictional operating location. The coordinator can view those same locations and the local administrator is restricted to the first location. A separate control organization is created without grants. Use a second dedicated database and project for the 34-location capacity profile so the measurements and fixture history remain distinguishable.
