@@ -15,6 +15,8 @@ Development pilot for fictional data. The operational queue, multi-location acce
 
 ## License
 
-[PolyForm Small Business License 1.0.0](LICENSE). This is source-available software, not OSI-approved open source. The unmodified license text governs permitted use; both the workforce and inflation-adjusted revenue limits apply to company use, including organizations under common control. Use outside the grant requires separate permission from the rights holder. Third-party components retain their own licenses.
+[PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). This is source-available software, not OSI-approved open source. The unmodified license text governs permitted purposes, modifications and redistribution, including its specified institutional uses. Ordinary commercial use outside the public grant requires separate permission from the rights holder. Prior versions retain their applicable license grants. Third-party components retain their own licenses.
+
+The [pre-change baseline](https://github.com/eXPerience83/shift-manager/tree/10b8fa79f8a25949aaacd633ec6f710fa02e1ee0) was published under PolyForm Small Business 1.0.0; this prospective change does not revoke existing grants. The last pre-change revision is the first parent of the merged relicensing commit.
 
 Do not submit customer data, credentials, employer-specific code or confidential materials.
