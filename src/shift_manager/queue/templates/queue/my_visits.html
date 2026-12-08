@@ -15,6 +15,7 @@
           <a href="?pending=1"{% if not period %} aria-current="page"{% endif %}>{% translate "All pending follow-ups" %}</a>
           <a href="?pending=1&amp;period=today"{% if period == 'today' %} aria-current="page"{% endif %}>{% translate "Due today" %}</a>
           <a href="?pending=1&amp;period=overdue"{% if period == 'overdue' %} aria-current="page"{% endif %}>{% translate "Overdue follow-ups" %}</a>
+          <a href="?pending=1&amp;period=upcoming"{% if period == 'upcoming' %} aria-current="page"{% endif %}>{% translate "Upcoming follow-ups" %}</a>
           <a href="?pending=1&amp;period=unscheduled"{% if period == 'unscheduled' %} aria-current="page"{% endif %}>{% translate "Unscheduled follow-ups" %}</a>
         </nav>
       {% endif %}

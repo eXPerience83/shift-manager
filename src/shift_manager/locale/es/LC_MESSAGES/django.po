@@ -888,3 +888,9 @@ msgstr "Totales diarios"
 
 msgid "Date"
 msgstr "Fecha"
+
+msgid "Go to date"
+msgstr "Ir a la fecha"
+
+msgid "Upcoming follow-ups"
+msgstr "Próximos seguimientos"

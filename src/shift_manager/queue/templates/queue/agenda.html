@@ -8,6 +8,8 @@
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
   {% if not team %}
     <nav class="actions" aria-label="{% translate 'Follow-up filters' %}">
+      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=today">{% translate "Due today" %}</a>
+      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=upcoming">{% translate "Upcoming follow-ups" %}</a>
       <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=overdue">{% translate "Overdue follow-ups" %}</a>
       <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=unscheduled">{% translate "Unscheduled follow-ups" %}</a>
     </nav>
@@ -21,9 +23,10 @@
     <a class="button" href="{{ today }}">{% translate "Today" %}</a>
     {% if next %}<a class="button" href="{{ next }}">{% translate "Next week" %}</a>{% endif %}
   </nav>
-  {% if team %}
-    <form method="get" action="{{ base_url }}" class="actions">
-      <input type="hidden" name="day" value="{{ day|date:'Y-m-d' }}">
+  <form method="get" action="{{ base_url }}" class="actions">
+    <label for="agenda-day-input">{% translate "Go to date" %}</label>
+    <input type="date" id="agenda-day-input" name="day" value="{{ day|date:'Y-m-d' }}" required>
+    {% if team %}
       <label for="agenda-agent">{% translate "Agent" %}</label>
       <select id="agenda-agent" name="agent">
         <option value="">{% translate "All agents" %}</option>
@@ -31,9 +34,9 @@
           <option value="{{ key }}"{% if key == selected_agent %} selected{% endif %}>{{ name }}</option>
         {% endfor %}
       </select>
-      <button type="submit">{% translate "Apply" %}</button>
-    </form>
-  {% endif %}
+    {% endif %}
+    <button type="submit">{% translate "Apply" %}</button>
+  </form>
   <nav class="actions" aria-label="{% translate 'Days of the week' %}">
     {% for item, count, url in days %}
       <a class="button{% if item == day %} primary{% endif %}" href="{{ url }}"{% if item == day %} aria-current="date"{% endif %}>
