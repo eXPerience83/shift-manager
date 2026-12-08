@@ -190,6 +190,8 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     assert f'data-queue-snapshot="{actor.pk}"' in response.text
+    # Open shells replace queue regions by position and require the same count.
+    assert response.content.count(b"data-queue-region") == 4
     assert client.session[VERIFIED]["seen"] == seen
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 405
     assert not store.queueentry_set.exists()
