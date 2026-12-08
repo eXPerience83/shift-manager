@@ -1,5 +1,6 @@
 {% load i18n l10n tz %}
-<div data-queue-snapshot="{{ user.pk|unlocalize }}"
+{# Bump the version when snapshot changes need a new shell; older shells reload on mismatch. #}
+<div data-queue-snapshot="{{ user.pk|unlocalize }}:2"
      data-manage-staff="{{ can_manage_staff|yesno:'yes,no' }}"
      data-csrf-token="{{ csrf_token }}">
   <div class="queue-overview" data-queue-region>
@@ -115,8 +116,6 @@
         <a class="button" href="{% url 'location-queue' store.pk %}{% if show_absent %}?view=absent{% if page.number > 1 %}&amp;page={{ page.number }}{% endif %}{% elif page.number > 1 %}?page={{ page.number }}{% endif %}" data-queue-refresh>{% translate "Update queue" %}</a>
       </div>
     </header>
-    {# Keep this fourth positional region while open shells may use the previous queue layout. #}
-    <div data-queue-region></div>
     <div data-queue-region>
       <ul class="ticket-list board-list">
         {% for ticket in page %}
