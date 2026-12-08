@@ -1,11 +1,11 @@
 // Change the asset URL version and cache name together when editing public assets.
 const prefix = "shift-manager-static-";
-const version = prefix + "v12";
+const version = prefix + "v17";
 const assets = new Set([
-  "/assets/v12/shell.css",
-  "/assets/v12/shell.js",
-  "/assets/v12/icon-192.png",
-  "/assets/v12/icon-512.png",
+  "/assets/v17/shell.css",
+  "/assets/v17/shell.js",
+  "/assets/v17/icon-192.png",
+  "/assets/v17/icon-512.png",
 ]);
 const offlinePage = `<!doctype html>
 <html lang="en">

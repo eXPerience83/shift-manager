@@ -829,3 +829,5 @@ msgstr "Revocar dispositivo"
 
 msgid "No trusted devices."
 msgstr "No hay dispositivos de confianza."
+msgid "Categorized ticket"
+msgstr "Turno con categoría"

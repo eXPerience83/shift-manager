@@ -238,6 +238,7 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
   const context = page.context();
   const other = await context.newPage();
   try {
+    await page.getByText("Categorized ticket", { exact: true }).click();
     const category = page.getByLabel("Category (optional)");
     await category.selectOption("collection");
     await category.focus();
@@ -600,10 +601,10 @@ async function smoke() {
     assert.deepEqual(
       cachedUrls,
       [
-        "/assets/v12/icon-192.png",
-        "/assets/v12/icon-512.png",
-        "/assets/v12/shell.css",
-        "/assets/v12/shell.js",
+        "/assets/v17/icon-192.png",
+        "/assets/v17/icon-512.png",
+        "/assets/v17/shell.css",
+        "/assets/v17/shell.js",
       ].map((path) => new URL(path, url.origin).href),
     );
     await context.setOffline(true);
