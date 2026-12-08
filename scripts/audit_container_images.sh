@@ -66,15 +66,16 @@ for service in app db; do
       "$image" /audit/scripts/check_dependency_licenses.py runtime \
       | tee "$root/reports/app-python-admission.txt"
   fi
-  # Capture the exact installed-to-source mapping from this same image; Trivy's
-  # SrcVersion may omit a Debian source revision needed for primary evidence.
-  printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\n' \
-    > "$root/reports/$service-dpkg-sources.tsv"
+  # Capture linked-source indicators in the same native package database read.
+  # Preserve the five-column input used by the existing strict gate.
+  printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\tbuilt_using\tstatic_built_using\n' \
+    > "$root/reports/$service-native-obligation-evidence.tsv"
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
     --entrypoint /usr/bin/dpkg-query "$image" -W \
-    -f='${db:Status-Status}\t${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' \
-    | awk -F '\t' '$1 == "installed" { sub(/^[^\t]*\t/, ""); print }' \
-    >> "$root/reports/$service-dpkg-sources.tsv"
+    -f='${db:Status-Status}\t${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\t${Built-Using}\t${Static-Built-Using}\n' \
+    | awk -F '\t' '$1 == "installed" { if (NF != 8) exit 1; sub(/^[^\t]*\t/, ""); print; count++ } END { if (!count) exit 1 }' \
+    >> "$root/reports/$service-native-obligation-evidence.tsv"
+  cut -f1-5 "$root/reports/$service-native-obligation-evidence.tsv" > "$root/reports/$service-dpkg-sources.tsv"
   # Capture installed Debian and rebuilt-gosu notices from this exact image.
   # The entrypoint override runs only find/tar; it does not start image services.
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 0:0 \
