@@ -171,7 +171,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     await peer.goto(queueUrl);
 
     const add = async () => {
-      await peer.getByRole("button", { name: "Add ticket" }).click();
+      await peer.getByRole("button", { name: "Quick ticket" }).click();
       const last = await peer.locator(".board-list .number").last().textContent();
       const number = last.trim().slice(1);
       assert.match(number, /^\d+$/);
@@ -217,7 +217,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     });
     await refreshQueue(page);
     await callNext.waitFor({ state: "detached", timeout: 5000 });
-    await page.getByRole("button", { name: "Add ticket" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Quick ticket" }).waitFor({ state: "detached" });
     assert(await fallback.evaluate((link) => link === document.activeElement));
     assert.equal(page.url(), queueUrl);
 
@@ -292,7 +292,7 @@ async function verifyQueueLifecycle(page, queueUrl) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const boardNumbers = () => page.locator(".board-list .number").allTextContents();
   async function add() {
-    await button("Add ticket").click();
+    await button("Quick ticket").click();
     return (await boardNumbers()).at(-1).slice(1);
   }
   async function finish(number) {
@@ -339,7 +339,7 @@ async function verifyTransfer(browser, page, queueUrl) {
   const transfer = action(page, "Transfer");
   const recipient = page.locator('select[name="recipient"]');
   async function addAndCall() {
-    await action(page, "Add ticket").click();
+    await action(page, "Quick ticket").click();
     await action(page, "Call next").click();
     return (await page.locator(".my-service .number").textContent()).trim().slice(1);
   }
@@ -472,7 +472,7 @@ async function verifyDiagnostics(page, context) {
       return stringify(value, ...args);
     };
   });
-  const add = page.getByRole("button", { name: "Add ticket" });
+  const add = page.getByRole("button", { name: "Quick ticket" });
   await context.setOffline(true);
   await page.waitForFunction(() => document.querySelector("[data-connection]").hidden === false);
   assert(await add.isDisabled());
@@ -482,7 +482,7 @@ async function verifyDiagnostics(page, context) {
 }
 
 async function verifyContactDate(page, queueUrl) {
-  await page.getByRole("button", { name: "Add ticket" }).click();
+  await page.getByRole("button", { name: "Quick ticket" }).click();
   await page.getByRole("button", { name: "Call next" }).click();
   await page.getByRole("link", { name: "Complete with details" }).click();
   const shortcuts = page.getByRole("group", { name: "Contact date shortcuts" });
@@ -541,7 +541,13 @@ async function smoke() {
     const queueUrl = page.url();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
 
-    await page.getByRole("button", { name: "Add ticket" }).click();
+    const quickTicket = page.getByRole("button", { name: "Quick ticket" });
+    const quickBounds = await quickTicket.boundingBox();
+    assert(
+      quickBounds && quickBounds.y >= 0 && quickBounds.y + quickBounds.height <= 800,
+      "Quick ticket must fit inside the initial 360 × 800 mobile viewport",
+    );
+    await quickTicket.click();
     await page.getByText("Waiting", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Call next" }).click();
     await page.getByText("In service", { exact: true }).waitFor();

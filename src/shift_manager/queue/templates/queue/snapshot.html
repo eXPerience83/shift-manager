@@ -3,6 +3,12 @@
      data-manage-staff="{{ can_manage_staff|yesno:'yes,no' }}"
      data-csrf-token="{{ csrf_token }}">
   <div class="queue-overview" data-queue-region>
+    {% if can_create %}
+      <form class="actions queue-shortcuts" method="post" data-queue-write>
+        {% csrf_token %}
+        <button class="primary" type="submit" name="action" value="enqueue" data-queue-focus="quick-enqueue">{% translate "Quick ticket" %}</button>
+      </form>
+    {% endif %}
     <nav class="actions queue-shortcuts" aria-label="{% translate 'Store shortcuts' %}">
       {% if can_serve %}
         <a class="button" href="{% url 'my-visits' store.pk %}" data-queue-focus="my-visits">{% translate "My completed interventions" %}</a>
@@ -96,15 +102,15 @@
       </div>
     </header>
     <div data-queue-region>
-      {% if can_create %}
+      {% if can_create and show_category and categories %}
         <form class="add-ticket actions" method="post" data-queue-write>
           {% csrf_token %}
-          {% if show_category %}<label for="category">{% translate "Category (optional)" %}</label>
+          <label for="category">{% translate "Category (optional)" %}</label>
           <select id="category" name="category" data-queue-focus="category">
             <option value="">{% translate "No category" %}</option>
             {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
-          </select>{% endif %}
-          <button class="primary" type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Add ticket" %}</button>
+          </select>
+          <button type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Add ticket" %}</button>
         </form>
       {% endif %}
     </div>

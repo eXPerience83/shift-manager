@@ -69,6 +69,41 @@ def test_queue_reads_and_transitions_are_guarded(signed_agent):
 
 
 @pytest.mark.django_db
+def test_quick_ticket_is_anonymous_and_keeps_categorized_creation_separate(signed_agent):
+    client, actor = signed_agent
+    parent = Organization.objects.create(name="Fictional Stores")
+    store = Location.objects.create(organization=parent, name="Synthetic North")
+    grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/"
+    page = client.get(path, secure=True)
+    assert b'data-queue-focus="quick-enqueue"' in page.content
+    assert b'name="category"' not in page.content
+
+    category = ServiceCategory.objects.create(organization=parent, name="Repairs")
+    page = client.get(path, secure=True)
+    quick = page.content.split(b'data-queue-focus="quick-enqueue"', 1)
+    assert len(quick) == 2
+    assert b'name="category"' not in quick[0]
+    assert b'name="category"' in quick[1]
+    assert quick[1].index(b"My active visits") < quick[1].index(b'name="category"')
+    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 302
+    assert (
+        client.post(path, {"action": "enqueue", "category": category.pk}, secure=True).status_code
+        == 302
+    )
+    assert list(
+        store.queueentry_set.order_by("number").values_list("service_category_id", flat=True)
+    ) == [None, category.pk]
+
+    spanish = client.get(path, secure=True, headers={"Accept-Language": "es"})
+    assert "Turno rápido" in spanish.text
+    grant.role = LocationGrant.Role.COORDINATOR
+    grant.save(update_fields=["role"])
+    assert b'data-queue-focus="quick-enqueue"' not in client.get(path, secure=True).content
+    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 403
+
+
+@pytest.mark.django_db
 def test_queue_mutation_rejects_missing_csrf_token(signed_agent):
     client, actor = signed_agent
     store = Location.objects.create(
