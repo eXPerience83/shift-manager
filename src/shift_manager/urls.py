@@ -26,6 +26,11 @@ urlpatterns = [
     path("organizations/", platform.organizations, name="platform-organizations"),
     path("organizations/<int:organization_id>/", platform.stores, name="platform-stores"),
     path(
+        "organizations/<int:organization_id>/appearance/",
+        platform.appearance,
+        name="organization-appearance",
+    ),
+    path(
         "organizations/<int:organization_id>/agent-mfa/",
         platform.agent_mfa_policy,
         name="agent-mfa-policy",
