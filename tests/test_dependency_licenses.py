@@ -10,7 +10,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from scripts.check_dependency_licenses import candidate_inventory, check_installed, check_lock
+from scripts.check_dependency_licenses import (
+    candidate_inventory,
+    check_installed,
+    check_lock,
+    django_authors_additions,
+    reviewed_notice_matches,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -125,3 +131,32 @@ class DependencyLicenseTests(unittest.TestCase):
             m.replace_header("License-Expression", "GPL-3.0-only")
             with self.assertRaisesRegex(ValueError, "metadata differs"):
                 check_installed(reviewed, {"example"}, [dist])
+
+
+    def test_django_authors_additions_preserve_reviewed_notice(self):
+        path = ROOT / "third_party/notices/django/6.1.3/AUTHORS"
+        original = path.read_bytes()
+        entry = next(p for p in self.policy["packages"] if p["name"] == "django")
+        digest = entry["notice_sha256"]["AUTHORS"]
+        self.assertEqual(hashlib.sha256(original).hexdigest(), digest)
+        entry = {**entry, "reviewed_version": "6.1.3", "version": "6.1.4"}
+        added = b"    Test Contributor <person@example.invalid>\n"
+        marker = b"    <Please alphabetize new entries>\n"
+        candidate = original.replace(marker, added + marker)
+        self.assertTrue(django_authors_additions(original, candidate))
+        self.assertTrue(reviewed_notice_matches("django", entry, "AUTHORS", candidate, digest))
+        self.assertFalse(reviewed_notice_matches("django", entry, "LICENSE", candidate, digest))
+        self.assertFalse(reviewed_notice_matches("other", entry, "AUTHORS", candidate, digest))
+        entry["version"] = "6.1.3"
+        self.assertFalse(reviewed_notice_matches("django", entry, "AUTHORS", candidate, digest))
+
+        for modified in (
+            original.replace(b"Django was originally", b"License changed; Django was originally"),
+            original.replace(b"    Aaron Cannon", b"    A Different Author", 1),
+            original.replace(b"    Aaron Cannon", b"    License restricted: Aaron Cannon", 1),
+            original.replace(marker, b"    New license terms apply.\n" + marker),
+            original.replace(marker, added + added + marker),
+            original + b"Additional legal terms\n",
+        ):
+            with self.subTest(modified=hashlib.sha256(modified).hexdigest()):
+                self.assertFalse(django_authors_additions(original, modified))

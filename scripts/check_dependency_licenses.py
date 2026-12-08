@@ -138,6 +138,76 @@ def candidate_inventory(lock, policy):
     }
 
 
+def django_authors_additions(original, candidate):
+    """Allow only additions to the reviewed Django contributor list."""
+    if len(candidate) > 256 * 1024 or len(original) > 256 * 1024:
+        return False
+
+    def split_authors(data):
+        header, sep, body = data.partition(b"\n\n    ")
+        contributors, end, footer = (b"    " + body).partition(
+            b"    <Please alphabetize new entries>\n"
+        )
+        if not sep or not end:
+            return None
+        return header, contributors.splitlines(keepends=True), footer
+
+    before = split_authors(original)
+    after = split_authors(candidate)
+    if before is None or after is None:
+        return False
+    if before[0] != after[0] or before[2] != after[2]:
+        return False
+
+    remaining = iter(before[1])
+    expected = next(remaining, None)
+    seen = set(before[1])
+    for line in after[1]:
+        if line == expected:
+            expected = next(remaining, None)
+            continue
+        if line in seen:
+            return False
+        # The contributor section may gain a name and a contact, not prose,
+        # removed/reordered attribution, or modified legal terms.
+        try:
+            entry = line.decode("utf-8")
+        except UnicodeDecodeError:
+            return False
+        match = re.fullmatch(
+            r"    ([^<>\r\n]{1,100}) <(https?://[^\s<>]+|[^\s<>@]+@[^\s<>@]+)>\n",
+            entry,
+        )
+        if match is None:
+            return False
+        name = match[1]
+        if not name.strip() or not all(c.isalnum() or c in " .,'’-_()" for c in name):
+            return False
+        seen.add(line)
+    return expected is None
+
+
+def reviewed_notice_matches(name, entry, filename, content, expected_hash):
+    if hashlib.sha256(content).hexdigest() == expected_hash:
+        return True
+    if (
+        name != "django"
+        or filename != "AUTHORS"
+        or entry["version"] == entry.get("reviewed_version", entry["version"])
+        or entry.get("reviewed_version") != "6.1.3"
+        or not version_refresh_allowed(entry)
+    ):
+        return False
+    # Anchor to the exact previously reviewed notice, not the candidate's claims.
+    baseline = ROOT / "third_party/notices/django/6.1.3/AUTHORS"
+    original = baseline.read_bytes()
+    require(
+        hashlib.sha256(original).hexdigest() == expected_hash,
+        "Reviewed Django AUTHORS baseline hash differs",
+    )
+    return django_authors_additions(original, content)
+
+
 def check_installed(reviewed, expected, distributions):
     installed = {}
     for dist in distributions:
@@ -169,13 +239,15 @@ def check_installed(reviewed, expected, distributions):
             require(
                 len(paths) == 1, f"Missing or ambiguous installed license file: {name}: {filename}"
             )
-            hashes[filename] = hashlib.sha256(paths[0].read_bytes()).hexdigest()
-        if "notice_sha256" in entry:
-            require(
-                hashes == entry["notice_sha256"],
-                f"Installed license notice content differs: {name}: expected={entry['notice_sha256']}, "
-                f"actual={hashes}",
-            )
+            content = paths[0].read_bytes()
+            hashes[filename] = hashlib.sha256(content).hexdigest()
+            if "notice_sha256" in entry:
+                expected_hash = entry["notice_sha256"][filename]
+                require(
+                    reviewed_notice_matches(name, entry, filename, content, expected_hash),
+                    f"Installed license notice content differs: {name}: {filename}: "
+                    f"expected={expected_hash}, actual={hashes[filename]}",
+                )
         notices[name] = {"version": dist.version, "notice_sha256": hashes}
     return notices
 

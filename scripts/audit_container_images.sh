@@ -63,6 +63,7 @@ for service in app db; do
       --mount "type=bind,source=$repo_root/scripts/check_dependency_licenses.py,target=/audit/scripts/check_dependency_licenses.py,readonly" \
       --mount "type=bind,source=$repo_root/uv.lock,target=/audit/uv.lock,readonly" \
       --mount "type=bind,source=$repo_root/docs/dependency-licenses.json,target=/audit/docs/dependency-licenses.json,readonly" \
+      --mount "type=bind,source=$repo_root/third_party/notices/django/6.1.3/AUTHORS,target=/audit/third_party/notices/django/6.1.3/AUTHORS,readonly" \
       "$image" /audit/scripts/check_dependency_licenses.py runtime \
       | tee "$root/reports/app-python-admission.txt"
   fi
