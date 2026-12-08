@@ -1,7 +1,8 @@
 {% load i18n %}
 {% get_current_language as current_language %}
+{% firstof store.organization.appearance_palette organization.appearance_palette "green" as branding_palette %}
 <!doctype html>
-<html lang="{{ current_language }}" data-theme="system">
+<html lang="{{ current_language }}" data-theme="system" data-palette="{{ branding_palette }}" data-default-palette="{{ branding_palette }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
