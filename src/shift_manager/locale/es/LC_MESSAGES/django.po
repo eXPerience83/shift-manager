@@ -829,5 +829,15 @@ msgstr "Revocar dispositivo"
 
 msgid "No trusted devices."
 msgstr "No hay dispositivos de confianza."
+
 msgid "Categorized ticket"
 msgstr "Turno con categoría"
+
+msgid "Search time zones"
+msgstr "Buscar zonas horarias"
+
+msgid "No matching time zones."
+msgstr "No hay zonas horarias que coincidan."
+
+msgid "Use browser time zone"
+msgstr "Usar la zona horaria del navegador"

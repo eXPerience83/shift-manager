@@ -370,3 +370,45 @@ if (restrictionForm) {
   scope.addEventListener("change", showTarget);
   showTarget();
 }
+
+const zonePicker = document.querySelector("[data-time-zone-picker]");
+if (zonePicker) {
+  const search = zonePicker.querySelector('input[type="search"]');
+  const select = zonePicker.querySelector("select");
+  const noMatches = zonePicker.querySelector("[data-zone-no-matches]");
+  const options = Array.from(select.options);
+
+  const filterZones = () => {
+    const current = select.value;
+    const terms = search.value
+      .toLowerCase()
+      .trim()
+      .split(/[\s/_]+/);
+    const matches = options.filter((option) => {
+      const label = option.textContent.toLowerCase();
+      return terms.every((term) => label.includes(term));
+    });
+    const visible = matches.some((option) => option.value === current)
+      ? matches
+      : [options.find((option) => option.value === current), ...matches];
+    select.replaceChildren(...visible);
+    select.value = current;
+    noMatches.hidden = matches.length > 0;
+  };
+  search.addEventListener("input", filterZones);
+  select.addEventListener("change", filterZones);
+
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const suggestion = zonePicker.querySelector("[data-zone-suggestion]");
+  if (options.some((option) => option.value === browserZone)) {
+    suggestion.querySelector("span").textContent = browserZone;
+    suggestion.hidden = false;
+    suggestion.addEventListener("click", () => {
+      search.value = "";
+      filterZones();
+      select.value = browserZone;
+      select.focus();
+    });
+  }
+  zonePicker.querySelector("[data-time-zone-tools]").hidden = false;
+}
