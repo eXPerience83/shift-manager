@@ -132,7 +132,6 @@ class DependencyLicenseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "metadata differs"):
                 check_installed(reviewed, {"example"}, [dist])
 
-
     def test_django_authors_additions_preserve_reviewed_notice(self):
         path = ROOT / "third_party/notices/django/6.1.3/AUTHORS"
         original = path.read_bytes()
