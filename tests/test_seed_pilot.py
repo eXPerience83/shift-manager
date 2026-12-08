@@ -24,6 +24,15 @@ def test_seed_requires_confirmation_and_preserves_a_negative_control():
     # Substitute only the command's guard, leaving the connection on pytest's database.
     pilot_settings = SimpleNamespace(DATABASES={"default": {"NAME": "shift_test"}})
     with patch("shift_manager.queue.management.commands.seed_pilot.settings", pilot_settings):
+        with pytest.raises(CommandError, match="requires distinct synthetic agent"):
+            call_command(
+                "seed_pilot",
+                agent=staff.username,
+                demo_content=True,
+                confirm_synthetic=True,
+                stdout=StringIO(),
+            )
+        assert not Organization.objects.exists()
         with pytest.raises(CommandError, match="valid IANA time zone"):
             call_command(
                 "seed_pilot",

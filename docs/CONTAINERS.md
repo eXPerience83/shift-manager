@@ -87,9 +87,10 @@ This default profile leaves the queue empty for browser smoke tests and keeps co
 required. For a walkthrough only, add `--demo-content` in the same disposable `shift_test`
 database. It adds fictional completed visits, pending follow-ups, two waiting turns, one active
 interaction and two dynamic categories. The synthetic organization allows commercial MFA to be
-optional; privileged accounts still require MFA. The sample uses reserved `.invalid` email
-addresses and fictional `555-0101`–`555-0104` numbers. Never contact these entries. Recreate the
-disposable database to reset the walkthrough fixture.
+optional; privileged accounts still require MFA. This does not bypass an already enrolled factor;
+use a separate synthetic commercial account if the policy permits password-only demonstration.
+The sample uses reserved `.invalid` email addresses and fictional `555-0101`–`555-0104` numbers.
+Never contact these entries. Recreate the disposable database to reset the walkthrough fixture.
 
 Use `--timezone Europe/Madrid` to test a specific IANA time zone in the fictional operating stores. Existing locations and seeds without this option default to UTC. The queue displays the store zone and calculates waiting time from the server timestamps.
 

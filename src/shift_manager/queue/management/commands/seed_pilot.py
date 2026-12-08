@@ -86,6 +86,10 @@ class Command(BaseCommand):
         names = [name for name in (agent_name, coordinator_name, admin_name) if name is not None]
         if len(set(names)) != len(names):
             raise CommandError("Use a distinct synthetic identity for each test role.")
+        if demo_content and (coordinator_name is None or admin_name is None):
+            raise CommandError(
+                "Demo content requires distinct synthetic agent, coordinator, and admin accounts."
+            )
         accounts = {
             user.username: user
             for user in User.objects.filter(
