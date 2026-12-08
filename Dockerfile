@@ -34,7 +34,7 @@ RUN /usr/local/bin/python -m pip uninstall --yes setuptools pip \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app
 COPY --from=builder /app/.venv /app/.venv
 COPY src/ /app/src/
-COPY LICENSE pyproject.toml /app/
+COPY LICENSE NOTICE pyproject.toml /app/
 USER 10001:10001
 EXPOSE 8000
 CMD ["gunicorn", "--config", "python:shift_manager.gunicorn_config", "--workers", "1", "--threads", "2", "--worker-tmp-dir", "/tmp", "--timeout", "20", "shift_manager.wsgi:application"]
