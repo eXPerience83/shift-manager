@@ -1,6 +1,6 @@
 {% load i18n %}
 {% get_current_language as current_language %}
-{% firstof store.organization.appearance_palette organization.appearance_palette "green" as branding_palette %}
+{% firstof store.organization.appearance_palette managed_store.organization.appearance_palette organization.appearance_palette "green" as branding_palette %}
 <!doctype html>
 <html lang="{{ current_language }}" data-theme="system" data-palette="{{ branding_palette }}" data-default-palette="{{ branding_palette }}">
 <head>

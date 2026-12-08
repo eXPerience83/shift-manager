@@ -409,6 +409,10 @@ def test_only_recent_mfa_platform_admin_can_set_scoped_palette(organizations):
     assert operator.post(route, {"appearance_palette": "unknown"}, secure=True).status_code == 400
     assert operator.post(route, {"appearance_palette": "blue"}, secure=True).status_code == 302
 
+    roles = operator.get(f"/organizations/{parent.pk}/stores/{store.pk}/roles/", secure=True)
+    assert roles.status_code == 200
+    assert b'data-default-palette="blue"' in roles.content
+
     first = agent_client.get(f"/queue/{store.pk}/", secure=True)
     second = agent_client.get(f"/queue/{elsewhere.pk}/", secure=True)
     assert b'data-default-palette="blue"' in first.content
