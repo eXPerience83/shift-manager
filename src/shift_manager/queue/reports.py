@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import connection, transaction
 from django.db.models import Avg, Count, F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, TruncDate
 from django.shortcuts import render
@@ -114,14 +115,18 @@ def daily_report(request, location_id):
     )
     if own:
         interventions = interventions.filter(agent=request.user)
-    context.update(
-        day=day,
-        end_day=end,
-        own=own,
-        daily=daily_activity(interventions, day, end, own=own) if end > day else [],
-        timings=interventions.aggregate(
-            count=Count("pk"), duration=Avg(F("ended_at") - F("started_at"))
-        ),
-        visits=None if own else store_report(interventions),
-    )
+    with transaction.atomic():
+        # Keep daily rows and interval totals on the same PostgreSQL snapshot.
+        with connection.cursor() as cursor:
+            cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        context.update(
+            day=day,
+            end_day=end,
+            own=own,
+            daily=daily_activity(interventions, day, end, own=own) if end > day else [],
+            timings=interventions.aggregate(
+                count=Count("pk"), duration=Avg(F("ended_at") - F("started_at"))
+            ),
+            visits=None if own else store_report(interventions),
+        )
     return render(request, "queue/daily_report.html", context)
