@@ -15,7 +15,7 @@ import tomllib
 import urllib.parse
 import urllib.request
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 try:
     from check_dependency_licenses import closure
@@ -131,7 +131,15 @@ def inspect_wheel(data, package):
         normalized_members = {}
         for entry in entries:
             path = PurePosixPath(entry.filename)
-            require(not path.is_absolute() and ".." not in path.parts, "unsafe wheel member path")
+            windows_path = PureWindowsPath(entry.filename)
+            require(
+                not path.is_absolute()
+                and ".." not in path.parts
+                and not windows_path.is_absolute()
+                and not windows_path.drive
+                and "\\" not in entry.filename,
+                "unsafe wheel member path",
+            )
             require(entry.file_size <= MAX_MEMBER_BYTES, "wheel member exceeds size limit")
             require(not stat.S_ISLNK(entry.external_attr >> 16), "wheel contains a symbolic link")
             if not entry.is_dir():
@@ -160,8 +168,14 @@ def inspect_wheel(data, package):
         declared_paths = set()
         for declared in declared_files:
             path = PurePosixPath(declared)
+            windows_path = PureWindowsPath(declared)
             require(
-                declared and not path.is_absolute() and ".." not in path.parts,
+                declared
+                and not path.is_absolute()
+                and ".." not in path.parts
+                and not windows_path.is_absolute()
+                and not windows_path.drive
+                and "\\" not in declared,
                 "unsafe declared license path",
             )
             declared_paths.update(

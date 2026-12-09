@@ -125,6 +125,17 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "normalized evidence destination"):
             inspect_wheel(output.getvalue(), {"name": "demo", "version": "1.0"})
 
+    def test_windows_style_archive_paths_fail_closed(self):
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr(
+                "demo-1.0.dist-info/METADATA",
+                "Name: demo\nVersion: 1.0\nLicense-File: ..\\TERMS.txt\n",
+            )
+            archive.writestr("demo-1.0.dist-info/licenses/..\\TERMS.txt", "terms")
+        with self.assertRaisesRegex(ValueError, "unsafe wheel member path"):
+            inspect_wheel(output.getvalue(), {"name": "demo", "version": "1.0"})
+
     def test_declared_license_file_is_collected_without_notice_prefix(self):
         wheel = make_wheel(files={"./legal/TERMS.txt": b"BSD terms\n"})
         inspected = inspect_wheel(wheel, {"name": "demo-package", "version": "1.0"})
