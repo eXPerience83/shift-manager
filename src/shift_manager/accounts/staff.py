@@ -11,7 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
-from shift_manager.accounts.models import Location, LocationGrant, LocationGrantEvent, User
+from shift_manager.accounts.models import Factor, Location, LocationGrant, LocationGrantEvent, User
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.models import Interaction
@@ -24,11 +24,20 @@ class AgentForm(UserCreationForm):
 
 def _admin_location(request, location_id, *, mutation=False):
     if mutation:
+        # Match platform mutations' user -> location lock order and recheck the
+        # actual MFA generation after any concurrent factor reset has finished.
+        actor = (
+            User.objects.select_for_update(no_key=True)
+            .filter(pk=request.user.pk, is_active=True)
+            .first()
+        )
         marker = request.session.get(VERIFIED)
         if (
-            not marker
+            actor is None
+            or not marker
             or not marker.get("generation")
             or not 0 <= session_time() - marker["start"] < 300
+            or not Factor.objects.filter(user=actor, generation=marker["generation"]).exists()
         ):
             raise PermissionDenied(_("Sign out and sign back in to manage staff."))
     roles = [LocationGrant.Role.LOCATION_ADMIN]
