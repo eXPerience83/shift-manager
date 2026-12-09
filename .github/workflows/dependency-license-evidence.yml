@@ -1,6 +1,8 @@
 name: Dependency license candidate evidence
 
 on:
+  # Trusted-base, read-only use: candidate files are fetched only as data and
+  # never checked out or executed. Keep permissions and this boundary unchanged.
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
