@@ -126,6 +126,7 @@ def inspect_wheel(data, package):
             "wheel expands beyond size limit",
         )
         members = {}
+        normalized_members = {}
         for entry in entries:
             path = PurePosixPath(entry.filename)
             require(not path.is_absolute() and ".." not in path.parts, "unsafe wheel member path")
@@ -133,7 +134,13 @@ def inspect_wheel(data, package):
             require(not stat.S_ISLNK(entry.external_attr >> 16), "wheel contains a symbolic link")
             if not entry.is_dir():
                 require(entry.filename not in members, "wheel contains a duplicate member")
+                normalized = path.as_posix()
+                require(
+                    normalized not in normalized_members,
+                    "wheel members share a normalized evidence destination",
+                )
                 members[entry.filename] = entry
+                normalized_members[normalized] = entry.filename
         metadata_paths = [name for name in members if name.endswith(".dist-info/METADATA")]
         require(len(metadata_paths) == 1, "missing or ambiguous wheel metadata")
         metadata_root = PurePosixPath(metadata_paths[0]).parent
@@ -148,6 +155,19 @@ def inspect_wheel(data, package):
         )
         require(message.get("Version") == package["version"], "metadata version differs")
         declared_files = message.get_all("License-File", [])
+        declared_paths = set()
+        for declared in declared_files:
+            path = PurePosixPath(declared)
+            require(
+                declared and not path.is_absolute() and ".." not in path.parts,
+                "unsafe declared license path",
+            )
+            declared_paths.update(
+                (
+                    PurePosixPath(metadata_root, "licenses", path).as_posix(),
+                    PurePosixPath(metadata_root, path).as_posix(),
+                )
+            )
         result["metadata"] = {
             "name": message.get("Name"),
             "version": message.get("Version"),
@@ -162,7 +182,7 @@ def inspect_wheel(data, package):
         }
         for name, entry in sorted(members.items()):
             path = PurePosixPath(name)
-            if notice_name(path):
+            if notice_name(path) or path.as_posix() in declared_paths:
                 content = wheel.read(entry)
                 result["notices"][name] = {
                     "sha256": hashlib.sha256(content).hexdigest(),
@@ -171,15 +191,11 @@ def inspect_wheel(data, package):
         result["missing_declared_files"] = []
         for declared in declared_files:
             path = PurePosixPath(declared)
-            require(
-                declared and not path.is_absolute() and ".." not in path.parts,
-                "unsafe declared license path",
-            )
             locations = (
                 f"{metadata_root}/licenses/{declared}",
                 f"{metadata_root}/{declared}",
             )
-            matches = [name for name in locations if name in result["notices"]]
+            matches = [name for name in locations if name in normalized_members]
             require(len(matches) <= 1, "ambiguous declared license file")
             if not matches:
                 result["missing_declared_files"].append(declared)

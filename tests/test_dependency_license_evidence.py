@@ -116,6 +116,22 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate member"):
             inspect_wheel(output.getvalue(), {"name": "demo", "version": "1.0"})
 
+    def test_normalized_member_destination_collision_fails_closed(self):
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr("demo-1.0.dist-info/METADATA", "Name: demo\nVersion: 1.0\n")
+            archive.writestr("demo-1.0.dist-info/licenses/LICENSE", "first terms")
+            archive.writestr("demo-1.0.dist-info/licenses/./LICENSE", "different terms")
+        with self.assertRaisesRegex(ValueError, "normalized evidence destination"):
+            inspect_wheel(output.getvalue(), {"name": "demo", "version": "1.0"})
+
+    def test_declared_license_file_is_collected_without_notice_prefix(self):
+        wheel = make_wheel(files={"legal/TERMS.txt": b"BSD terms\n"})
+        inspected = inspect_wheel(wheel, {"name": "demo-package", "version": "1.0"})
+        path = "demo_package-1.0.dist-info/licenses/legal/TERMS.txt"
+        self.assertEqual(inspected["notices"][path]["content"], b"BSD terms\n")
+        self.assertEqual(inspected["missing_declared_files"], [])
+
     def test_wheel_selector_comes_from_trusted_base_lock(self):
         base = {"package": [{"name": "packaging", "version": "26.4", "wheels": []}]}
         with patch("importlib.metadata.version", return_value="26.4"):
