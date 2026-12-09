@@ -383,9 +383,12 @@ def verify_restore(state):
         assert new_token != state["invite_token"]
         new_invitation = StaffInvitation.objects.get(user=invitee)
         assert not new_invitation.recovery_reissue and new_invitation.pk != marker.pk
-        assert LocationGrant.objects.filter(
-            user=invitee, location_id=state["store"], role=LocationGrant.Role.AGENT
-        ).count() == 1
+        assert (
+            LocationGrant.objects.filter(
+                user=invitee, location_id=state["store"], role=LocationGrant.Role.AGENT
+            ).count()
+            == 1
+        )
         assert not User.objects.get(pk=invitee.pk).is_active
         assert not Session.objects.filter(session_key=session).exists()
         assert not Session.objects.filter(session_key=state["pending"]).exists()
