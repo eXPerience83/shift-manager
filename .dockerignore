@@ -2,7 +2,7 @@
 !Dockerfile
 !pyproject.toml
 !uv.lock
-!LICENSE
+!LICENSE.md
 !NOTICE
 !src/
 !src/**

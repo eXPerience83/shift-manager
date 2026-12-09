@@ -85,7 +85,7 @@ for service in app db; do
        if test -d /app/.venv; then \
          /usr/bin/find /app/.venv -type f \
            \( -iname "license*" -o -iname "copying*" -o -iname "notice*" -o -name copyright \) -print0; \
-         /usr/bin/find /app -maxdepth 1 -type f -name LICENSE -print0; \
+         /usr/bin/find /app -maxdepth 1 -type f \( -name LICENSE.md -o -name NOTICE \) -print0; \
        fi; \
        if test -d /usr/local/share/doc/shift-gosu; then \
          /usr/bin/find /usr/local/share/doc/shift-gosu -type f -print0; \
