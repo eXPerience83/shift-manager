@@ -362,10 +362,12 @@ def notice_index(record):
     for path, evidence in record["notice_files"].items():
         # Keep raw paths and bytes in each record. Compare the stable path
         # inside the verified metadata root, not its versioned directory name.
-        if root and path.startswith(root + "/"):
-            key = ".dist-info/" + path.removeprefix(root + "/")
+        normalized = PurePosixPath(path).as_posix()
+        normalized_root = PurePosixPath(root).as_posix() if root else None
+        if normalized_root and normalized.startswith(normalized_root + "/"):
+            key = ".dist-info/" + normalized.removeprefix(normalized_root + "/")
         else:
-            key = path
+            key = normalized
         require(key not in result, "ambiguous normalized notice path")
         result[key] = evidence
     return result

@@ -324,7 +324,7 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
     def test_notice_comparison_ignores_only_verified_versioned_metadata_root(self):
         before = record(
             {
-                "demo-1.0.dist-info/licenses/LICENSE": b"same license",
+                "demo-1.0.dist-info/licenses/./LICENSE": b"same license",
                 "demo-1.0.dist-info/licenses/AUTHORS": b"old",
             }
         )
@@ -340,7 +340,7 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
             compare_notices(before, after),
             {"added": [], "removed": [], "modified": [".dist-info/licenses/AUTHORS"]},
         )
-        self.assertIn("demo-1.0.dist-info/licenses/LICENSE", before["notice_files"])
+        self.assertIn("demo-1.0.dist-info/licenses/./LICENSE", before["notice_files"])
         before["wheel_metadata"] = {"name": "demo", "version": "1.0", "expression": "MIT"}
         after["wheel_metadata"] = {"name": "demo", "version": "1.1", "expression": "MIT"}
         self.assertEqual(license_metadata(before), license_metadata(after))
