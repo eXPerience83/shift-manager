@@ -349,7 +349,9 @@ if (visitForm) {
   const notes = noteCounter && document.getElementById(noteCounter.dataset.target);
   if (noteCounter && notes) {
     const limit = Number(notes.dataset.characterLimit);
-    const description = new Set((notes.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+    const description = new Set(
+      (notes.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean),
+    );
     description.add(noteCounter.id);
     notes.setAttribute("aria-describedby", Array.from(description).join(" "));
     const updateNoteCounter = (event) => {
