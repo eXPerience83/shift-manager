@@ -298,3 +298,84 @@ def test_https_sign_in_accepts_same_origin_referrer_and_denies_another_origin(st
         headers={"X-CSRFToken": token, "Referer": "https://testserver/sign-in/"},
     )
     assert allowed.url == "/sign-in/verify/"
+
+
+@pytest.mark.django_db
+def test_password_change_requires_recent_mfa_and_revokes_existing_sessions(staff):
+    user, credential, _, recovery = staff
+    client, peer = Client(), Client()
+    for current, code in zip((client, peer), recovery, strict=False):
+        assert begin(current, staff).status_code == 302
+        assert factor(current, code, recovery=True).status_code == 302
+    route = "/password/change/"
+    replacement = secrets.token_urlsafe(24)
+    payload = {
+        "old_password": credential,
+        "new_password1": replacement,
+        "new_password2": replacement,
+    }
+    expired = client.session
+    marker = expired[VERIFIED]
+    expired[VERIFIED] = {**marker, "start": session_time() - 301}
+    expired.save()
+    assert client.post(route, payload, secure=True).status_code == 403
+    assert Client().post(route, payload, secure=True).url.startswith("/sign-in/")
+
+    expired[VERIFIED] = marker
+    expired.save()
+    assert (
+        client.post(route, {**payload, "old_password": "incorrect"}, secure=True).status_code == 400
+    )
+    assert client.post(route, payload, secure=True).status_code == 200
+    user.refresh_from_db()
+    assert user.check_password(replacement)
+    assert SESSION_KEY not in client.session
+    assert peer.get(route, secure=True).url.startswith("/sign-in/")
+    assert SESSION_KEY not in peer.session
+
+
+@pytest.mark.django_db
+def test_password_change_rechecks_factor_age_after_user_lock(staff, monkeypatch):
+    user, credential, _, recovery = staff
+    client = Client()
+    assert begin(client, staff).status_code == 302
+    assert factor(client, recovery[0], recovery=True).status_code == 302
+    start = client.session[VERIFIED]["start"]
+    times = iter((start + 299, start + 300))
+    monkeypatch.setattr("shift_manager.accounts.views.session_time", lambda: next(times))
+    replacement = secrets.token_urlsafe(24)
+    response = client.post(
+        "/password/change/",
+        {"old_password": credential, "new_password1": replacement, "new_password2": replacement},
+        secure=True,
+    )
+    assert response.status_code == 403
+    user.refresh_from_db()
+    assert user.check_password(credential)
+
+
+@pytest.mark.django_db
+def test_password_change_rejects_trusted_device_and_password_only_proof(staff, monkeypatch):
+    from shift_manager.accounts import sessions
+
+    user, credential, _, recovery = staff
+    client = Client()
+    assert begin(client, staff).status_code == 302
+    assert factor(client, recovery[0], recovery=True).status_code == 302
+    session = client.session
+    marker = session[VERIFIED]
+    # Isolate the view's policy from middleware's separate proof validation.
+    monkeypatch.setattr(sessions, "session_factor_is_valid", lambda *_args: True)
+    replacement = secrets.token_urlsafe(24)
+    for proof in ({"trusted_device": 1}, {"password_only_policy": {"1": 0}}):
+        session = client.session
+        session[VERIFIED] = {"start": marker["start"], "seen": marker["seen"], **proof}
+        session.save()
+        response = client.post(
+            "/password/change/",
+            {"old_password": credential, "new_password1": replacement, "new_password2": replacement},
+            secure=True,
+        )
+        assert response.status_code == 403
+    user.refresh_from_db()
+    assert user.check_password(credential)

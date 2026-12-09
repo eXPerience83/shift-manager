@@ -17,6 +17,7 @@ urlpatterns = [
     path("sign-in/", account_views.sign_in, name="sign-in"),
     path("sign-in/verify/", account_views.factor, name="factor"),
     path("sign-out/", account_views.sign_out, name="sign-out"),
+    path("password/change/", account_views.change_password, name="change-staff-password"),
     path("trusted-devices/", trusted_devices.devices, name="trusted-devices"),
     path(
         "trusted-devices/<int:device_id>/revoke/",
