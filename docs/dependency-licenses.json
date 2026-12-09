@@ -93,6 +93,13 @@
         "AUTHORS": "3a52477b64dda8accb17b4b23610a3a1a1f21c0059262fc8cffb02c4dd2fbe3e",
         "LICENSE": "b846415d1b514e9c1dff14a22deb906d794bc546ca6129f950a18cd091e2a669",
         "LICENSE.python": "765e2b1e339fef8d3e9f12892e7e072a8be309996a0be43ffc5796398ec4e7d4"
+      },
+      "reviewed_notice_refreshes": {
+        "6.1.4": {
+          "AUTHORS": "8049e980e3677ab344cf53afc0bffd168cbf42cbbdec498d466a086197890159",
+          "LICENSE": "b846415d1b514e9c1dff14a22deb906d794bc546ca6129f950a18cd091e2a669",
+          "LICENSE.python": "765e2b1e339fef8d3e9f12892e7e072a8be309996a0be43ffc5796398ec4e7d4"
+        }
       }
     },
     {
