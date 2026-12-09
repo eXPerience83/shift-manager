@@ -34,7 +34,7 @@
             <div class="form-field{% if field.name == 'notes' or field.name == 'customer_name' %} span-fields{% endif %}">
               {{ field.as_field_group }}
               {% if field.name == "notes" %}
-                <p class="field-counter" data-character-counter data-target="{{ field.id_for_label }}" data-limit="{{ field.field.max_length }}" data-unit="{% translate 'characters' %}" aria-live="polite" aria-atomic="true">{{ field.value|default_if_none:""|length }} / {{ field.field.max_length }} {% translate "characters" %}</p>
+                <p class="field-counter" id="{{ field.id_for_label }}-counter" data-character-counter data-target="{{ field.id_for_label }}" data-unit="{% translate 'characters' %}" aria-live="polite" aria-atomic="true">{{ field.value|default_if_none:""|length }} / {{ field.field.max_length }} {% translate "characters" %}</p>
               {% endif %}
               {% if field.name == 'next_contact' %}{% include 'queue/contact_date_choices.html' %}{% endif %}
             </div>

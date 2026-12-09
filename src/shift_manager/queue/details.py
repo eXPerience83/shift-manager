@@ -80,6 +80,9 @@ class VisitForm(forms.ModelForm):
 
     def __init__(self, *args, organization, writing=False, **kwargs):
         super().__init__(*args, **kwargs)
+        # HTML maxlength counts UTF-16 units, unlike Python and PostgreSQL.
+        # Keep the server validator; the browser counter checks code points.
+        self.fields["notes"].widget.attrs.pop("maxlength", None)
         categories = ServiceCategory.objects.filter(organization=organization, active=True)
         if writing:
             categories = categories.select_for_update(no_key=True)

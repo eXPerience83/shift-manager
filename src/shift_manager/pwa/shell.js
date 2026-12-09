@@ -349,17 +349,19 @@ if (visitForm) {
   const notes = noteCounter && document.getElementById(noteCounter.dataset.target);
   if (noteCounter && notes) {
     const limit = Number(notes.dataset.characterLimit);
+    const description = new Set((notes.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+    description.add(noteCounter.id);
+    notes.setAttribute("aria-describedby", Array.from(description).join(" "));
     const updateNoteCounter = (event) => {
-      let characters = Array.from(notes.value);
-      if (event?.isComposing) {
-        noteCounter.textContent = `${characters.length} / ${limit} ${noteCounter.dataset.unit}`;
-        return;
+      const length = Array.from(notes.value).length;
+      const overLimit = length > limit;
+      const message = `${length} / ${limit} ${noteCounter.dataset.unit}`;
+      noteCounter.textContent = message;
+      noteCounter.toggleAttribute("data-over-limit", overLimit);
+      if (!event?.isComposing) {
+        // Block submission without silently discarding pasted or rejected text.
+        notes.setCustomValidity(overLimit ? message : "");
       }
-      if (characters.length > limit) {
-        notes.value = characters.slice(0, limit).join("");
-        characters = Array.from(notes.value);
-      }
-      noteCounter.textContent = `${characters.length} / ${limit} ${noteCounter.dataset.unit}`;
     };
     notes.addEventListener("input", updateNoteCounter);
     notes.addEventListener("compositionend", updateNoteCounter);

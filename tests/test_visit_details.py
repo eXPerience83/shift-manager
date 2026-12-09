@@ -117,12 +117,15 @@ def test_visit_notes_share_500_character_form_and_browser_limits(scenario):
 
     page = client.get(url, secure=True)
     assert b'data-character-limit="500"' in page.content
+    assert b'maxlength="500"' not in page.content
+    assert b'id="id_notes-counter"' in page.content
     assert b"data-character-counter" in page.content
     assert b'aria-live="polite"' in page.content
 
     oversized = "📞" * 501
     invalid = client.post(url, {"notes": oversized}, secure=True)
     assert invalid.status_code == 400
+    assert invalid.context["form"]["notes"].value() == oversized
     assert not VisitDetails.objects.exists()
     interaction.refresh_from_db()
     assert interaction.ended_at is None
@@ -140,6 +143,30 @@ def test_database_rejects_direct_visit_notes_over_500_characters(scenario):
 
     with pytest.raises(IntegrityError):
         VisitDetails.objects.create(entry=entry, notes="x" * 501)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_notes_migration_refuses_overlong_existing_rows_without_truncating(scenario):
+    store, _, actor, _ = scenario
+    entry = enqueue(actor, store.pk)
+    previous = ("queue", "0006_visit_privacy")
+    latest = ("queue", "0007_visit_notes_500")
+    executor = MigrationExecutor(connection)
+    executor.migrate([previous])
+    old = executor.loader.project_state([previous]).apps.get_model("queue", "VisitDetails")
+    oversized = "📞" * 501
+    row = None
+    try:
+        row = old.objects.create(entry_id=entry.pk, notes=oversized)
+        with pytest.raises(RuntimeError, match="1 existing rows exceed it"):
+            MigrationExecutor(connection).migrate([latest])
+        assert old.objects.get(pk=row.pk).notes == oversized
+    finally:
+        if row is not None:
+            # Remove only this test's synthetic oversized fixture before restoring the schema.
+            old.objects.filter(pk=row.pk).delete()
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
 
 
 @pytest.mark.django_db
