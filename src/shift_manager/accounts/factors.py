@@ -39,23 +39,33 @@ def mfa_configured():
     return True
 
 
+@sensitive_variables()
+def new_setup_seed():
+    return _cipher().encrypt(pyotp.random_base32().encode("ascii")).decode("ascii")
+
+
+@sensitive_variables()
+def reveal_setup_seed(value):
+    return _cipher().decrypt(value.encode("ascii")).decode("ascii")
+
+
 def _digest(code):
     return sha256(code.encode("ascii")).hexdigest()
 
 
 @sensitive_variables()
 @transaction.atomic
-def enroll(user):
+def enroll(user, *, seed=None, verified_step=-1):
     """Replace the existing factor and invalidate its sessions and recovery codes."""
     user = User.objects.select_for_update().get(pk=user.pk, is_active=True)
-    seed = pyotp.random_base32()
+    seed = seed or pyotp.random_base32()
     credentials = [secrets.token_urlsafe(24) for _ in range(8)]
     factor, created = Factor.objects.update_or_create(
         user=user,
         defaults={
             "encrypted_seed": _cipher().encrypt(seed.encode("ascii")).decode("ascii"),
             "generation": uuid4(),
-            "last_step": -1,
+            "last_step": verified_step,
             "limit_window": 0,
             "attempts": 0,
         },

@@ -6,7 +6,7 @@ from django.views.decorators.http import require_POST
 from django.views.i18n import set_language
 
 from shift_manager import health, shell
-from shift_manager.accounts import grants, platform, staff, trusted_devices
+from shift_manager.accounts import grants, invitations, platform, staff, trusted_devices
 from shift_manager.accounts import views as account_views
 from shift_manager.queue import agenda, catalog, details, exports, follow_up, reports
 from shift_manager.queue import views as queue_views
@@ -23,6 +23,8 @@ urlpatterns = [
         name="reauthenticate-password-change",
     ),
     path("password/change/", account_views.change_password, name="change-staff-password"),
+    path("activate/", invitations.activate, name="activate-staff"),
+    path("activate/setup/", invitations.activate, {"setup": True}, name="activate-staff-setup"),
     path("trusted-devices/", trusted_devices.devices, name="trusted-devices"),
     path(
         "trusted-devices/<int:device_id>/revoke/",
@@ -85,6 +87,7 @@ urlpatterns = [
     path("queue/<int:location_id>/", queue_views.location_queue, name="location-queue"),
     path("queue/<int:location_id>/snapshot/", queue_views.snapshot, name="queue-snapshot"),
     path("queue/<int:location_id>/staff/", staff.manage_staff, name="manage-staff"),
+    path("queue/<int:location_id>/staff/invite/", invitations.invite, name="invite-agent"),
     path(
         "queue/<int:location_id>/staff/<int:grant_id>/revoke/",
         staff.revoke_agent,

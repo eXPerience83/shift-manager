@@ -32,6 +32,7 @@ from shift_manager.accounts.models import (  # noqa: E402
     LocationGrant,
     Organization,
     RecoveryCheckpoint,
+    StaffInvitation,
     TrustedDevice,
     User,
     VisitExportRestriction,
@@ -154,6 +155,14 @@ def prepare():
                 state[f"{label}_code"] = codes[0]
         current_agent = user("current")
         assert new_device(current_agent, current_agent.factor.generation) is not None
+        invitee = User.objects.create_user(username="synthetic-pending-invitee", is_active=False)
+        StaffInvitation.objects.create(
+            user=invitee,
+            store=store,
+            issuer=root,
+            token_digest=sha256(b"synthetic-rehearsal-only").hexdigest(),
+            expires_at=timezone.now() + timedelta(hours=1),
+        )
         state["store"], state["other"] = store.pk, other.pk
         state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
         VisitExportRestriction.objects.create(
@@ -315,6 +324,7 @@ def verify_restore(state):
         assert restored_organization.agent_absolute_minutes == 480
         assert restored_organization.agent_trusted_device_days == 0
         assert not TrustedDevice.objects.exists()
+        assert not StaffInvitation.objects.exists()
         restored = RecoveryCheckpoint.objects.get(pk=1)
         apply_reference(REFERENCE, state["digest"])
         assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at
