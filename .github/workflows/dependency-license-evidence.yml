@@ -1,0 +1,82 @@
+name: Dependency license candidate evidence
+
+on:
+  # Trusted-base, read-only use: candidate files are fetched only as data and
+  # never checked out or executed. Keep permissions and this boundary unchanged.
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/dependency-license-evidence.yml
+      - docs/dependency-licenses.json
+      - pyproject.toml
+      - scripts/check_dependency_licenses.py
+      - scripts/generate_dependency_license_evidence.py
+      - uv.lock
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    name: Read-only dependency evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.15.2"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: pyproject.toml
+          enable-cache: false
+
+      - name: Prepare trusted evidence environment
+        env:
+          UV_PYTHON_DOWNLOADS: never
+        run: |
+          uv lock --check --python "$(command -v python)"
+          uv sync --locked --no-build
+
+      - name: Fetch candidate lock as data and generate evidence
+        id: evidence
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          git show "$HEAD_SHA:uv.lock" > "$RUNNER_TEMP/candidate-uv.lock"
+          git show "$HEAD_SHA:docs/dependency-licenses.json" > "$RUNNER_TEMP/candidate-dependency-licenses.json"
+          .venv/bin/python scripts/generate_dependency_license_evidence.py \
+            --base-lock uv.lock \
+            --candidate-lock "$RUNNER_TEMP/candidate-uv.lock" \
+            --base-policy docs/dependency-licenses.json \
+            --candidate-policy "$RUNNER_TEMP/candidate-dependency-licenses.json" \
+            --base-sha "$BASE_SHA" \
+            --head-sha "$HEAD_SHA" \
+            --output-dir "$RUNNER_TEMP/dependency-license-evidence"
+
+      - name: Upload read-only candidate evidence
+        if: always() && steps.evidence.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-license-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dependency-license-evidence/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
