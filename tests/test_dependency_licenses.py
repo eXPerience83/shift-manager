@@ -135,13 +135,13 @@ class DependencyLicenseTests(unittest.TestCase):
         entry = next(p for p in self.policy["packages"] if p["name"] == "django")
         base = (ROOT / "third_party/notices/django/6.1.3/AUTHORS").read_bytes()
         candidate = (ROOT / "third_party/notices/django/6.1.4/AUTHORS").read_bytes()
-        baseline = entry["notice_sha256"]
-        refreshed = entry["reviewed_notice_refreshes"]["6.1.4"]
+        baseline = entry["reviewed_notice_refreshes"]["6.1.3"]
+        refreshed = entry["notice_sha256"]
         self.assertEqual(hashlib.sha256(base).hexdigest(), baseline["AUTHORS"])
         self.assertEqual(hashlib.sha256(candidate).hexdigest(), refreshed["AUTHORS"])
         self.assertEqual(notice_hashes_for_version(entry, "6.1.3"), baseline)
         self.assertEqual(notice_hashes_for_version(entry, "6.1.4"), refreshed)
-        self.assertEqual(notice_hashes_for_version(entry, "6.1.5"), baseline)
+        self.assertEqual(notice_hashes_for_version(entry, "6.1.5"), refreshed)
 
         lock = copy.deepcopy(self.lock)
         next(p for p in lock["package"] if p["name"] == "django")["version"] = "6.1.4"
@@ -190,9 +190,9 @@ class DependencyLicenseTests(unittest.TestCase):
     def test_invalid_notice_refresh_policy_fails_closed(self):
         entry = next(p for p in self.policy["packages"] if p["name"] == "django")
         for version, hashes in (
-            ("6.1.3", entry["notice_sha256"]),
-            ("6.1.4", {"AUTHORS": "a" * 64}),
-            ("6.1.4", {**entry["notice_sha256"], "AUTHORS": "invalid"}),
+            ("6.1.4", entry["notice_sha256"]),
+            ("6.1.3", {"AUTHORS": "a" * 64}),
+            ("6.1.3", {**entry["notice_sha256"], "AUTHORS": "invalid"}),
         ):
             with self.subTest(version=version, hashes=hashes):
                 invalid = {**entry, "reviewed_notice_refreshes": {version: hashes}}
