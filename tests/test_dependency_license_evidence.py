@@ -236,7 +236,6 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
             self.assertIsNotNone(b)
             self.assertEqual(a.read_bytes(), b.read_bytes())
 
-
     def test_notice_comparison_ignores_only_verified_versioned_metadata_root(self):
         before = record(
             {
@@ -300,9 +299,7 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
         base = {"allowed_expressions": ["MIT"], "packages": []}
         candidate = {**base, "new_field": True}
         with tempfile.TemporaryDirectory() as directory:
-            result = create_report(
-                lock, lock, base, candidate, Path(directory), "a" * 40, "b" * 40
-            )
+            result = create_report(lock, lock, base, candidate, Path(directory), "a" * 40, "b" * 40)
             report = json.loads(result.read_text())
         self.assertEqual(
             report["policy_delta"]["other_policy_fields_changed"]["new_field"],
