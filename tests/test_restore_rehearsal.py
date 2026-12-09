@@ -2,6 +2,7 @@
 
 import json
 import os
+import secrets
 import shutil
 import sys
 from datetime import timedelta
@@ -155,12 +156,20 @@ def prepare():
                 state[f"{label}_code"] = codes[0]
         current_agent = user("current")
         assert new_device(current_agent, current_agent.factor.generation) is not None
+        inviter = User.objects.create_user(username="synthetic-inviter", password=PASSWORD)
+        _, inviter_codes = enroll(inviter)
+        state["inviter_code"] = inviter_codes[0]
+        LocationGrant.objects.create(
+            user=inviter, location=store, role=LocationGrant.Role.LOCATION_ADMIN
+        )
         invitee = User.objects.create_user(username="synthetic-pending-invitee", is_active=False)
+        LocationGrant.objects.create(user=invitee, location=store, role=LocationGrant.Role.AGENT)
+        state["invite_token"] = secrets.token_urlsafe(32)
         StaffInvitation.objects.create(
             user=invitee,
             store=store,
-            issuer=root,
-            token_digest=sha256(b"synthetic-rehearsal-only").hexdigest(),
+            issuer=inviter,
+            token_digest=sha256(state["invite_token"].encode("ascii")).hexdigest(),
             expires_at=timezone.now() + timedelta(hours=1),
         )
         state["store"], state["other"] = store.pk, other.pk
@@ -324,7 +333,12 @@ def verify_restore(state):
         assert restored_organization.agent_absolute_minutes == 480
         assert restored_organization.agent_trusted_device_days == 0
         assert not TrustedDevice.objects.exists()
-        assert not StaffInvitation.objects.exists()
+        invitee = user("pending-invitee")
+        marker = StaffInvitation.objects.get(user=invitee)
+        assert marker.recovery_reissue and marker.expires_at <= timezone.now()
+        assert marker.token_digest != sha256(state["invite_token"].encode("ascii")).hexdigest()
+        assert not invitee.is_active and not invitee.has_usable_password()
+        assert not LocationGrant.objects.filter(user=invitee).exists()
         restored = RecoveryCheckpoint.objects.get(pk=1)
         apply_reference(REFERENCE, state["digest"])
         assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at
@@ -347,6 +361,32 @@ def verify_restore(state):
                 )
                 assert request(client, "sign-in").status_code == 503
         assert request(client, "ready").status_code == 200
+        invite_client = Client()
+        old_exchange = invite_client.post(
+            reverse("activate-staff"),
+            {"token": state["invite_token"]},
+            secure=True,
+            headers={"host": "localhost"},
+        )
+        assert old_exchange.status_code == 400
+        inviter = Client()
+        assert sign_in(inviter, "inviter").status_code == 302
+        assert verify(inviter, state["inviter_code"], recovery=True).status_code == 302
+        replacement = inviter.post(
+            reverse("invite-agent", args=[state["store"]]),
+            {"username": invitee.username},
+            secure=True,
+            headers={"host": "localhost"},
+        )
+        assert replacement.status_code == 200
+        new_token = replacement.context["activation_url"].rsplit("#", 1)[1]
+        assert new_token != state["invite_token"]
+        new_invitation = StaffInvitation.objects.get(user=invitee)
+        assert not new_invitation.recovery_reissue and new_invitation.pk != marker.pk
+        assert LocationGrant.objects.filter(
+            user=invitee, location_id=state["store"], role=LocationGrant.Role.AGENT
+        ).count() == 1
+        assert not User.objects.get(pk=invitee.pk).is_active
         assert not Session.objects.filter(session_key=session).exists()
         assert not Session.objects.filter(session_key=state["pending"]).exists()
         client.cookies[settings.SESSION_COOKIE_NAME] = session

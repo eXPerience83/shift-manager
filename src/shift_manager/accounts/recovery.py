@@ -181,9 +181,8 @@ def capture(recovery_id, *, initialize=False):
 def _pending_invitation_reference():
     """Only explicit, currently scoped pending identities, never bearer credentials."""
     rows = []
-    for invitation in StaffInvitation.objects.filter(used_at__isnull=True).select_related(
-        "user"
-    ):
+    invitations = StaffInvitation.objects.filter(used_at__isnull=True).select_related("user")
+    for invitation in invitations.order_by("pk"):
         user = invitation.user
         if (
             user.is_active
@@ -194,7 +193,9 @@ def _pending_invitation_reference():
         ):
             continue
         grants = list(LocationGrant.objects.filter(user=user).values_list("location_id", "role"))
-        expected = [] if invitation.recovery_reissue else [(invitation.store_id, LocationGrant.Role.AGENT)]
+        expected = (
+            [] if invitation.recovery_reissue else [(invitation.store_id, LocationGrant.Role.AGENT)]
+        )
         if grants != expected:
             continue
         if not LocationGrant.objects.filter(

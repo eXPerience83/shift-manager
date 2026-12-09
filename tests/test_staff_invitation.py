@@ -176,12 +176,13 @@ def test_concurrent_activation_has_one_winner(store_and_issuer):
         try:
             ready.wait()
             password = credentials[index]
-            return clients[index].post(
+            response = clients[index].post(
                 reverse("activate-staff-setup"),
                 {"new_password1": password, "new_password2": password},
                 secure=True,
                 REMOTE_ADDR=f"192.0.2.{index + 1}",
-            ).status_code
+            )
+            return response.status_code
         finally:
             connections.close_all()
 
@@ -228,7 +229,65 @@ def test_recovery_does_not_make_revoked_or_unproven_accounts_reissuable(store_an
     assert reference["pending_invitations"] == []
     _reconcile_invitations(reference, {invitation.user_id, issuer.pk}, {store.pk})
     assert not StaffInvitation.objects.filter(user_id=invitation.user_id).exists()
-    assert admin.post(
-        reverse("invite-agent", args=[store.pk]), {"username": invitation.user.username}, secure=True
-    ).status_code == 400
+    response = admin.post(
+        reverse("invite-agent", args=[store.pk]),
+        {"username": invitation.user.username},
+        secure=True,
+    )
+    assert response.status_code == 400
     assert not LocationGrant.objects.filter(user_id=invitation.user_id).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_reissue_and_completion_have_consistent_result(store_and_issuer):
+    assert connection.vendor == "postgresql"
+    store, issuer = store_and_issuer
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    admin = verified_client(issuer)
+    token, invitation = issue(admin, store)
+    opened = Client()
+    assert start(opened, token).url == reverse("activate-staff-setup")
+    ready = Barrier(2, timeout=10)
+    password = secrets.token_urlsafe(24)
+
+    def complete():
+        close_old_connections()
+        try:
+            ready.wait()
+            response = opened.post(
+                reverse("activate-staff-setup"),
+                {"new_password1": password, "new_password2": password},
+                secure=True,
+            )
+            return response.status_code
+        finally:
+            connections.close_all()
+
+    def replace():
+        close_old_connections()
+        try:
+            ready.wait()
+            response = admin.post(
+                reverse("invite-agent", args=[store.pk]),
+                {"username": invitation.user.username},
+                secure=True,
+            )
+            return response.status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        completion = pool.submit(complete)
+        replacement = pool.submit(replace)
+        completed, replaced = completion.result(), replacement.result()
+    assert sorted((completed, replaced)) == [200, 400]
+    current = StaffInvitation.objects.get(user_id=invitation.user_id)
+    assert LocationGrant.objects.filter(user_id=invitation.user_id).count() == 1
+    if completed == 200:
+        assert current.pk == invitation.pk
+        assert current.used_at and current.user.is_active
+        assert current.user.check_password(password)
+    else:
+        assert current.pk != invitation.pk
+        assert current.used_at is None and not current.user.is_active
+        assert not current.user.has_usable_password()
