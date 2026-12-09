@@ -732,6 +732,12 @@ main {
   padding: 0.42rem 0.7rem;
   border-radius: 0.55rem;
 }
+.field-counter {
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0;
+  text-align: end;
+}
 :is(.admin-form, .visit-completion) .errorlist {
   color: var(--warn);
   background: var(--warn-bg);

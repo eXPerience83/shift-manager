@@ -2,6 +2,8 @@
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Length
+from django.db.models.lookups import LessThanOrEqual
 from django.utils import timezone
 from django.utils.translation import gettext, gettext_noop
 from django.utils.translation import gettext_lazy as _
@@ -144,6 +146,8 @@ VISIT_PERSONAL_FIELDS = (
     "next_contact",
 )
 
+VISIT_NOTES_MAX_LENGTH = 500
+
 
 class VisitDetails(models.Model):
     """Optional data that can be removed without deleting a visit or its interventions."""
@@ -170,7 +174,7 @@ class VisitDetails(models.Model):
     document_number = models.CharField(max_length=40, blank=True)
     phone = models.CharField(max_length=40, blank=True)
     email = models.EmailField(blank=True)
-    notes = models.TextField(max_length=2000, blank=True)
+    notes = models.TextField(max_length=VISIT_NOTES_MAX_LENGTH, blank=True)
     follow_up = models.BooleanField(default=False)
     next_contact = models.DateField(null=True, blank=True)
 
@@ -183,6 +187,10 @@ class VisitDetails(models.Model):
             models.CheckConstraint(
                 condition=~models.Q(document_type="cif") | models.Q(customer_type="business"),
                 name="visit_cif_only_for_business",
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length("notes"), VISIT_NOTES_MAX_LENGTH),
+                name="visit_notes_max_500",
             ),
         ]
 

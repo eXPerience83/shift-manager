@@ -31,6 +31,7 @@ from shift_manager.queue.follow_up import (
     resolvable_interventions,
 )
 from shift_manager.queue.models import (
+    VISIT_NOTES_MAX_LENGTH,
     VISIT_PERSONAL_FIELDS,
     Interaction,
     ServiceCategory,
@@ -71,7 +72,9 @@ class VisitForm(forms.ModelForm):
         fields = VISIT_PERSONAL_FIELDS
         labels = FIELD_LABELS
         widgets = {
-            "notes": forms.Textarea(attrs={"rows": 3}),
+            "notes": forms.Textarea(
+                attrs={"rows": 3, "data-character-limit": VISIT_NOTES_MAX_LENGTH}
+            ),
             "next_contact": contact_date_widget(),
         }
 
