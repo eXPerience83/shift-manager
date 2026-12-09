@@ -64,6 +64,29 @@ def version_refresh_allowed(entry):
     )
 
 
+def notice_hashes_for_version(entry, version):
+    """Select exact, independently reviewed bytes; never classify prose as a name."""
+    baseline = entry.get("notice_sha256")
+    refreshes = entry.get("reviewed_notice_refreshes", {})
+    require(isinstance(refreshes, dict), "Invalid reviewed notice refreshes")
+    if refreshes:
+        require(version_refresh_allowed(entry), "Notice refresh requires reviewed SPDX evidence")
+    for candidate_version, hashes in refreshes.items():
+        require(
+            isinstance(candidate_version, str)
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.!+_-]*", candidate_version)
+            and candidate_version != entry["version"]
+            and isinstance(hashes, dict)
+            and set(hashes) == set(baseline)
+            and all(
+                isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
+                for value in hashes.values()
+            ),
+            "Invalid version-scoped notice refresh",
+        )
+    return refreshes.get(version, baseline)
+
+
 def check_lock(lock, policy):
     packages = {p["name"]: p for p in lock["package"]}
     require(len(packages) == len(lock["package"]), "Duplicate locked package names")
@@ -114,12 +137,15 @@ def check_lock(lock, policy):
         observed = entry["metadata"]
         if observed is not None and observed["expression"] is not None:
             require(observed["expression"] == expression, f"License expression differs: {name}")
+        hashes = notice_hashes_for_version(entry, version)
         candidate[name] = {
             **entry,
             "reviewed_version": entry["version"],
             "version": version,
             "source": f"https://pypi.org/project/{name}/{version}/",
         }
+        if hashes is not None:
+            candidate[name]["notice_sha256"] = hashes
     linux_runtime = closure(packages, project["dependencies"], linux=True)
     linux_dev = closure(packages, groups["dev"], linux=True)
     require(
