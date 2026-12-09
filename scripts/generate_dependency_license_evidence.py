@@ -1,0 +1,389 @@
+"""Generate bounded, read-only evidence for exact locked Python wheel changes.
+
+This report is evidence for review only. It never edits the dependency policy,
+changes admission decisions, or implies legal approval.
+"""
+
+import argparse
+import email
+import hashlib
+import io
+import json
+import re
+import stat
+import tomllib
+import urllib.parse
+import urllib.request
+import zipfile
+from pathlib import Path, PurePosixPath
+
+try:
+    from check_dependency_licenses import closure
+except ImportError:
+    from scripts.check_dependency_licenses import closure
+
+PYPI = "https://pypi.org/simple"
+MAX_WHEEL_BYTES = 64 * 1024 * 1024
+MAX_MEMBER_BYTES = 64 * 1024 * 1024
+MAX_WHEEL_UNPACKED = 128 * 1024 * 1024
+MAX_WHEEL_ENTRIES = 4096
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_wheel_url(url):
+    parsed = urllib.parse.urlsplit(url)
+    require(
+        parsed.scheme == "https"
+        and parsed.netloc == "files.pythonhosted.org"
+        and parsed.path.startswith("/packages/")
+        and parsed.path.endswith(".whl")
+        and not parsed.query
+        and not parsed.fragment,
+        "unapproved wheel URL",
+    )
+
+
+class WheelRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, message, headers, newurl):
+        validate_wheel_url(newurl)
+        return super().redirect_request(request, fp, code, message, headers, newurl)
+
+
+def locked_graph(lock):
+    packages = {package["name"]: package for package in lock["package"]}
+    require(len(packages) == len(lock["package"]), "duplicate locked package names")
+    project = packages.pop("shift-manager")
+    require(project["source"] == {"virtual": "."}, "unexpected project source")
+    groups = project["dev-dependencies"]
+    require(set(groups) == {"dev"}, "unreviewed dependency groups")
+    runtime = closure(packages, project["dependencies"], linux=True)
+    dev = closure(packages, groups["dev"], linux=True) - runtime
+    return packages, runtime, dev
+
+
+def selected_wheel(package):
+    # main() verifies that this package is byte-for-byte unchanged from the
+    # trusted base lock before this dependency is imported.
+    from packaging.tags import sys_tags
+    from packaging.utils import canonicalize_name, parse_wheel_filename
+
+    supported = set(sys_tags())
+    matches = []
+    for artifact in package.get("wheels", []):
+        url = artifact.get("url")
+        validate_wheel_url(url)
+        filename = PurePosixPath(urllib.parse.urlsplit(url).path).name
+        name, version, _, tags = parse_wheel_filename(filename)
+        require(canonicalize_name(name) == canonicalize_name(package["name"]), "wheel name differs")
+        require(str(version) == package["version"], "wheel version differs")
+        digest = artifact.get("hash", "")
+        require(re.fullmatch(r"sha256:[a-f0-9]{64}", digest), "invalid locked wheel hash")
+        if supported.intersection(tags):
+            matches.append({"url": url, "hash": digest})
+    return matches[0] if matches else None
+
+
+def download_wheel(artifact, *, opener=None):
+    validate_wheel_url(artifact["url"])
+    opener = opener or urllib.request.build_opener(WheelRedirects())
+    with opener.open(artifact["url"], timeout=60) as response:
+        validate_wheel_url(response.geturl())
+        data = response.read(MAX_WHEEL_BYTES + 1)
+    require(len(data) <= MAX_WHEEL_BYTES, "wheel exceeds size limit")
+    require(
+        "sha256:" + hashlib.sha256(data).hexdigest() == artifact["hash"],
+        "wheel hash differs from uv.lock",
+    )
+    return data
+
+
+def notice_name(path):
+    name = path.name.lower()
+    return name.startswith(
+        ("license", "copying", "notice", "authors", "copyright")
+    ) or name.startswith("third-party")
+
+
+def inspect_wheel(data, package):
+    from packaging.utils import canonicalize_name
+
+    result = {"metadata": None, "notices": {}}
+    with zipfile.ZipFile(io.BytesIO(data)) as wheel:
+        entries = wheel.infolist()
+        require(len(entries) <= MAX_WHEEL_ENTRIES, "wheel has too many entries")
+        require(
+            sum(entry.file_size for entry in entries) <= MAX_WHEEL_UNPACKED,
+            "wheel expands beyond size limit",
+        )
+        members = {}
+        for entry in entries:
+            path = PurePosixPath(entry.filename)
+            require(not path.is_absolute() and ".." not in path.parts, "unsafe wheel member path")
+            require(entry.file_size <= MAX_MEMBER_BYTES, "wheel member exceeds size limit")
+            require(not stat.S_ISLNK(entry.external_attr >> 16), "wheel contains a symbolic link")
+            if not entry.is_dir():
+                require(entry.filename not in members, "wheel contains a duplicate member")
+                members[entry.filename] = entry
+        metadata_paths = [name for name in members if name.endswith(".dist-info/METADATA")]
+        require(len(metadata_paths) == 1, "missing or ambiguous wheel metadata")
+        raw_metadata = wheel.read(members[metadata_paths[0]])
+        require(len(raw_metadata) <= 2 * 1024 * 1024, "wheel metadata exceeds size limit")
+        message = email.message_from_bytes(raw_metadata)
+        require(
+            canonicalize_name(message.get("Name", "")) == canonicalize_name(package["name"]),
+            "metadata name differs",
+        )
+        require(message.get("Version") == package["version"], "metadata version differs")
+        declared_files = message.get_all("License-File", [])
+        result["metadata"] = {
+            "name": message.get("Name"),
+            "version": message.get("Version"),
+            "expression": message.get("License-Expression"),
+            "license": message.get("License"),
+            "classifiers": [
+                value
+                for value in message.get_all("Classifier", [])
+                if value.startswith("License ::")
+            ],
+            "license_files": declared_files,
+        }
+        for name, entry in sorted(members.items()):
+            path = PurePosixPath(name)
+            if notice_name(path):
+                content = wheel.read(entry)
+                result["notices"][name] = {
+                    "sha256": hashlib.sha256(content).hexdigest(),
+                    "content": content,
+                }
+        result["missing_declared_files"] = [
+            declared
+            for declared in declared_files
+            if not any(
+                name.endswith("/" + declared) or name == declared for name in result["notices"]
+            )
+        ]
+    return result
+
+
+def package_record(name, package, scope, policy, output_dir, side, cache):
+    if package is None:
+        return None
+    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name), "invalid package name")
+    wheels = package.get("wheels", [])
+    if package.get("source") != {"registry": PYPI}:
+        return {
+            "name": name,
+            "version": package.get("version"),
+            "scope": scope,
+            "source": package.get("source"),
+            "locked_wheels": wheels,
+            "reviewed_policy": policy,
+            "evidence_status": "blocked_unapproved_source",
+            "notice_files": {},
+            "missing_declared_files": [],
+        }
+    if scope is None:
+        return {
+            "name": name,
+            "version": package.get("version"),
+            "scope": None,
+            "source": package.get("source"),
+            "locked_wheels": wheels,
+            "reviewed_policy": policy,
+            "evidence_status": "not_installed_in_linux_graph",
+            "notice_files": {},
+            "missing_declared_files": [],
+        }
+    wheel_ref = selected_wheel(package)
+    if wheel_ref is None:
+        return {
+            "name": name,
+            "version": package.get("version"),
+            "scope": scope,
+            "source": package.get("source"),
+            "locked_wheels": wheels,
+            "reviewed_policy": policy,
+            "evidence_status": "no_compatible_locked_wheel",
+            "notice_files": {},
+            "missing_declared_files": [],
+        }
+    cache_key = (wheel_ref["url"], wheel_ref["hash"])
+    inspected = cache.get(cache_key)
+    if inspected is None:
+        inspected = inspect_wheel(download_wheel(wheel_ref), package)
+        cache[cache_key] = inspected
+    output_files = {}
+    for wheel_path, item in sorted(inspected["notices"].items()):
+        rel = PurePosixPath("packages", name, package["version"], side, wheel_path)
+        require(not rel.is_absolute() and ".." not in rel.parts, "unsafe evidence path")
+        target = output_dir.joinpath(*rel.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(item["content"])
+        output_files[wheel_path] = {"sha256": item["sha256"], "artifact_path": rel.as_posix()}
+    return {
+        "name": name,
+        "version": package["version"],
+        "scope": scope,
+        "source": package["source"],
+        "wheel": wheel_ref,
+        "wheel_metadata": inspected["metadata"],
+        "reviewed_policy": policy,
+        "notice_files": output_files,
+        "missing_declared_files": inspected["missing_declared_files"],
+        "evidence_status": "wheel_inspected",
+    }
+
+
+def changed_packages(base_lock, candidate_lock, base_policy, candidate_policy):
+    base_packages, base_runtime, base_dev = locked_graph(base_lock)
+    candidate_packages, candidate_runtime, candidate_dev = locked_graph(candidate_lock)
+    base_scopes = {name: "runtime" for name in base_runtime} | {name: "dev" for name in base_dev}
+    candidate_scopes = {name: "runtime" for name in candidate_runtime} | {
+        name: "dev" for name in candidate_dev
+    }
+    base_reviewed = {item["name"]: item for item in base_policy["packages"]}
+    candidate_reviewed = {item["name"]: item for item in candidate_policy["packages"]}
+    names = sorted(
+        set(base_packages) | set(candidate_packages) | set(base_reviewed) | set(candidate_reviewed)
+    )
+    changed = []
+    for name in names:
+        before, after = base_packages.get(name), candidate_packages.get(name)
+        before_policy, after_policy = base_reviewed.get(name), candidate_reviewed.get(name)
+        before_scope, after_scope = base_scopes.get(name), candidate_scopes.get(name)
+        if (before, before_scope, before_policy) != (after, after_scope, after_policy):
+            changed.append(
+                (name, before, after, before_scope, after_scope, before_policy, after_policy)
+            )
+    return changed
+
+
+def compare_notices(before, after):
+    old = before["notice_files"] if before else {}
+    new = after["notice_files"] if after else {}
+    added, removed, modified = [], [], []
+    for path in sorted(set(old) | set(new)):
+        if path not in old:
+            added.append(path)
+        elif path not in new:
+            removed.append(path)
+        elif old[path]["sha256"] != new[path]["sha256"]:
+            modified.append(path)
+    return {"added": added, "removed": removed, "modified": modified}
+
+
+def create_report(
+    base_lock, candidate_lock, base_policy, candidate_policy, output_dir, base_sha, head_sha
+):
+    cache = {}
+    changes = []
+    for name, old_pkg, new_pkg, old_scope, new_scope, old_policy, new_policy in changed_packages(
+        base_lock, candidate_lock, base_policy, candidate_policy
+    ):
+        old_record = package_record(name, old_pkg, old_scope, old_policy, output_dir, "base", cache)
+        if old_pkg == new_pkg and old_scope == new_scope and old_policy == new_policy:
+            new_record = old_record
+        else:
+            new_record = package_record(
+                name, new_pkg, new_scope, new_policy, output_dir, "candidate", cache
+            )
+        changes.append(
+            {
+                "name": name,
+                "base": old_record,
+                "candidate": new_record,
+                "scope_changed": old_scope != new_scope,
+                "policy_changed": old_policy != new_policy,
+                "version_changed": (old_pkg or {}).get("version") != (new_pkg or {}).get("version"),
+                "source_changed": (old_pkg or {}).get("source") != (new_pkg or {}).get("source"),
+                "metadata_changed": (old_record or {}).get("wheel_metadata")
+                != (new_record or {}).get("wheel_metadata"),
+                "notice_diff": compare_notices(old_record, new_record),
+                "human_review_required": True,
+            }
+        )
+    policy_delta = {
+        "allowed_expressions_changed": base_policy.get("allowed_expressions")
+        != candidate_policy.get("allowed_expressions"),
+        "other_policy_fields_changed": {
+            key: {"base": value, "candidate": candidate_policy.get(key)}
+            for key, value in base_policy.items()
+            if key != "packages" and value != candidate_policy.get(key)
+        },
+    }
+    has_policy_delta = policy_delta["allowed_expressions_changed"] or bool(
+        policy_delta["other_policy_fields_changed"]
+    )
+    if not changes and not has_policy_delta:
+        return None
+    report = {
+        "schema_version": 1,
+        "base_sha": base_sha,
+        "candidate_sha": head_sha,
+        "evidence_only": True,
+        "legal_approval": False,
+        "policy_delta": policy_delta,
+        "changes": changes,
+    }
+    output_dir.mkdir(parents=True, exist_ok=True)
+    report_path = output_dir / "evidence.json"
+    report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return report_path
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def read_lock(path):
+    return tomllib.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def verify_wheel_selector(base_lock):
+    """Use only the trusted base lock's packaging version for wheel selection."""
+    base = {item["name"]: item for item in base_lock["package"]}.get("packaging")
+    require(base is not None, "trusted packaging selector is missing")
+    from importlib import metadata
+
+    require(
+        metadata.version("packaging") == base["version"],
+        "installed packaging selector differs from base lock",
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-lock", required=True, type=Path)
+    parser.add_argument("--candidate-lock", required=True, type=Path)
+    parser.add_argument("--base-policy", required=True, type=Path)
+    parser.add_argument("--candidate-policy", required=True, type=Path)
+    parser.add_argument("--base-sha", required=True)
+    parser.add_argument("--head-sha", required=True)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    args = parser.parse_args()
+    for value in (args.base_sha, args.head_sha):
+        require(re.fullmatch(r"[a-f0-9]{40}", value), "invalid commit SHA")
+    base_lock = read_lock(args.base_lock)
+    candidate_lock = read_lock(args.candidate_lock)
+    verify_wheel_selector(base_lock)
+    report = create_report(
+        base_lock,
+        candidate_lock,
+        read_json(args.base_policy),
+        read_json(args.candidate_policy),
+        args.output_dir,
+        args.base_sha,
+        args.head_sha,
+    )
+    if report is None:
+        print("No dependency or license policy changes; no evidence artifact generated")
+    else:
+        print(f"Read-only dependency license evidence: {report}")
+
+
+if __name__ == "__main__":
+    main()

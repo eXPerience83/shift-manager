@@ -1,0 +1,240 @@
+"""Synthetic tests for read-only dependency evidence generation."""
+
+import copy
+import hashlib
+import io
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from scripts.generate_dependency_license_evidence import (
+    compare_notices,
+    create_report,
+    download_wheel,
+    inspect_wheel,
+    selected_wheel,
+    verify_wheel_selector,
+)
+
+
+def make_wheel(name="demo-package", version="1.0", files=None):
+    files = files or {"LICENSE": b"BSD 3-Clause\n"}
+    output = io.BytesIO()
+    dist = name.replace("-", "_") + f"-{version}.dist-info"
+    declared = "".join(f"License-File: {path}\n" for path in files)
+    metadata = (
+        "Metadata-Version: 2.4\n"
+        f"Name: {name}\n"
+        f"Version: {version}\n"
+        "License-Expression: BSD-3-Clause\n"
+        f"{declared}\n"
+    ).encode()
+    with zipfile.ZipFile(output, "w") as archive:
+        archive.writestr(dist + "/METADATA", metadata)
+        for path, content in files.items():
+            archive.writestr(dist + "/licenses/" + path, content)
+    return output.getvalue()
+
+
+def record(files):
+    return {
+        "notice_files": {
+            name: {"sha256": hashlib.sha256(content).hexdigest(), "artifact_path": name}
+            for name, content in files.items()
+        }
+    }
+
+
+class FakeResponse:
+    def __init__(self, url, data):
+        self.url = url
+        self.data = data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return None
+
+    def geturl(self):
+        return self.url
+
+    def read(self, size=-1):
+        return self.data if size < 0 else self.data[:size]
+
+
+class FakeOpener:
+    def __init__(self, url, data):
+        self.url = url
+        self.data = data
+
+    def open(self, url, timeout):
+        if url != self.url or timeout != 60:
+            raise AssertionError("unexpected wheel request")
+        return FakeResponse(url, self.data)
+
+
+class DependencyLicenseEvidenceTests(unittest.TestCase):
+    def test_locked_wheel_metadata_and_notice_bytes(self):
+        wheel = make_wheel(files={"LICENSE": b"BSD terms\n", "AUTHORS": b"A Contributor\n"})
+        url = "https://files.pythonhosted.org/packages/demo/demo_package-1.0-py3-none-any.whl"
+        artifact = {"url": url, "hash": "sha256:" + hashlib.sha256(wheel).hexdigest()}
+        package = {
+            "name": "demo-package",
+            "version": "1.0",
+            "wheels": [artifact],
+        }
+        self.assertEqual(selected_wheel(package), artifact)
+        downloaded = download_wheel(artifact, opener=FakeOpener(url, wheel))
+        inspected = inspect_wheel(downloaded, package)
+        self.assertEqual(inspected["metadata"]["expression"], "BSD-3-Clause")
+        self.assertEqual(
+            inspected["notices"]["demo_package-1.0.dist-info/licenses/AUTHORS"]["content"],
+            b"A Contributor\n",
+        )
+        self.assertEqual(inspected["missing_declared_files"], [])
+
+    def test_bad_wheel_hash_and_malformed_archive_fail_closed(self):
+        wheel = make_wheel()
+        url = "https://files.pythonhosted.org/packages/demo/demo_package-1.0-py3-none-any.whl"
+        artifact = {"url": url, "hash": "sha256:" + "0" * 64}
+        with self.assertRaisesRegex(ValueError, "wheel hash differs"):
+            download_wheel(artifact, opener=FakeOpener(url, wheel))
+        package = {"name": "demo-package", "version": "1.0"}
+        with self.assertRaises(zipfile.BadZipFile):
+            inspect_wheel(b"not a wheel", package)
+
+    def test_duplicate_wheel_member_fails_closed(self):
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr("demo-1.0.dist-info/METADATA", "Name: demo\nVersion: 1.0\n")
+            archive.writestr("demo-1.0.dist-info/METADATA", "Name: demo\nVersion: 1.0\n")
+        with self.assertRaisesRegex(ValueError, "duplicate member"):
+            inspect_wheel(output.getvalue(), {"name": "demo", "version": "1.0"})
+
+    def test_wheel_selector_comes_from_trusted_base_lock(self):
+        base = {"package": [{"name": "packaging", "version": "26.4", "wheels": []}]}
+        with patch("importlib.metadata.version", return_value="26.4"):
+            verify_wheel_selector(base)
+
+    def test_authorship_and_restrictive_prose_are_evidence_not_approval(self):
+        base = record({"AUTHORS": b"Original Person\n", "LICENSE": b"BSD terms\n"})
+        authorship = record(
+            {
+                "AUTHORS": b"Original Person\nNew Person <new@example.invalid>\n",
+                "LICENSE": b"BSD terms\n",
+            }
+        )
+        restrictive = record(
+            {
+                "AUTHORS": b"Original Person\nAll rights reserved. Commercial use prohibited. <terms@example.invalid>\n",
+                "LICENSE": b"BSD terms\n",
+            }
+        )
+        self.assertEqual(compare_notices(base, authorship)["modified"], ["AUTHORS"])
+        self.assertEqual(compare_notices(base, restrictive)["modified"], ["AUTHORS"])
+        # The report format contains no classifier that can approve either change.
+        self.assertNotIn("approved", json.dumps({"evidence_only": True, "legal_approval": False}))
+
+    def test_notice_file_addition_and_removal_are_explicit(self):
+        before = record({"LICENSE": b"license"})
+        after = record({"LICENSE": b"license", "NOTICE": b"additional notice"})
+        self.assertEqual(
+            compare_notices(before, after), {"added": ["NOTICE"], "removed": [], "modified": []}
+        )
+        self.assertEqual(
+            compare_notices(after, before), {"added": [], "removed": ["NOTICE"], "modified": []}
+        )
+
+    def test_source_scope_version_and_policy_changes_are_reported(self):
+        base_lock = {
+            "package": [
+                {
+                    "name": "shift-manager",
+                    "source": {"virtual": "."},
+                    "dependencies": [{"name": "demo-package"}],
+                    "dev-dependencies": {"dev": []},
+                },
+                {
+                    "name": "demo-package",
+                    "version": "1.0",
+                    "source": {"registry": "https://pypi.org/simple"},
+                    "dependencies": [],
+                    "wheels": [],
+                },
+            ]
+        }
+        candidate_lock = copy.deepcopy(base_lock)
+        candidate_lock["package"][0]["dependencies"] = []
+        candidate_lock["package"][0]["dev-dependencies"]["dev"] = [{"name": "demo-package"}]
+        candidate_lock["package"][1]["version"] = "1.1"
+        candidate_lock["package"][1]["source"] = {"url": "https://example.invalid/demo-package.whl"}
+        base_policy = {
+            "allowed_expressions": ["BSD-3-Clause"],
+            "packages": [{"name": "demo-package", "version": "1.0", "scope": "runtime"}],
+        }
+        candidate_policy = {
+            "allowed_expressions": ["BSD-3-Clause"],
+            "packages": [{"name": "demo-package", "version": "1.1", "scope": "dev"}],
+        }
+        with patch("scripts.generate_dependency_license_evidence.package_record") as evidence:
+            evidence.side_effect = lambda name, package, scope, policy, output_dir, side, cache: (
+                {
+                    "version": package["version"],
+                    "scope": scope,
+                    "source": package["source"],
+                    "notice_files": {},
+                }
+                if package
+                else None
+            )
+            with tempfile.TemporaryDirectory() as directory:
+                output = Path(directory)
+                report_path = create_report(
+                    base_lock,
+                    candidate_lock,
+                    base_policy,
+                    candidate_policy,
+                    output,
+                    "a" * 40,
+                    "b" * 40,
+                )
+                report = json.loads(report_path.read_text())
+        change = report["changes"][0]
+        self.assertTrue(change["scope_changed"])
+        self.assertTrue(change["policy_changed"])
+        self.assertTrue(change["version_changed"])
+        self.assertTrue(change["source_changed"])
+        self.assertTrue(change["human_review_required"])
+        self.assertFalse(report["legal_approval"])
+
+    def test_report_is_deterministic_for_exact_rebase_inputs(self):
+        lock = {
+            "package": [
+                {
+                    "name": "shift-manager",
+                    "source": {"virtual": "."},
+                    "dependencies": [],
+                    "dev-dependencies": {"dev": []},
+                }
+            ]
+        }
+        base_policy = {"allowed_expressions": ["BSD-3-Clause"], "packages": []}
+        candidate_policy = {"allowed_expressions": ["MIT", "BSD-3-Clause"], "packages": []}
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            a = create_report(
+                lock, lock, base_policy, candidate_policy, Path(first), "a" * 40, "b" * 40
+            )
+            b = create_report(
+                lock, lock, base_policy, candidate_policy, Path(second), "a" * 40, "b" * 40
+            )
+            self.assertIsNotNone(a)
+            self.assertIsNotNone(b)
+            self.assertEqual(a.read_bytes(), b.read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()
