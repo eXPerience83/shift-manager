@@ -34,6 +34,13 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def read_member(wheel, entry, limit, message="wheel member exceeds size limit"):
+    with wheel.open(entry) as stream:
+        content = stream.read(limit + 1)
+    require(len(content) <= limit, message)
+    return content
+
+
 def validate_wheel_url(url):
     parsed = urllib.parse.urlsplit(url)
     require(
@@ -156,8 +163,13 @@ def inspect_wheel(data, package):
         metadata_root = PurePosixPath(metadata_paths[0]).parent
         require(len(metadata_root.parts) == 1, "wheel metadata must have a top-level root")
         result["dist_info_root"] = metadata_root.as_posix()
-        raw_metadata = wheel.read(members[metadata_paths[0]])
-        require(len(raw_metadata) <= 2 * 1024 * 1024, "wheel metadata exceeds size limit")
+        raw_metadata = read_member(
+            wheel,
+            members[metadata_paths[0]],
+            2 * 1024 * 1024,
+            "wheel metadata exceeds size limit",
+        )
+        total_read = len(raw_metadata)
         message = email.message_from_bytes(raw_metadata)
         require(
             canonicalize_name(message.get("Name", "")) == canonicalize_name(package["name"]),
@@ -199,7 +211,15 @@ def inspect_wheel(data, package):
         for name, entry in sorted(members.items()):
             path = PurePosixPath(name)
             if notice_name(path) or path.as_posix() in declared_paths:
-                content = wheel.read(entry)
+                remaining = MAX_WHEEL_UNPACKED - total_read
+                require(remaining >= 0, "wheel unpacked members exceed total size limit")
+                content = read_member(
+                    wheel,
+                    entry,
+                    min(MAX_MEMBER_BYTES, remaining),
+                    "wheel unpacked members exceed total size limit",
+                )
+                total_read += len(content)
                 result["notices"][name] = {
                     "sha256": hashlib.sha256(content).hexdigest(),
                     "content": content,
@@ -436,6 +456,8 @@ def create_report(
                 "name": name,
                 "base": old_record,
                 "candidate": new_record,
+                "base_policy": old_policy,
+                "candidate_policy": new_policy,
                 "scope_changed": old_scope != new_scope,
                 "linux_installation_scope_changed": old_linux_scope != new_linux_scope,
                 "policy_changed": old_policy != new_policy,

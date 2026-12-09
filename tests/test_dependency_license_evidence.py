@@ -16,6 +16,8 @@ from scripts.generate_dependency_license_evidence import (
     download_wheel,
     inspect_wheel,
     license_metadata,
+    package_record,
+    read_member,
     selected_wheel,
     verify_wheel_selector,
 )
@@ -79,6 +81,32 @@ class FakeOpener:
 
 
 class DependencyLicenseEvidenceTests(unittest.TestCase):
+    def test_member_reads_are_bounded(self):
+        class TrackingStream(io.BytesIO):
+            def __init__(self, value):
+                super().__init__(value)
+                self.requested = []
+                self.bytes_read = 0
+
+            def read(self, size=-1):
+                self.requested.append(size)
+                content = super().read(size)
+                self.bytes_read += len(content)
+                return content
+
+        class Archive:
+            def __init__(self, stream):
+                self.stream = stream
+
+            def open(self, entry):
+                return self.stream
+
+        stream = TrackingStream(b"x" * 1000)
+        with self.assertRaisesRegex(ValueError, "wheel member exceeds size limit"):
+            read_member(Archive(stream), object(), 8)
+        self.assertEqual(stream.requested, [9])
+        self.assertEqual(stream.bytes_read, 9)
+
     def test_locked_wheel_metadata_and_notice_bytes(self):
         wheel = make_wheel(files={"LICENSE": b"BSD terms\n", "AUTHORS": b"A Contributor\n"})
         url = "https://files.pythonhosted.org/packages/demo/demo_package-1.0-py3-none-any.whl"
@@ -142,6 +170,38 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
         path = "demo_package-1.0.dist-info/licenses/./legal/TERMS.txt"
         self.assertEqual(inspected["notices"][path]["content"], b"BSD terms\n")
         self.assertEqual(inspected["missing_declared_files"], [])
+
+    def test_hidden_declared_notice_is_written_under_evidence_root(self):
+        wheel = make_wheel(files={".legal/TERMS.txt": b"BSD terms\n"})
+        inspected = inspect_wheel(wheel, {"name": "demo-package", "version": "1.0"})
+        url = "https://files.pythonhosted.org/packages/demo/demo_package-1.0-py3-none-any.whl"
+        artifact = {"url": url, "hash": "sha256:" + "1" * 64}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            result = package_record(
+                "demo-package",
+                {
+                    "name": "demo-package",
+                    "version": "1.0",
+                    "source": {"registry": "https://pypi.org/simple"},
+                    "wheels": [artifact],
+                },
+                "dev",
+                "dev",
+                {},
+                output,
+                "candidate",
+                {(url, artifact["hash"]): inspected},
+            )
+            notice = result["notice_files"]["demo_package-1.0.dist-info/licenses/.legal/TERMS.txt"]
+            artifact_path = output / notice["artifact_path"]
+            self.assertTrue(artifact_path.is_file())
+            self.assertEqual(artifact_path.read_bytes(), b"BSD terms\n")
+            self.assertIn("/.legal/", notice["artifact_path"])
+
+    def test_workflow_upload_includes_hidden_notice_files(self):
+        workflow = Path(".github/workflows/dependency-license-evidence.yml").read_text()
+        self.assertIn("include-hidden-files: true", workflow)
 
     def test_wheel_selector_comes_from_trusted_base_lock(self):
         base = {"package": [{"name": "packaging", "version": "26.4", "wheels": []}]}
@@ -390,6 +450,37 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
             report["policy_delta"]["other_policy_fields_changed"]["new_field"],
             {"base": None, "candidate": True},
         )
+
+    def test_policy_change_without_locked_package_retains_both_entries(self):
+        lock = {
+            "package": [
+                {
+                    "name": "shift-manager",
+                    "source": {"virtual": "."},
+                    "dependencies": [],
+                    "dev-dependencies": {"dev": []},
+                }
+            ]
+        }
+        base_policy = {
+            "allowed_expressions": ["BSD-3-Clause"],
+            "packages": [{"name": "demo-package", "version": "1.0", "license": "BSD-3-Clause"}],
+        }
+        candidate_policy = {
+            "allowed_expressions": ["BSD-3-Clause"],
+            "packages": [{"name": "demo-package", "version": "2.0", "license": "MIT"}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            output = create_report(
+                lock, lock, base_policy, candidate_policy, Path(directory), "a" * 40, "b" * 40
+            )
+            report = json.loads(output.read_text())
+        change = report["changes"][0]
+        self.assertIsNone(change["base"])
+        self.assertIsNone(change["candidate"])
+        self.assertEqual(change["base_policy"], base_policy["packages"][0])
+        self.assertEqual(change["candidate_policy"], candidate_policy["packages"][0])
+        self.assertTrue(change["policy_changed"])
 
 
 if __name__ == "__main__":

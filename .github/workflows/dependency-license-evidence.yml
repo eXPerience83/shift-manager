@@ -77,5 +77,6 @@ jobs:
         with:
           name: dependency-license-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dependency-license-evidence/
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
