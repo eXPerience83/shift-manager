@@ -152,13 +152,13 @@ def change_password(request):
     if writing:
         # MFA/session validity can change while waiting for the user lock.
         current = (
-            User.objects.select_for_update(no_key=True)
-            .filter(pk=user.pk, is_active=True)
-            .first()
+            User.objects.select_for_update(no_key=True).filter(pk=user.pk, is_active=True).first()
         )
         if (
             current is None
-            or not constant_time_compare(current.get_session_auth_hash(), user.get_session_auth_hash())
+            or not constant_time_compare(
+                current.get_session_auth_hash(), user.get_session_auth_hash()
+            )
             or not _recent_password_factor(current, marker)
         ):
             return render(request, "accounts/change_password.html", status=403)
