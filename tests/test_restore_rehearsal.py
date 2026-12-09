@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import secrets
 import shutil
 import sys
@@ -379,7 +380,9 @@ def verify_restore(state):
             headers={"host": "localhost"},
         )
         assert replacement.status_code == 200
-        new_token = replacement.context["activation_url"].rsplit("#", 1)[1]
+        match = re.search(rb"/activate/#([A-Za-z0-9_-]{43})", replacement.content)
+        assert match is not None
+        new_token = match.group(1).decode("ascii")
         assert new_token != state["invite_token"]
         new_invitation = StaffInvitation.objects.get(user=invitee)
         assert not new_invitation.recovery_reissue and new_invitation.pk != marker.pk
