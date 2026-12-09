@@ -10,7 +10,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from scripts.check_dependency_licenses import candidate_inventory, check_installed, check_lock
+from scripts.check_dependency_licenses import (
+    candidate_inventory,
+    check_installed,
+    check_lock,
+    notice_hashes_for_version,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -125,3 +130,71 @@ class DependencyLicenseTests(unittest.TestCase):
             m.replace_header("License-Expression", "GPL-3.0-only")
             with self.assertRaisesRegex(ValueError, "metadata differs"):
                 check_installed(reviewed, {"example"}, [dist])
+
+    def test_exact_reviewed_notice_refresh(self):
+        entry = next(p for p in self.policy["packages"] if p["name"] == "django")
+        base = (ROOT / "third_party/notices/django/6.1.3/AUTHORS").read_bytes()
+        candidate = (ROOT / "third_party/notices/django/6.1.4/AUTHORS").read_bytes()
+        baseline = entry["notice_sha256"]
+        refreshed = entry["reviewed_notice_refreshes"]["6.1.4"]
+        self.assertEqual(hashlib.sha256(base).hexdigest(), baseline["AUTHORS"])
+        self.assertEqual(hashlib.sha256(candidate).hexdigest(), refreshed["AUTHORS"])
+        self.assertEqual(notice_hashes_for_version(entry, "6.1.3"), baseline)
+        self.assertEqual(notice_hashes_for_version(entry, "6.1.4"), refreshed)
+        self.assertEqual(notice_hashes_for_version(entry, "6.1.5"), baseline)
+
+        lock = copy.deepcopy(self.lock)
+        next(p for p in lock["package"] if p["name"] == "django")["version"] = "6.1.4"
+        reviewed, _, _ = check_lock(lock, self.policy)
+        self.assertEqual(reviewed["django"]["notice_sha256"], refreshed)
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "django-6.1.4.dist-info" / "licenses" / "AUTHORS"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(candidate)
+            m = Message()
+            m["Name"] = "django"
+            m["License-Expression"] = "BSD-3-Clause"
+            m["License-File"] = "AUTHORS"
+            dist = SimpleNamespace(
+                metadata=m,
+                version="6.1.4",
+                files=[path.relative_to(root)],
+                locate_file=lambda relative: root / relative,
+            )
+            # Isolate the installed notice comparison. The production graph also
+            # requires the unchanged LICENSE and LICENSE.python metadata/hashes.
+            reviewed = {
+                "django": {
+                    "version": "6.1.4",
+                    "metadata": {**entry["metadata"], "files": ["AUTHORS"]},
+                    "notice_sha256": {"AUTHORS": refreshed["AUTHORS"]},
+                }
+            }
+            check_installed(reviewed, {"django"}, [dist])
+            for changed in (
+                base,
+                candidate.replace(
+                    b"    <Please alphabetize new entries>\n",
+                    b"    All rights reserved. Commercial use prohibited. <terms@example.invalid>\n"
+                    b"    <Please alphabetize new entries>\n",
+                ),
+                candidate + b"Additional legal terms\n",
+            ):
+                with self.subTest(digest=hashlib.sha256(changed).hexdigest()):
+                    path.write_bytes(changed)
+                    with self.assertRaisesRegex(ValueError, "notice content differs"):
+                        check_installed(reviewed, {"django"}, [dist])
+
+    def test_invalid_notice_refresh_policy_fails_closed(self):
+        entry = next(p for p in self.policy["packages"] if p["name"] == "django")
+        for version, hashes in (
+            ("6.1.3", entry["notice_sha256"]),
+            ("6.1.4", {"AUTHORS": "a" * 64}),
+            ("6.1.4", {**entry["notice_sha256"], "AUTHORS": "invalid"}),
+        ):
+            with self.subTest(version=version, hashes=hashes):
+                invalid = {**entry, "reviewed_notice_refreshes": {version: hashes}}
+                with self.assertRaisesRegex(ValueError, "Invalid version-scoped notice refresh"):
+                    notice_hashes_for_version(invalid, "6.1.4")
