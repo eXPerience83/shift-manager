@@ -63,16 +63,16 @@
     "inventories": {
       "app": {
         "path": "image-platform-app.tsv",
-        "sha256": "32145b93af5a5c9e039e8a30aed740a8a3df7948b11ecb34d6ce0e184af0a9bb"
+        "sha256": "40d472f861a9f5c94368951738a9b437c6cdc67c54c510b087e1e665440d8a6d"
       },
       "db": {
         "path": "image-platform-db.tsv",
-        "sha256": "b56665912d3621f4fb656e727c46c754ca196871bbeeaaa96adfa040dede36a8"
+        "sha256": "301c92c2224d4bed5ea4b2b3e6318a876aa3c0befe7b4bb2a8902c29296fb810"
       }
     },
     "build_inputs": {
-      "Dockerfile": "e1ff0a604c9c00993b3be6af2f3841cace3e1ed8a263fd25177af5e8c9263d7a",
-      "docker/postgres.Dockerfile": "7567577ae8c54840ce29dd318f63ecc74c2ccff3460f8880114f61327b341f86",
+      "Dockerfile": "017c27f9f16fbf7fb9e53c67992c0d3a579a94954d27bf59eeae6568f5c91366",
+      "docker/postgres.Dockerfile": "d2be9819dda8da2ca82b276f73ff572443ef2961f606105ff7b8510cbc77daaa",
       "compose.yaml": "daeb9e51eab0359fc5e0855ec1d9e46b14624b40ef221ffd3f252072ebe6069f"
     }
   },

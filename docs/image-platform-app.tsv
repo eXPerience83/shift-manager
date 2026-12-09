@@ -27,8 +27,8 @@ libaudit1	1:4.0.2-2+deb13u1	amd64	audit	1:4.0.2-2+deb13u1	pkg:deb/debian/libaudi
 libblkid1	2.41.5-0+deb13u1	amd64	util-linux	2.41.5-0+deb13u1	pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8	Debian main
 libbsd0	0.12.2-2	amd64	libbsd	0.12.2-2	pkg:deb/debian/libbsd0@0.12.2-2?arch=amd64&distro=debian-13.8	Debian main
 libbz2-1.0	1.0.8-6	amd64	bzip2	1.0.8-6	pkg:deb/debian/libbz2-1.0@1.0.8-6?arch=amd64&distro=debian-13.8	Debian main
-libc-bin	2.41-12+deb13u5	amd64	glibc	2.41-12+deb13u5	pkg:deb/debian/libc-bin@2.41-12%2Bdeb13u5?arch=amd64&distro=debian-13.8	Debian main
-libc6	2.41-12+deb13u5	amd64	glibc	2.41-12+deb13u5	pkg:deb/debian/libc6@2.41-12%2Bdeb13u5?arch=amd64&distro=debian-13.8	Debian main
+libc-bin	2.41-12+deb13u6	amd64	glibc	2.41-12+deb13u6	pkg:deb/debian/libc-bin@2.41-12%2Bdeb13u6?arch=amd64&distro=debian-13.8	Debian main
+libc6	2.41-12+deb13u6	amd64	glibc	2.41-12+deb13u6	pkg:deb/debian/libc6@2.41-12%2Bdeb13u6?arch=amd64&distro=debian-13.8	Debian main
 libcap-ng0	0.8.5-4+b1	amd64	libcap-ng	0.8.5-4	pkg:deb/debian/libcap-ng0@0.8.5-4%2Bb1?arch=amd64&distro=debian-13.8	Debian main
 libcap2	1:2.75-10+deb13u1+b3	amd64	libcap2	1:2.75-10+deb13u1	pkg:deb/debian/libcap2@2.75-10%2Bdeb13u1%2Bb3?arch=amd64&distro=debian-13.8&epoch=1	Debian main
 libcom-err2	1.47.2-3+b12	amd64	e2fsprogs	1.47.2-3	pkg:deb/debian/libcom-err2@1.47.2-3%2Bb12?arch=amd64&distro=debian-13.8	Debian main
