@@ -126,9 +126,9 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
             inspect_wheel(output.getvalue(), {"name": "demo", "version": "1.0"})
 
     def test_declared_license_file_is_collected_without_notice_prefix(self):
-        wheel = make_wheel(files={"legal/TERMS.txt": b"BSD terms\n"})
+        wheel = make_wheel(files={"./legal/TERMS.txt": b"BSD terms\n"})
         inspected = inspect_wheel(wheel, {"name": "demo-package", "version": "1.0"})
-        path = "demo_package-1.0.dist-info/licenses/legal/TERMS.txt"
+        path = "demo_package-1.0.dist-info/licenses/./legal/TERMS.txt"
         self.assertEqual(inspected["notices"][path]["content"], b"BSD terms\n")
         self.assertEqual(inspected["missing_declared_files"], [])
 
@@ -198,15 +198,18 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
             "packages": [{"name": "demo-package", "version": "1.1", "scope": "dev"}],
         }
         with patch("scripts.generate_dependency_license_evidence.package_record") as evidence:
-            evidence.side_effect = lambda name, package, scope, policy, output_dir, side, cache: (
-                {
-                    "version": package["version"],
-                    "scope": scope,
-                    "source": package["source"],
-                    "notice_files": {},
-                }
-                if package
-                else None
+            evidence.side_effect = (
+                lambda name, package, scope, linux_scope, policy, output_dir, side, cache: (
+                    {
+                        "version": package["version"],
+                        "scope": scope,
+                        "linux_installation_scope": linux_scope,
+                        "source": package["source"],
+                        "notice_files": {},
+                    }
+                    if package
+                    else None
+                )
             )
             with tempfile.TemporaryDirectory() as directory:
                 output = Path(directory)
@@ -227,6 +230,61 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
         self.assertTrue(change["source_changed"])
         self.assertTrue(change["human_review_required"])
         self.assertFalse(report["legal_approval"])
+
+    def test_windows_only_dependency_scope_change_is_reported_without_linux_evidence(self):
+        base_lock = {
+            "package": [
+                {
+                    "name": "shift-manager",
+                    "source": {"virtual": "."},
+                    "dependencies": [],
+                    "dev-dependencies": {
+                        "dev": [{"name": "colorama", "marker": "sys_platform == 'win32'"}]
+                    },
+                },
+                {
+                    "name": "colorama",
+                    "version": "1.0",
+                    "source": {"registry": "https://pypi.org/simple"},
+                    "dependencies": [],
+                    "wheels": [],
+                },
+            ]
+        }
+        candidate_lock = copy.deepcopy(base_lock)
+        candidate_lock["package"][0]["dependencies"] = [
+            {"name": "colorama", "marker": "sys_platform == 'win32'"}
+        ]
+        candidate_lock["package"][0]["dev-dependencies"]["dev"] = []
+        policy = {
+            "allowed_expressions": ["BSD-3-Clause"],
+            "packages": [
+                {
+                    "name": "colorama",
+                    "version": "1.0",
+                    "scope": "dev",
+                    "license": "BSD-3-Clause",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = create_report(
+                base_lock,
+                candidate_lock,
+                policy,
+                policy,
+                Path(directory),
+                "a" * 40,
+                "b" * 40,
+            )
+            report = json.loads(report_path.read_text())
+        change = report["changes"][0]
+        self.assertTrue(change["scope_changed"])
+        self.assertFalse(change["linux_installation_scope_changed"])
+        self.assertFalse(change["policy_changed"])
+        self.assertEqual(change["candidate"]["scope"], "runtime")
+        self.assertIsNone(change["candidate"]["linux_installation_scope"])
+        self.assertEqual(change["candidate"]["evidence_status"], "not_installed_in_linux_graph")
 
     def test_report_is_deterministic_for_exact_rebase_inputs(self):
         lock = {

@@ -60,9 +60,11 @@ def locked_graph(lock):
     require(project["source"] == {"virtual": "."}, "unexpected project source")
     groups = project["dev-dependencies"]
     require(set(groups) == {"dev"}, "unreviewed dependency groups")
-    runtime = closure(packages, project["dependencies"], linux=True)
-    dev = closure(packages, groups["dev"], linux=True) - runtime
-    return packages, runtime, dev
+    runtime = closure(packages, project["dependencies"], linux=False)
+    dev = closure(packages, groups["dev"], linux=False) - runtime
+    linux_runtime = closure(packages, project["dependencies"], linux=True)
+    linux_dev = closure(packages, groups["dev"], linux=True) - linux_runtime
+    return packages, runtime, dev, linux_runtime, linux_dev
 
 
 def selected_wheel(package):
@@ -192,8 +194,8 @@ def inspect_wheel(data, package):
         for declared in declared_files:
             path = PurePosixPath(declared)
             locations = (
-                f"{metadata_root}/licenses/{declared}",
-                f"{metadata_root}/{declared}",
+                PurePosixPath(metadata_root, "licenses", path).as_posix(),
+                PurePosixPath(metadata_root, path).as_posix(),
             )
             matches = [name for name in locations if name in normalized_members]
             require(len(matches) <= 1, "ambiguous declared license file")
@@ -202,7 +204,7 @@ def inspect_wheel(data, package):
     return result
 
 
-def package_record(name, package, scope, policy, output_dir, side, cache):
+def package_record(name, package, scope, linux_scope, policy, output_dir, side, cache):
     if package is None:
         return None
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name), "invalid package name")
@@ -212,6 +214,7 @@ def package_record(name, package, scope, policy, output_dir, side, cache):
             "name": name,
             "version": package.get("version"),
             "scope": scope,
+            "linux_installation_scope": linux_scope,
             "source": package.get("source"),
             "locked_wheels": wheels,
             "reviewed_policy": policy,
@@ -219,11 +222,12 @@ def package_record(name, package, scope, policy, output_dir, side, cache):
             "notice_files": {},
             "missing_declared_files": [],
         }
-    if scope is None:
+    if linux_scope is None:
         return {
             "name": name,
             "version": package.get("version"),
-            "scope": None,
+            "scope": scope,
+            "linux_installation_scope": None,
             "source": package.get("source"),
             "locked_wheels": wheels,
             "reviewed_policy": policy,
@@ -237,6 +241,7 @@ def package_record(name, package, scope, policy, output_dir, side, cache):
             "name": name,
             "version": package.get("version"),
             "scope": scope,
+            "linux_installation_scope": linux_scope,
             "source": package.get("source"),
             "locked_wheels": wheels,
             "reviewed_policy": policy,
@@ -261,6 +266,7 @@ def package_record(name, package, scope, policy, output_dir, side, cache):
         "name": name,
         "version": package["version"],
         "scope": scope,
+        "linux_installation_scope": linux_scope,
         "source": package["source"],
         "wheel": wheel_ref,
         "wheel_metadata": inspected["metadata"],
@@ -273,11 +279,25 @@ def package_record(name, package, scope, policy, output_dir, side, cache):
 
 
 def changed_packages(base_lock, candidate_lock, base_policy, candidate_policy):
-    base_packages, base_runtime, base_dev = locked_graph(base_lock)
-    candidate_packages, candidate_runtime, candidate_dev = locked_graph(candidate_lock)
+    base_packages, base_runtime, base_dev, base_linux_runtime, base_linux_dev = locked_graph(
+        base_lock
+    )
+    (
+        candidate_packages,
+        candidate_runtime,
+        candidate_dev,
+        candidate_linux_runtime,
+        candidate_linux_dev,
+    ) = locked_graph(candidate_lock)
     base_scopes = {name: "runtime" for name in base_runtime} | {name: "dev" for name in base_dev}
     candidate_scopes = {name: "runtime" for name in candidate_runtime} | {
         name: "dev" for name in candidate_dev
+    }
+    base_linux_scopes = {name: "runtime" for name in base_linux_runtime} | {
+        name: "dev" for name in base_linux_dev
+    }
+    candidate_linux_scopes = {name: "runtime" for name in candidate_linux_runtime} | {
+        name: "dev" for name in candidate_linux_dev
     }
     base_reviewed = {item["name"]: item for item in base_policy["packages"]}
     candidate_reviewed = {item["name"]: item for item in candidate_policy["packages"]}
@@ -294,9 +314,28 @@ def changed_packages(base_lock, candidate_lock, base_policy, candidate_policy):
         before, after = base_packages.get(name), candidate_packages.get(name)
         before_policy, after_policy = base_reviewed.get(name), candidate_reviewed.get(name)
         before_scope, after_scope = base_scopes.get(name), candidate_scopes.get(name)
-        if (before, before_scope, before_policy) != (after, after_scope, after_policy):
+        before_linux_scope, after_linux_scope = (
+            base_linux_scopes.get(name),
+            candidate_linux_scopes.get(name),
+        )
+        if (before, before_scope, before_linux_scope, before_policy) != (
+            after,
+            after_scope,
+            after_linux_scope,
+            after_policy,
+        ):
             changed.append(
-                (name, before, after, before_scope, after_scope, before_policy, after_policy)
+                (
+                    name,
+                    before,
+                    after,
+                    before_scope,
+                    after_scope,
+                    before_linux_scope,
+                    after_linux_scope,
+                    before_policy,
+                    after_policy,
+                )
             )
     return changed
 
@@ -344,15 +383,37 @@ def create_report(
 ):
     cache = {}
     changes = []
-    for name, old_pkg, new_pkg, old_scope, new_scope, old_policy, new_policy in changed_packages(
-        base_lock, candidate_lock, base_policy, candidate_policy
-    ):
-        old_record = package_record(name, old_pkg, old_scope, old_policy, output_dir, "base", cache)
-        if old_pkg == new_pkg and old_scope == new_scope and old_policy == new_policy:
+    for (
+        name,
+        old_pkg,
+        new_pkg,
+        old_scope,
+        new_scope,
+        old_linux_scope,
+        new_linux_scope,
+        old_policy,
+        new_policy,
+    ) in changed_packages(base_lock, candidate_lock, base_policy, candidate_policy):
+        old_record = package_record(
+            name, old_pkg, old_scope, old_linux_scope, old_policy, output_dir, "base", cache
+        )
+        if (
+            old_pkg == new_pkg
+            and old_scope == new_scope
+            and old_linux_scope == new_linux_scope
+            and old_policy == new_policy
+        ):
             new_record = old_record
         else:
             new_record = package_record(
-                name, new_pkg, new_scope, new_policy, output_dir, "candidate", cache
+                name,
+                new_pkg,
+                new_scope,
+                new_linux_scope,
+                new_policy,
+                output_dir,
+                "candidate",
+                cache,
             )
         changes.append(
             {
@@ -360,6 +421,7 @@ def create_report(
                 "base": old_record,
                 "candidate": new_record,
                 "scope_changed": old_scope != new_scope,
+                "linux_installation_scope_changed": old_linux_scope != new_linux_scope,
                 "policy_changed": old_policy != new_policy,
                 "version_changed": (old_pkg or {}).get("version") != (new_pkg or {}).get("version"),
                 "source_changed": (old_pkg or {}).get("source") != (new_pkg or {}).get("source"),
