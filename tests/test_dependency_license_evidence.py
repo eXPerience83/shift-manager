@@ -15,6 +15,7 @@ from scripts.generate_dependency_license_evidence import (
     create_report,
     download_wheel,
     inspect_wheel,
+    license_metadata,
     selected_wheel,
     verify_wheel_selector,
 )
@@ -234,6 +235,79 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
             self.assertIsNotNone(a)
             self.assertIsNotNone(b)
             self.assertEqual(a.read_bytes(), b.read_bytes())
+
+
+    def test_notice_comparison_ignores_only_verified_versioned_metadata_root(self):
+        before = record(
+            {
+                "demo-1.0.dist-info/licenses/LICENSE": b"same license",
+                "demo-1.0.dist-info/licenses/AUTHORS": b"old",
+            }
+        )
+        after = record(
+            {
+                "demo-1.1.dist-info/licenses/LICENSE": b"same license",
+                "demo-1.1.dist-info/licenses/AUTHORS": b"new",
+            }
+        )
+        before["dist_info_root"] = "demo-1.0.dist-info"
+        after["dist_info_root"] = "demo-1.1.dist-info"
+        self.assertEqual(
+            compare_notices(before, after),
+            {"added": [], "removed": [], "modified": [".dist-info/licenses/AUTHORS"]},
+        )
+        self.assertIn("demo-1.0.dist-info/licenses/LICENSE", before["notice_files"])
+        before["wheel_metadata"] = {"name": "demo", "version": "1.0", "expression": "MIT"}
+        after["wheel_metadata"] = {"name": "demo", "version": "1.1", "expression": "MIT"}
+        self.assertEqual(license_metadata(before), license_metadata(after))
+        after["wheel_metadata"]["expression"] = "GPL-3.0-only"
+        self.assertNotEqual(license_metadata(before), license_metadata(after))
+
+    def test_wheel_selector_ranks_tags_and_rejects_ambiguous_best(self):
+        from packaging.tags import Tag
+
+        prefix = "https://files.pythonhosted.org/packages/demo/"
+        generic = {
+            "url": prefix + "demo_package-1.0-py3-none-any.whl",
+            "hash": "sha256:" + "1" * 64,
+        }
+        specific = {
+            "url": prefix + "demo_package-1.0-cp315-cp315-manylinux_2_28_x86_64.whl",
+            "hash": "sha256:" + "2" * 64,
+        }
+        package = {"name": "demo-package", "version": "1.0", "wheels": [generic, specific]}
+        tags = [Tag("cp315", "cp315", "manylinux_2_28_x86_64"), Tag("py3", "none", "any")]
+        with patch("packaging.tags.sys_tags", return_value=iter(tags)):
+            self.assertEqual(selected_wheel(package), specific)
+        package["wheels"].append({**specific, "hash": "sha256:" + "3" * 64})
+        with (
+            patch("packaging.tags.sys_tags", return_value=iter(tags)),
+            self.assertRaisesRegex(ValueError, "ambiguous best compatible locked wheel"),
+        ):
+            selected_wheel(package)
+
+    def test_new_policy_fields_are_reported(self):
+        lock = {
+            "package": [
+                {
+                    "name": "shift-manager",
+                    "source": {"virtual": "."},
+                    "dependencies": [],
+                    "dev-dependencies": {"dev": []},
+                }
+            ]
+        }
+        base = {"allowed_expressions": ["MIT"], "packages": []}
+        candidate = {**base, "new_field": True}
+        with tempfile.TemporaryDirectory() as directory:
+            result = create_report(
+                lock, lock, base, candidate, Path(directory), "a" * 40, "b" * 40
+            )
+            report = json.loads(result.read_text())
+        self.assertEqual(
+            report["policy_delta"]["other_policy_fields_changed"]["new_field"],
+            {"base": None, "candidate": True},
+        )
 
 
 if __name__ == "__main__":

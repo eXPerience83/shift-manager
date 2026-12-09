@@ -2,6 +2,7 @@ name: Dependency license candidate evidence
 
 on:
   pull_request_target:
+    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/dependency-license-evidence.yml

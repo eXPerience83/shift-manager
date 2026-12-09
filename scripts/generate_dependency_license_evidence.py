@@ -71,7 +71,7 @@ def selected_wheel(package):
     from packaging.tags import sys_tags
     from packaging.utils import canonicalize_name, parse_wheel_filename
 
-    supported = set(sys_tags())
+    priority = {tag: index for index, tag in enumerate(sys_tags())}
     matches = []
     for artifact in package.get("wheels", []):
         url = artifact.get("url")
@@ -82,9 +82,15 @@ def selected_wheel(package):
         require(str(version) == package["version"], "wheel version differs")
         digest = artifact.get("hash", "")
         require(re.fullmatch(r"sha256:[a-f0-9]{64}", digest), "invalid locked wheel hash")
-        if supported.intersection(tags):
-            matches.append({"url": url, "hash": digest})
-    return matches[0] if matches else None
+        ranks = [priority[tag] for tag in tags if tag in priority]
+        if ranks:
+            matches.append((min(ranks), {"url": url, "hash": digest}))
+    if not matches:
+        return None
+    best = min(rank for rank, _ in matches)
+    selected = [artifact for rank, artifact in matches if rank == best]
+    require(len(selected) == 1, "ambiguous best compatible locked wheel")
+    return selected[0]
 
 
 def download_wheel(artifact, *, opener=None):
@@ -130,6 +136,9 @@ def inspect_wheel(data, package):
                 members[entry.filename] = entry
         metadata_paths = [name for name in members if name.endswith(".dist-info/METADATA")]
         require(len(metadata_paths) == 1, "missing or ambiguous wheel metadata")
+        metadata_root = PurePosixPath(metadata_paths[0]).parent
+        require(len(metadata_root.parts) == 1, "wheel metadata must have a top-level root")
+        result["dist_info_root"] = metadata_root.as_posix()
         raw_metadata = wheel.read(members[metadata_paths[0]])
         require(len(raw_metadata) <= 2 * 1024 * 1024, "wheel metadata exceeds size limit")
         message = email.message_from_bytes(raw_metadata)
@@ -159,13 +168,21 @@ def inspect_wheel(data, package):
                     "sha256": hashlib.sha256(content).hexdigest(),
                     "content": content,
                 }
-        result["missing_declared_files"] = [
-            declared
-            for declared in declared_files
-            if not any(
-                name.endswith("/" + declared) or name == declared for name in result["notices"]
+        result["missing_declared_files"] = []
+        for declared in declared_files:
+            path = PurePosixPath(declared)
+            require(
+                declared and not path.is_absolute() and ".." not in path.parts,
+                "unsafe declared license path",
             )
-        ]
+            locations = (
+                f"{metadata_root}/licenses/{declared}",
+                f"{metadata_root}/{declared}",
+            )
+            matches = [name for name in locations if name in result["notices"]]
+            require(len(matches) <= 1, "ambiguous declared license file")
+            if not matches:
+                result["missing_declared_files"].append(declared)
     return result
 
 
@@ -231,6 +248,7 @@ def package_record(name, package, scope, policy, output_dir, side, cache):
         "source": package["source"],
         "wheel": wheel_ref,
         "wheel_metadata": inspected["metadata"],
+        "dist_info_root": inspected["dist_info_root"],
         "reviewed_policy": policy,
         "notice_files": output_files,
         "missing_declared_files": inspected["missing_declared_files"],
@@ -247,6 +265,11 @@ def changed_packages(base_lock, candidate_lock, base_policy, candidate_policy):
     }
     base_reviewed = {item["name"]: item for item in base_policy["packages"]}
     candidate_reviewed = {item["name"]: item for item in candidate_policy["packages"]}
+    require(
+        len(base_reviewed) == len(base_policy["packages"])
+        and len(candidate_reviewed) == len(candidate_policy["packages"]),
+        "duplicate reviewed package names",
+    )
     names = sorted(
         set(base_packages) | set(candidate_packages) | set(base_reviewed) | set(candidate_reviewed)
     )
@@ -262,9 +285,33 @@ def changed_packages(base_lock, candidate_lock, base_policy, candidate_policy):
     return changed
 
 
+def notice_index(record):
+    if not record:
+        return {}
+    root = record.get("dist_info_root")
+    result = {}
+    for path, evidence in record["notice_files"].items():
+        # Keep raw paths and bytes in each record. Compare the stable path
+        # inside the verified metadata root, not its versioned directory name.
+        if root and path.startswith(root + "/"):
+            key = ".dist-info/" + path.removeprefix(root + "/")
+        else:
+            key = path
+        require(key not in result, "ambiguous normalized notice path")
+        result[key] = evidence
+    return result
+
+
+def license_metadata(record):
+    metadata = (record or {}).get("wheel_metadata")
+    if metadata is None:
+        return None
+    return {key: value for key, value in metadata.items() if key not in {"name", "version"}}
+
+
 def compare_notices(before, after):
-    old = before["notice_files"] if before else {}
-    new = after["notice_files"] if after else {}
+    old = notice_index(before)
+    new = notice_index(after)
     added, removed, modified = [], [], []
     for path in sorted(set(old) | set(new)):
         if path not in old:
@@ -300,8 +347,7 @@ def create_report(
                 "policy_changed": old_policy != new_policy,
                 "version_changed": (old_pkg or {}).get("version") != (new_pkg or {}).get("version"),
                 "source_changed": (old_pkg or {}).get("source") != (new_pkg or {}).get("source"),
-                "metadata_changed": (old_record or {}).get("wheel_metadata")
-                != (new_record or {}).get("wheel_metadata"),
+                "metadata_changed": license_metadata(old_record) != license_metadata(new_record),
                 "notice_diff": compare_notices(old_record, new_record),
                 "human_review_required": True,
             }
@@ -310,9 +356,14 @@ def create_report(
         "allowed_expressions_changed": base_policy.get("allowed_expressions")
         != candidate_policy.get("allowed_expressions"),
         "other_policy_fields_changed": {
-            key: {"base": value, "candidate": candidate_policy.get(key)}
-            for key, value in base_policy.items()
-            if key != "packages" and value != candidate_policy.get(key)
+            key: {"base": base_policy.get(key), "candidate": candidate_policy.get(key)}
+            for key in sorted(set(base_policy) | set(candidate_policy))
+            if key != "packages"
+            and (
+                key not in base_policy
+                or key not in candidate_policy
+                or base_policy[key] != candidate_policy[key]
+            )
         },
     }
     has_policy_delta = policy_delta["allowed_expressions_changed"] or bool(
