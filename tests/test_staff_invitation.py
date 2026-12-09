@@ -9,7 +9,6 @@ from unittest.mock import patch
 import pyotp
 import pytest
 from cryptography.fernet import Fernet
-from django.core.exceptions import PermissionDenied
 from django.db import close_old_connections, connection, connections
 from django.test import Client
 from django.urls import reverse
@@ -131,12 +130,12 @@ def test_invitation_rechecks_factor_after_authentication_middleware(store_and_is
     # Model the factor reset occurring after session middleware validated the old
     # marker but before the protected view acquired the issuer lock.
     with patch("shift_manager.accounts.sessions.session_factor_is_valid", return_value=True):
-        with pytest.raises(PermissionDenied):
-            client.post(
-                reverse("invite-agent", args=[store.pk]),
-                {"username": "synthetic-invitee"},
-                secure=True,
-            )
+        response = client.post(
+            reverse("invite-agent", args=[store.pk]),
+            {"username": "synthetic-invitee"},
+            secure=True,
+        )
+    assert response.status_code == 403
     assert not StaffInvitation.objects.exists()
 
 
