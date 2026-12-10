@@ -2,7 +2,9 @@
 
 from django import forms
 from django.contrib.auth import login, logout
-from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
+from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.utils.crypto import constant_time_compare
@@ -13,7 +15,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
 from shift_manager.accounts.factors import allow_password_attempt, mfa_configured, verify_factor
-from shift_manager.accounts.models import User
+from shift_manager.accounts.models import Factor, TrustedDevice, User
 from shift_manager.accounts.sessions import PENDING, VERIFIED, password_only_policy, session_time
 from shift_manager.accounts.trusted_devices import (
     DEVICE_COOKIE,
@@ -125,3 +127,65 @@ def factor(request):
 def sign_out(request):
     logout(request)
     return redirect("home")
+
+
+@never_cache
+@require_POST
+def reauthenticate_password_change(request):
+    # Session middleware may already have logged out an expired trusted-device session.
+    logout(request)
+    response = redirect("sign-in")
+    response.delete_cookie(DEVICE_COOKIE, path="/", samesite="Strict")
+    return response
+
+
+def _recent_password_factor(user, marker):
+    generation = marker.get("generation")
+    return (
+        generation
+        and 0 <= session_time() - marker["start"] < 300
+        and Factor.objects.filter(user=user, generation=generation).exists()
+    )
+
+
+@sensitive_post_parameters()
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def change_password(request):
+    writing = request.method == "POST"
+    user = request.user
+    marker = request.session.get(VERIFIED, {})
+    if not _recent_password_factor(user, marker):
+        return render(request, "accounts/change_password.html", status=403)
+    if writing:
+        # MFA/session validity can change while waiting for the user lock.
+        current = (
+            User.objects.select_for_update(no_key=True).filter(pk=user.pk, is_active=True).first()
+        )
+        if (
+            current is None
+            or not constant_time_compare(
+                current.get_session_auth_hash(), user.get_session_auth_hash()
+            )
+            or not _recent_password_factor(current, marker)
+        ):
+            return render(request, "accounts/change_password.html", status=403)
+        user = current
+    form = PasswordChangeForm(user, request.POST if writing else None)
+    if writing and form.is_valid():
+        if not _recent_password_factor(user, marker):
+            return render(request, "accounts/change_password.html", status=403)
+        form.save()
+        TrustedDevice.objects.filter(user=user).delete()
+        logout(request)
+        response = render(request, "accounts/change_password.html", {"changed": True})
+        response.delete_cookie(DEVICE_COOKIE, path="/", samesite="Strict")
+        return response
+    return render(
+        request,
+        "accounts/change_password.html",
+        {"form": form},
+        status=400 if writing else 200,
+    )

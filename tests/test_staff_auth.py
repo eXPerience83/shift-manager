@@ -14,7 +14,16 @@ from django.utils import timezone
 from django.views.debug import ExceptionReporter
 
 from shift_manager.accounts.factors import enroll, verify_factor
-from shift_manager.accounts.models import Factor, FactorEvent, RecoveryCode, User
+from shift_manager.accounts.models import (
+    Factor,
+    FactorEvent,
+    Location,
+    LocationGrant,
+    Organization,
+    RecoveryCode,
+    TrustedDevice,
+    User,
+)
 from shift_manager.accounts.sessions import (
     ABSOLUTE_SECONDS,
     IDLE_SECONDS,
@@ -22,6 +31,7 @@ from shift_manager.accounts.sessions import (
     VERIFIED,
     session_time,
 )
+from shift_manager.accounts.trusted_devices import DEVICE_COOKIE, new_device
 
 
 @pytest.fixture
@@ -298,3 +308,161 @@ def test_https_sign_in_accepts_same_origin_referrer_and_denies_another_origin(st
         headers={"X-CSRFToken": token, "Referer": "https://testserver/sign-in/"},
     )
     assert allowed.url == "/sign-in/verify/"
+
+
+@pytest.mark.django_db
+def test_password_change_requires_recent_mfa_and_revokes_existing_sessions(staff):
+    user, credential, _, recovery = staff
+    client, peer = Client(), Client()
+    for current, code in zip((client, peer), recovery, strict=False):
+        assert begin(current, staff).status_code == 302
+        assert factor(current, code, recovery=True).status_code == 302
+    route = "/password/change/"
+    replacement = secrets.token_urlsafe(24)
+    payload = {
+        "old_password": credential,
+        "new_password1": replacement,
+        "new_password2": replacement,
+    }
+    expired = client.session
+    marker = expired[VERIFIED]
+    expired[VERIFIED] = {**marker, "start": session_time() - 301}
+    expired.save()
+    assert client.post(route, payload, secure=True).status_code == 403
+    assert Client().post(route, payload, secure=True).url.startswith("/sign-in/")
+
+    expired[VERIFIED] = marker
+    expired.save()
+    page = client.get(route, secure=True, headers={"Accept-Language": "es"})
+    assert "Cambiar contraseña" in page.content.decode()
+    assert (
+        client.post(route, {**payload, "old_password": "incorrect"}, secure=True).status_code == 400
+    )
+    assert client.post(route, payload, secure=True).status_code == 200
+    user.refresh_from_db()
+    assert user.check_password(replacement)
+    assert SESSION_KEY not in client.session
+    assert peer.get(route, secure=True).url.startswith("/sign-in/")
+    assert SESSION_KEY not in peer.session
+
+
+@pytest.mark.django_db
+def test_password_change_rechecks_factor_age_after_user_lock(staff, monkeypatch):
+    user, credential, _, recovery = staff
+    client = Client()
+    assert begin(client, staff).status_code == 302
+    assert factor(client, recovery[0], recovery=True).status_code == 302
+    start = client.session[VERIFIED]["start"]
+    times = iter((start + 299, start + 300))
+    monkeypatch.setattr("shift_manager.accounts.views.session_time", lambda: next(times))
+    replacement = secrets.token_urlsafe(24)
+    response = client.post(
+        "/password/change/",
+        {"old_password": credential, "new_password1": replacement, "new_password2": replacement},
+        secure=True,
+    )
+    assert response.status_code == 403
+    user.refresh_from_db()
+    assert user.check_password(credential)
+
+
+@pytest.mark.django_db
+def test_password_change_revokes_real_trusted_device_and_denies_its_proof(staff):
+    user, credential, _, recovery = staff
+    organization = Organization.objects.create(
+        name="Synthetic organization", agent_trusted_device_days=7
+    )
+    store = Location.objects.create(organization=organization, name="Synthetic store")
+    LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.AGENT)
+    device, token = new_device(user, user.factor.generation)
+    remembered = Client()
+    remembered.cookies[DEVICE_COOKIE] = token
+    assert begin(remembered, staff).url == "/"
+    assert remembered.session[VERIFIED]["trusted_device"] == device.pk
+    replacement = secrets.token_urlsafe(24)
+    payload = {
+        "old_password": credential,
+        "new_password1": replacement,
+        "new_password2": replacement,
+    }
+    route = "/password/change/"
+    assert remembered.post(route, payload, secure=True).status_code == 403
+    expired_session = remembered.session
+    expired_session[VERIFIED] = {
+        **expired_session[VERIFIED],
+        "seen": session_time() - IDLE_SECONDS,
+    }
+    expired_session.save()
+    response = remembered.post("/password/change/reauthenticate/", secure=True)
+    assert response.url == "/sign-in/"
+    assert response.cookies[DEVICE_COOKIE]["max-age"] == 0
+    assert SESSION_KEY not in remembered.session
+    assert TrustedDevice.objects.filter(pk=device.pk).exists()
+    assert begin(remembered, staff).url == "/sign-in/verify/"
+    assert factor(remembered, recovery[0], recovery=True).status_code == 302
+    response = remembered.post(route, payload, secure=True)
+    assert response.status_code == 200
+    assert not TrustedDevice.objects.filter(user=user).exists()
+    assert response.cookies[DEVICE_COOKIE]["max-age"] == 0
+    assert remembered.get(route, secure=True).status_code == 302
+    assert SESSION_KEY not in remembered.session
+
+
+@pytest.mark.django_db
+def test_password_only_agent_cannot_bypass_recent_factor_for_password_change(staff):
+    _, credential, _, _ = staff
+    user = User.objects.create_user(username="synthetic-unenrolled", password=credential)
+    organization = Organization.objects.create(
+        name="Synthetic optional MFA", agent_mfa_required=False
+    )
+    store = Location.objects.create(organization=organization, name="Synthetic store")
+    LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.AGENT)
+    client = Client()
+    assert begin(client, (user, credential, None, None)).url == "/"
+    assert client.session[VERIFIED]["password_only_policy"]
+    replacement = secrets.token_urlsafe(24)
+    response = client.post(
+        "/password/change/",
+        {"old_password": credential, "new_password1": replacement, "new_password2": replacement},
+        secure=True,
+    )
+    assert response.status_code == 403
+    user.refresh_from_db()
+    assert user.check_password(credential)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_password_changes_cannot_overwrite_the_winner(staff):
+    assert connection.vendor == "postgresql"
+    user, credential, _, recovery = staff
+    clients = [Client(), Client()]
+    for client, code in zip(clients, recovery, strict=False):
+        assert begin(client, staff).status_code == 302
+        assert factor(client, code, recovery=True).status_code == 302
+    replacements = [secrets.token_urlsafe(24), secrets.token_urlsafe(24)]
+    ready = Barrier(2, timeout=10)
+
+    def change(index):
+        close_old_connections()
+        try:
+            ready.wait()
+            response = clients[index].post(
+                "/password/change/",
+                {
+                    "old_password": credential,
+                    "new_password1": replacements[index],
+                    "new_password2": replacements[index],
+                },
+                secure=True,
+            )
+            return response.status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(change, range(2)))
+    assert results.count(200) == 1
+    assert all(result in (200, 302, 403) for result in results)
+    user.refresh_from_db()
+    assert user.check_password(replacements[results.index(200)])
+    assert not user.check_password(credential)

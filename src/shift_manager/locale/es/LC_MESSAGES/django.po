@@ -897,3 +897,12 @@ msgstr "Ir a la fecha"
 
 msgid "Upcoming follow-ups"
 msgstr "Próximos seguimientos"
+
+msgid "Password changed. Sign in again with your new password."
+msgstr "Contraseña cambiada. Vuelve a iniciar sesión con tu nueva contraseña."
+
+msgid "Change password"
+msgstr "Cambiar contraseña"
+
+msgid "Sign in again with your second factor before changing your password."
+msgstr "Vuelve a iniciar sesión con tu segundo factor antes de cambiar la contraseña."
