@@ -131,6 +131,8 @@ Optional future capabilities only: store queue displays and customer self-ticket
 
 ## Future backlog (not MVP)
 
+- Additional reviewed language catalogs (#177): Valencian, Catalan, Basque and Galician. Aranese is not in the planned scope; a separately approved complete catalog may be considered later. Keep Spanish and English in the generic product. Validate actual Django/gettext locale codes and translations, compile complete reviewed catalogs, and test server selection, negotiation, fallback, forms/reports and PWA/offline strings before enabling each language. Not a demo or MVP blocker.
+
 - Third-party notices: follow the licensing adoption track above and #9; extend the existing **About** page only where warranted by actual delivery obligations.
 - External calendars and generic export/integration interfaces beyond the approved initial export.
 - Optional store queue displays and customer self-ticketing (#112), secure external appointment booking feasibility (#12), and customer-facing professional contact/store review QR shortcuts (#118); disabled by default, independently scoped and reviewed before enabling.
