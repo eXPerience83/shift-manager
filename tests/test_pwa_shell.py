@@ -25,9 +25,9 @@ def test_shell_and_worker_require_revalidation_without_storage():
     shell_script = client.get("/assets/v21/shell.js")
     assert shell_script.status_code == 200
     script = b"".join(shell_script.streaming_content)
-    assert b'notes.value.replace(djangoWhitespace, "")' in script
-    assert b"\\u0085" in script and b"\\u200a" in script
-    assert b"notes.value.trim()" not in script and b"\\uFEFF" not in script
+    assert b"countDjangoStrippedCharacters(notes.value)" in script
+    assert b"codePoint === 0x85" in script and b"codePoint === 0x200a" in script
+    assert b"notes.value.trim()" not in script and b"codePoint === 0xfeff" not in script
 
 
 def test_manifest_icons_and_public_asset_allowlist():
