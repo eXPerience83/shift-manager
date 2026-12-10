@@ -136,6 +136,37 @@ def test_visit_notes_share_500_character_form_and_browser_limits(scenario):
     assert len(saved.notes) == 500
 
 
+@pytest.mark.django_db
+def test_multiline_note_limit_matches_textarea_value_and_preserves_rejected_text(scenario):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    accepted_visit = enqueue(actor, store.pk)
+    accepted_interaction = start_service(actor, store.pk)
+    accepted_url = reverse(
+        "close-visit-details", args=[store.pk, accepted_visit.pk, accepted_interaction.pk]
+    )
+    submitted = "x" * 498 + "\r\n" + "y"
+    assert len(submitted) == 501
+    response = client.post(accepted_url, {"notes": submitted}, secure=True)
+    assert response.status_code == 302
+    saved = VisitDetails.objects.get(entry=accepted_visit)
+    assert saved.notes == "x" * 498 + "\n" + "y"
+    assert len(saved.notes) == 500
+
+    rejected_visit = enqueue(actor, store.pk)
+    rejected_interaction = start_service(actor, store.pk)
+    rejected_url = reverse(
+        "close-visit-details", args=[store.pk, rejected_visit.pk, rejected_interaction.pk]
+    )
+    rejected_text = "x" * 499 + "\r\n" + "y"
+    invalid = client.post(rejected_url, {"notes": rejected_text}, secure=True)
+    assert invalid.status_code == 400
+    assert invalid.context["form"]["notes"].value() == rejected_text
+    assert not VisitDetails.objects.filter(entry=rejected_visit).exists()
+    rejected_interaction.refresh_from_db()
+    assert rejected_interaction.ended_at is None
+
+
 @pytest.mark.django_db(transaction=True)
 def test_database_rejects_direct_visit_notes_over_500_characters(scenario):
     store, _, actor, _ = scenario
