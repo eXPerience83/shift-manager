@@ -355,7 +355,7 @@ if (visitForm) {
     description.add(noteCounter.id);
     notes.setAttribute("aria-describedby", Array.from(description).join(" "));
     const updateNoteCounter = (event) => {
-      const length = Array.from(notes.value).length;
+      const length = Array.from(notes.value.trim()).length;
       const overLimit = length > limit;
       const message = `${length} / ${limit} ${noteCounter.dataset.unit}`;
       noteCounter.textContent = message;

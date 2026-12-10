@@ -22,6 +22,10 @@ def test_shell_and_worker_require_revalidation_without_storage():
     assert "no-store" in worker.headers["Cache-Control"]
     assert client.post("/service-worker.js").status_code == 405
 
+    shell_script = client.get("/assets/v21/shell.js")
+    assert shell_script.status_code == 200
+    assert b"Array.from(notes.value.trim()).length" in shell_script.content
+
 
 def test_manifest_icons_and_public_asset_allowlist():
     client = Client()

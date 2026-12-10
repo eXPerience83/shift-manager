@@ -135,6 +135,19 @@ def test_visit_notes_share_500_character_form_and_browser_limits(scenario):
     saved = VisitDetails.objects.get(entry=empty_visit)
     assert len(saved.notes) == 500
 
+    trailing_space_visit = enqueue(actor, store.pk)
+    trailing_space_interaction = start_service(actor, store.pk)
+    trailing_space_url = reverse(
+        "close-visit-details",
+        args=[store.pk, trailing_space_visit.pk, trailing_space_interaction.pk],
+    )
+    accepted_with_trailing_space = client.post(
+        trailing_space_url, {"notes": "x" * 500 + " "}, secure=True
+    )
+    assert accepted_with_trailing_space.status_code == 302
+    saved_with_trailing_space = VisitDetails.objects.get(entry=trailing_space_visit)
+    assert saved_with_trailing_space.notes == "x" * 500
+
 
 @pytest.mark.django_db
 def test_multiline_note_limit_matches_textarea_value_and_preserves_rejected_text(scenario):
