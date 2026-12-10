@@ -132,7 +132,8 @@
       "description": "Keep uv toolchain and builder image version updates together; review digest-only refreshes separately",
       "matchPackageNames": ["astral-sh/uv", "ghcr.io/astral-sh/uv"],
       "matchUpdateTypes": ["patch", "minor", "major"],
-      "groupName": "uv toolchain version"
+      "groupName": "uv toolchain version",
+      "minimumGroupSize": 2
     },
     {
       "description": "Keep PostgreSQL versions consistent across the CI service and Compose",
