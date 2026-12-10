@@ -349,13 +349,15 @@ if (visitForm) {
   const notes = noteCounter && document.getElementById(noteCounter.dataset.target);
   if (noteCounter && notes) {
     const limit = Number(notes.dataset.characterLimit);
+    // Match Python str.strip(), used by Django CharField.to_python().
+    const djangoWhitespace = /^[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/gu;
     const description = new Set(
       (notes.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean),
     );
     description.add(noteCounter.id);
     notes.setAttribute("aria-describedby", Array.from(description).join(" "));
     const updateNoteCounter = (event) => {
-      const length = Array.from(notes.value.trim()).length;
+      const length = Array.from(notes.value.replace(djangoWhitespace, "")).length;
       const overLimit = length > limit;
       const message = `${length} / ${limit} ${noteCounter.dataset.unit}`;
       noteCounter.textContent = message;

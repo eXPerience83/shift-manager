@@ -339,6 +339,7 @@ def replay(expected_revision, expected_journal=None):
         )
         counts = Counter()
         replayed_placeholders = set()
+        deferred_notes = {}
         applied = checkpoint.revision
         for revision, organization_id, entry_id, arrived_at, action, payload in pending:
             if revision != applied + 1:
@@ -375,17 +376,48 @@ def replay(expected_revision, expected_journal=None):
                     raise privacy_journal.JournalError(
                         "The restored visit cannot receive its correction."
                     )
+                if "notes" in fields:
+                    if (
+                        not VisitDetails.objects.filter(entry=entry)
+                        .exclude(privacy=Privacy.BLOCKED)
+                        .exists()
+                    ):
+                        raise privacy_journal.JournalError(
+                            "The restored visit details cannot receive their correction."
+                        )
+                    deferred_notes[entry_id] = fields.pop("notes")
             if _replay_missing_hold(entry, action):
                 replayed_placeholders.add(entry_id)
                 count = 1
             else:
-                count = _update_details(VisitDetails.objects.filter(entry=entry), action, fields)
-            if action == "rectify" and not count:
+                if action == "erase":
+                    deferred_notes.pop(entry_id, None)
+                if action == "rectify" and not fields:
+                    count = 0
+                else:
+                    count = _update_details(
+                        VisitDetails.objects.filter(entry=entry), action, fields
+                    )
+            if action == "rectify" and not count and entry_id not in deferred_notes:
                 raise privacy_journal.JournalError(
                     "The restored visit details cannot receive their correction."
                 )
             if count:
                 counts[organization_id] += count
+        for entry_id, notes in deferred_notes.items():
+            details = VisitDetails.objects.filter(entry_id=entry_id).first()
+            if details is None:
+                raise privacy_journal.JournalError(
+                    "The restored visit details cannot receive their correction."
+                )
+            details.notes = notes
+            try:
+                VisitDetails._meta.get_field("notes").run_validators(notes)
+            except ValidationError:
+                raise privacy_journal.JournalError(
+                    "The final journal correction is invalid for the restored visit."
+                ) from None
+            details.save(update_fields=["notes"])
         for organization_id, count in counts.items():
             VisitPrivacyAudit.objects.create(
                 organization_id=organization_id,
