@@ -131,8 +131,8 @@ def sign_out(request):
 
 @never_cache
 @require_POST
-@login_required
 def reauthenticate_password_change(request):
+    # Session middleware may already have logged out an expired trusted-device session.
     logout(request)
     response = redirect("sign-in")
     response.delete_cookie(DEVICE_COOKIE, path="/", samesite="Strict")

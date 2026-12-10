@@ -387,6 +387,12 @@ def test_password_change_revokes_real_trusted_device_and_denies_its_proof(staff)
     }
     route = "/password/change/"
     assert remembered.post(route, payload, secure=True).status_code == 403
+    expired_session = remembered.session
+    expired_session[VERIFIED] = {
+        **expired_session[VERIFIED],
+        "seen": session_time() - IDLE_SECONDS,
+    }
+    expired_session.save()
     response = remembered.post("/password/change/reauthenticate/", secure=True)
     assert response.url == "/sign-in/"
     assert response.cookies[DEVICE_COOKIE]["max-age"] == 0
