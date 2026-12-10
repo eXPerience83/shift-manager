@@ -34,5 +34,5 @@ jobs:
             --security-opt no-new-privileges \
             --mount "type=bind,source=$PWD/renovate.json,target=/tmp/renovate.json,readonly" \
             --entrypoint renovate-config-validator \
-            ghcr.io/renovatebot/renovate:45.28.1@sha256:11f57bbaac36855f65e56da739a3611591c931b4feae507fe45226ea11029644 \
+            ghcr.io/renovatebot/renovate:45.28.3@sha256:df4d2c4c97c3ad3ecdfbea50b7df83b6b3afab2c0cfff833bd4f4f672fedc2ec \
             --no-global --strict /tmp/renovate.json
