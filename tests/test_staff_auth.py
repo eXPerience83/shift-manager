@@ -10,7 +10,7 @@ from cryptography.fernet import Fernet
 from django.contrib.auth import SESSION_KEY
 from django.db import close_old_connections, connection, connections
 from django.test import Client
-from django.utils import timezone, translation
+from django.utils import timezone
 from django.views.debug import ExceptionReporter
 
 from shift_manager.accounts.factors import enroll, verify_factor
@@ -333,8 +333,7 @@ def test_password_change_requires_recent_mfa_and_revokes_existing_sessions(staff
 
     expired[VERIFIED] = marker
     expired.save()
-    with translation.override("es"):
-        page = client.get(route, secure=True)
+    page = client.get(route, secure=True, headers={"Accept-Language": "es"})
     assert "Cambiar contraseña" in page.content.decode()
     assert (
         client.post(route, {**payload, "old_password": "incorrect"}, secure=True).status_code == 400
