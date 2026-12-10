@@ -129,6 +129,16 @@ def sign_out(request):
     return redirect("home")
 
 
+@never_cache
+@require_POST
+@login_required
+def reauthenticate_password_change(request):
+    logout(request)
+    response = redirect("sign-in")
+    response.delete_cookie(DEVICE_COOKIE, path="/", samesite="Strict")
+    return response
+
+
 def _recent_password_factor(user, marker):
     generation = marker.get("generation")
     return (
