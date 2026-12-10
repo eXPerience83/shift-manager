@@ -29,6 +29,9 @@ msgstr "Categoría (opcional)"
 msgid "Change store"
 msgstr "Cambiar de tienda"
 
+msgid "characters"
+msgstr "caracteres"
+
 msgid "Check the ticket and category, then try again."
 msgstr "Comprueba el turno y la categoría y vuelve a intentarlo."
 

@@ -220,6 +220,28 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
 
 
 @pytest.mark.django_db
+def test_replay_applies_only_final_note_value_within_database_limit(journal, settings):
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    visit, _ = saved_visit(store, agent, timezone.now(), notes="Original note")
+    with privacy_journal.journal(writing=True) as db:
+        identity, _ = privacy_journal.head(db)
+        privacy_journal.append(db, organization.pk, [visit], "rectify", fields={"notes": "a" * 10})
+        privacy_journal.append(db, organization.pk, [visit], "rectify", fields={"notes": "b" * 501})
+        latest = privacy_journal.append(
+            db, organization.pk, [visit], "rectify", fields={"notes": "c" * 500}
+        )
+    VisitPrivacyCheckpoint.objects.update(revision=0, journal_id=identity)
+
+    resume(latest)
+
+    assert VisitDetails.objects.get(entry=visit).notes == "c" * 500
+    assert VisitPrivacyCheckpoint.objects.get().revision == latest
+    audit = VisitPrivacyAudit.objects.get(action="replay")
+    assert audit.count == 3
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     "restore_open, restrict_first", [(False, False), (False, True), (True, True)]
 )

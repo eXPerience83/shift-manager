@@ -345,6 +345,55 @@ if (connection) {
 
 const visitForm = document.querySelector("[data-visit-form]");
 if (visitForm) {
+  const noteCounter = visitForm.querySelector("[data-character-counter]");
+  const notes = noteCounter && document.getElementById(noteCounter.dataset.target);
+  if (noteCounter && notes) {
+    const limit = Number(notes.dataset.characterLimit);
+    // Match Python str.strip(), used by Django CharField.to_python().
+    const isDjangoWhitespace = (character) => {
+      const codePoint = character.codePointAt(0);
+      return (
+        (codePoint >= 0x09 && codePoint <= 0x0d) ||
+        (codePoint >= 0x1c && codePoint <= 0x20) ||
+        codePoint === 0x85 ||
+        codePoint === 0xa0 ||
+        codePoint === 0x1680 ||
+        (codePoint >= 0x2000 && codePoint <= 0x200a) ||
+        codePoint === 0x2028 ||
+        codePoint === 0x2029 ||
+        codePoint === 0x202f ||
+        codePoint === 0x205f ||
+        codePoint === 0x3000
+      );
+    };
+    const countDjangoStrippedCharacters = (value) => {
+      const characters = Array.from(value);
+      let start = 0;
+      let end = characters.length;
+      while (start < end && isDjangoWhitespace(characters[start])) start += 1;
+      while (end > start && isDjangoWhitespace(characters[end - 1])) end -= 1;
+      return end - start;
+    };
+    const description = new Set(
+      (notes.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean),
+    );
+    description.add(noteCounter.id);
+    notes.setAttribute("aria-describedby", Array.from(description).join(" "));
+    const updateNoteCounter = (event) => {
+      const length = countDjangoStrippedCharacters(notes.value);
+      const overLimit = length > limit;
+      const message = `${length} / ${limit} ${noteCounter.dataset.unit}`;
+      noteCounter.textContent = message;
+      noteCounter.toggleAttribute("data-over-limit", overLimit);
+      if (!event?.isComposing) {
+        // Block submission without silently discarding pasted or rejected text.
+        notes.setCustomValidity(overLimit ? message : "");
+      }
+    };
+    notes.addEventListener("input", updateNoteCounter);
+    notes.addEventListener("compositionend", updateNoteCounter);
+    updateNoteCounter();
+  }
   const customer = visitForm.elements.customer_type;
   const documentType = visitForm.elements.document_type;
   const businessOnly = documentType?.querySelector('option[value="cif"]');

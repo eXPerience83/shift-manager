@@ -31,6 +31,7 @@ from shift_manager.queue.follow_up import (
     resolvable_interventions,
 )
 from shift_manager.queue.models import (
+    VISIT_NOTES_MAX_LENGTH,
     VISIT_PERSONAL_FIELDS,
     Interaction,
     ServiceCategory,
@@ -61,9 +62,22 @@ class VisitCategoryField(forms.ModelChoiceField):
         return obj.display_name
 
 
+class VisitNotesField(forms.CharField):
+    def to_python(self, value):
+        value = super().to_python(value)
+        # Textarea values use LF; form submission encodes it as CRLF.
+        return value.replace("\r\n", "\n").replace("\r", "\n")
+
+
 class VisitForm(forms.ModelForm):
     category = VisitCategoryField(
         queryset=ServiceCategory.objects.none(), label=FIELD_LABELS["category"], required=False
+    )
+    notes = VisitNotesField(
+        max_length=VISIT_NOTES_MAX_LENGTH,
+        required=False,
+        label=FIELD_LABELS["notes"],
+        widget=forms.Textarea(attrs={"rows": 3, "data-character-limit": VISIT_NOTES_MAX_LENGTH}),
     )
 
     class Meta:
@@ -71,12 +85,14 @@ class VisitForm(forms.ModelForm):
         fields = VISIT_PERSONAL_FIELDS
         labels = FIELD_LABELS
         widgets = {
-            "notes": forms.Textarea(attrs={"rows": 3}),
             "next_contact": contact_date_widget(),
         }
 
     def __init__(self, *args, organization, writing=False, **kwargs):
         super().__init__(*args, **kwargs)
+        # HTML maxlength counts UTF-16 units, unlike Python and PostgreSQL.
+        # The notes field also normalizes textarea CRLF back to its visible LF.
+        self.fields["notes"].widget.attrs.pop("maxlength", None)
         categories = ServiceCategory.objects.filter(organization=organization, active=True)
         if writing:
             categories = categories.select_for_update(no_key=True)

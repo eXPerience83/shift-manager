@@ -2,7 +2,7 @@
 
 import pytest
 from cryptography.fernet import Fernet
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, IntegrityError, connection
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
@@ -11,7 +11,7 @@ from django.urls import reverse
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
-from shift_manager.queue.details import FIELD_LABELS
+from shift_manager.queue.details import FIELD_LABELS, VisitForm
 from shift_manager.queue.models import ServiceCategory, VisitDetails
 from shift_manager.queue.service import enqueue, start_service, transfer_service
 
@@ -105,6 +105,131 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
     assert b"Fictional Company" not in snapshot.content
     LocationGrant.objects.filter(user=actor, location=store).delete()
     assert client.get(private, secure=True).status_code == 403
+
+
+@pytest.mark.django_db
+def test_visit_notes_share_500_character_form_and_browser_limits(scenario):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    empty_visit = enqueue(actor, store.pk)
+    interaction = start_service(actor, store.pk)
+    url = reverse("close-visit-details", args=[store.pk, empty_visit.pk, interaction.pk])
+
+    page = client.get(url, secure=True)
+    assert b'data-character-limit="500"' in page.content
+    assert b'maxlength="500"' not in page.content
+    assert b'id="id_notes-counter"' in page.content
+    assert b"data-character-counter" in page.content
+    assert b'aria-live="polite"' in page.content
+
+    oversized = "📞" * 501
+    invalid = client.post(url, {"notes": oversized}, secure=True)
+    assert invalid.status_code == 400
+    assert invalid.context["form"]["notes"].value() == oversized
+    assert not VisitDetails.objects.exists()
+    interaction.refresh_from_db()
+    assert interaction.ended_at is None
+
+    accepted = client.post(url, {"notes": "📞" * 500}, secure=True)
+    assert accepted.status_code == 302
+    saved = VisitDetails.objects.get(entry=empty_visit)
+    assert len(saved.notes) == 500
+
+    trailing_space_visit = enqueue(actor, store.pk)
+    trailing_space_interaction = start_service(actor, store.pk)
+    trailing_space_url = reverse(
+        "close-visit-details",
+        args=[store.pk, trailing_space_visit.pk, trailing_space_interaction.pk],
+    )
+    accepted_with_trailing_space = client.post(
+        trailing_space_url, {"notes": "x" * 500 + " "}, secure=True
+    )
+    assert accepted_with_trailing_space.status_code == 302
+    saved_with_trailing_space = VisitDetails.objects.get(entry=trailing_space_visit)
+    assert saved_with_trailing_space.notes == "x" * 500
+
+
+@pytest.mark.django_db
+def test_multiline_note_limit_matches_textarea_value_and_preserves_rejected_text(scenario):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    accepted_visit = enqueue(actor, store.pk)
+    accepted_interaction = start_service(actor, store.pk)
+    accepted_url = reverse(
+        "close-visit-details", args=[store.pk, accepted_visit.pk, accepted_interaction.pk]
+    )
+    submitted = "x" * 498 + "\r\n" + "y"
+    assert len(submitted) == 501
+    response = client.post(accepted_url, {"notes": submitted}, secure=True)
+    assert response.status_code == 302
+    saved = VisitDetails.objects.get(entry=accepted_visit)
+    assert saved.notes == "x" * 498 + "\n" + "y"
+    assert len(saved.notes) == 500
+
+    rejected_visit = enqueue(actor, store.pk)
+    rejected_interaction = start_service(actor, store.pk)
+    rejected_url = reverse(
+        "close-visit-details", args=[store.pk, rejected_visit.pk, rejected_interaction.pk]
+    )
+    rejected_text = "x" * 499 + "\r\n" + "y"
+    invalid = client.post(rejected_url, {"notes": rejected_text}, secure=True)
+    assert invalid.status_code == 400
+    assert invalid.context["form"]["notes"].value() == rejected_text
+    assert not VisitDetails.objects.filter(entry=rejected_visit).exists()
+    rejected_interaction.refresh_from_db()
+    assert rejected_interaction.ended_at is None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_database_rejects_direct_visit_notes_over_500_characters(scenario):
+    store, _, actor, _ = scenario
+    entry = enqueue(actor, store.pk)
+
+    with pytest.raises(IntegrityError):
+        VisitDetails.objects.create(entry=entry, notes="x" * 501)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_notes_migration_refuses_overlong_existing_rows_without_truncating(scenario):
+    store, _, actor, _ = scenario
+    entry = enqueue(actor, store.pk)
+    previous = ("queue", "0006_visit_privacy")
+    latest = ("queue", "0007_visit_notes_500")
+    executor = MigrationExecutor(connection)
+    executor.migrate([previous])
+    old = executor.loader.project_state([previous]).apps.get_model("queue", "VisitDetails")
+    oversized = "📞" * 501
+    row = None
+    try:
+        row = old.objects.create(entry_id=entry.pk, notes=oversized)
+        with pytest.raises(RuntimeError, match="1 existing rows exceed it"):
+            MigrationExecutor(connection).migrate([latest])
+        assert old.objects.get(pk=row.pk).notes == oversized
+    finally:
+        if row is not None:
+            # Remove only this test's synthetic oversized fixture before restoring the schema.
+            old.objects.filter(pk=row.pk).delete()
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
+
+
+@pytest.mark.django_db
+def test_follow_up_accepts_500_unicode_note_characters(scenario):
+    store, _, _, _ = scenario
+    valid_note = "Confirmar 📞" + "x" * 489
+    assert len(valid_note) == 500
+    valid = VisitForm(
+        data={"phone": "+34600000000", "notes": valid_note, "follow_up": "on"},
+        organization=store.organization,
+    )
+    assert valid.is_valid(), valid.errors
+
+    invalid = VisitForm(
+        data={"phone": "+34600000000", "notes": valid_note + "x", "follow_up": "on"},
+        organization=store.organization,
+    )
+    assert not invalid.is_valid()
+    assert "notes" in invalid.errors
 
 
 @pytest.mark.django_db

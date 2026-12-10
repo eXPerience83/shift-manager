@@ -22,6 +22,13 @@ def test_shell_and_worker_require_revalidation_without_storage():
     assert "no-store" in worker.headers["Cache-Control"]
     assert client.post("/service-worker.js").status_code == 405
 
+    shell_script = client.get("/assets/v21/shell.js")
+    assert shell_script.status_code == 200
+    script = b"".join(shell_script.streaming_content)
+    assert b"countDjangoStrippedCharacters(notes.value)" in script
+    assert b"codePoint === 0x85" in script and b"codePoint <= 0x200a" in script
+    assert b"notes.value.trim()" not in script and b"codePoint === 0xfeff" not in script
+
 
 def test_manifest_icons_and_public_asset_allowlist():
     client = Client()
@@ -36,18 +43,18 @@ def test_manifest_icons_and_public_asset_allowlist():
     assert data["start_url"] == "/"
     assert data["display"] == "standalone"
     assert [icon["src"] for icon in data["icons"]] == [
-        "/assets/v20/icon-192.png",
-        "/assets/v20/icon-512.png",
+        "/assets/v21/icon-192.png",
+        "/assets/v21/icon-512.png",
     ]
     for asset in (
-        "/assets/v20/shell.css",
-        "/assets/v20/shell.js",
-        "/assets/v20/icon-192.png",
-        "/assets/v20/icon-512.png",
+        "/assets/v21/shell.css",
+        "/assets/v21/shell.js",
+        "/assets/v21/icon-192.png",
+        "/assets/v21/icon-512.png",
     ):
         assert asset.encode() in worker_content
-    assert b'const version = prefix + "v20";' in worker_content
-    for asset in ("/assets/v20/shell.css", "/assets/v20/shell.js", "/assets/v20/icon-192.png"):
+    assert b'const version = prefix + "v21";' in worker_content
+    for asset in ("/assets/v21/shell.css", "/assets/v21/shell.js", "/assets/v21/icon-192.png"):
         assert asset.encode() in shell_content
 
     for icon in data["icons"]:
@@ -59,8 +66,8 @@ def test_manifest_icons_and_public_asset_allowlist():
         size = int.from_bytes(png[16:20])
         assert icon["sizes"] == f"{size}x{size}"
 
-    assert client.get("/assets/v20/shell.html").status_code == 404
-    assert client.get("/assets/v20/worker.js").status_code == 404
+    assert client.get("/assets/v21/shell.html").status_code == 404
+    assert client.get("/assets/v21/worker.js").status_code == 404
     assert client.get("/assets/v10/shell.css").status_code == 404
 
 

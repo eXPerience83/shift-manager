@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "scripts": {
-    "frontend:check": "biome ci",
+    "frontend:check": "biome ci && node --test tests/test_pwa_note_counter.cjs",
     "frontend:format": "biome format --write"
   },
   "devDependencies": {
