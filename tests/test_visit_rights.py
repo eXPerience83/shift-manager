@@ -237,6 +237,8 @@ def test_replay_applies_only_final_note_value_within_database_limit(journal, set
 
     assert VisitDetails.objects.get(entry=visit).notes == "c" * 500
     assert VisitPrivacyCheckpoint.objects.get().revision == latest
+    audit = VisitPrivacyAudit.objects.get(action="replay")
+    assert audit.count == 3
 
 
 @pytest.mark.django_db

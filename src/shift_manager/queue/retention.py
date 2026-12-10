@@ -393,7 +393,7 @@ def replay(expected_revision, expected_journal=None):
                 if action == "erase":
                     deferred_notes.pop(entry_id, None)
                 if action == "rectify" and not fields:
-                    count = 0
+                    count = int(entry_id in deferred_notes)
                 else:
                     count = _update_details(
                         VisitDetails.objects.filter(entry=entry), action, fields
