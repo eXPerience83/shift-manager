@@ -24,7 +24,7 @@ def test_shell_and_worker_require_revalidation_without_storage():
 
     shell_script = client.get("/assets/v21/shell.js")
     assert shell_script.status_code == 200
-    assert b"Array.from(notes.value.trim()).length" in shell_script.content
+    assert b"Array.from(notes.value.trim()).length" in b"".join(shell_script.streaming_content)
 
 
 def test_manifest_icons_and_public_asset_allowlist():
