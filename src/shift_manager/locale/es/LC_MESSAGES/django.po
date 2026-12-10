@@ -906,3 +906,33 @@ msgstr "Cambiar contraseña"
 
 msgid "Sign in again with your second factor before changing your password."
 msgstr "Vuelve a iniciar sesión con tu segundo factor antes de cambiar la contraseña."
+
+msgid "Agent activation"
+msgstr "Activación de cuenta comercial"
+
+msgid "Share this one-use link privately with the agent. It expires in one hour."
+msgstr "Comparte este enlace de un solo uso con el comercial por un canal privado. Caduca en una hora."
+
+msgid "Create activation link"
+msgstr "Crear enlace de activación"
+
+msgid "Activation code"
+msgstr "Código de activación"
+
+msgid "Activate account"
+msgstr "Activar cuenta"
+
+msgid "Your account is active."
+msgstr "Tu cuenta está activa."
+
+msgid "Save these one-use recovery codes somewhere private."
+msgstr "Guarda los códigos de recuperación de un solo uso en un lugar privado."
+
+msgid "The activation link is invalid or expired."
+msgstr "El enlace de activación no es válido o ha caducado."
+
+msgid "Add this setup key to your authenticator app, then enter its six-digit code below."
+msgstr "Añade esta clave de configuración a tu aplicación de autenticación y escribe el código de seis dígitos."
+
+msgid "Use the same username to replace a pending activation link."
+msgstr "Usa el mismo nombre de usuario para reemplazar un enlace de activación pendiente."

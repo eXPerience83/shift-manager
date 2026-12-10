@@ -1,6 +1,7 @@
 """Reconcile security state offline against a separately verified current reference."""
 
 import re
+import secrets
 from hashlib import sha256
 
 from django.conf import settings
@@ -8,6 +9,7 @@ from django.contrib.sessions.models import Session
 from django.db import connection, transaction
 from django.db.models import F
 from django.db.models.functions import Least
+from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from psycopg import sql
 
@@ -20,6 +22,7 @@ from shift_manager.accounts.models import (
     LocationGrant,
     Organization,
     RecoveryCheckpoint,
+    StaffInvitation,
     TrustedDevice,
     User,
     VisitExportRestriction,
@@ -171,7 +174,77 @@ def capture(recovery_id, *, initialize=False):
         "locations": _rows(Location.objects, "id", "name", "organization_id"),
         "grants": _rows(LocationGrant.objects, "user_id", "location_id", "role"),
         "restrictions": restrictions,
+        "pending_invitations": _pending_invitation_reference(),
     }
+
+
+def _pending_invitation_reference():
+    """Only explicit, currently scoped pending identities, never bearer credentials."""
+    rows = []
+    invitations = StaffInvitation.objects.filter(used_at__isnull=True).select_related("user")
+    for invitation in invitations.order_by("pk"):
+        user = invitation.user
+        if (
+            user.is_active
+            or user.is_staff
+            or user.is_superuser
+            or user.has_usable_password()
+            or Factor.objects.filter(user=user).exists()
+        ):
+            continue
+        grants = list(LocationGrant.objects.filter(user=user).values_list("location_id", "role"))
+        expected = (
+            [] if invitation.recovery_reissue else [(invitation.store_id, LocationGrant.Role.AGENT)]
+        )
+        if grants != expected:
+            continue
+        if not LocationGrant.objects.filter(
+            user_id=invitation.issuer_id,
+            user__is_active=True,
+            location_id=invitation.store_id,
+            role=LocationGrant.Role.LOCATION_ADMIN,
+        ).exists():
+            continue
+        rows.append(
+            {"user_id": user.pk, "store_id": invitation.store_id, "issuer_id": invitation.issuer_id}
+        )
+    return rows
+
+
+def _reconcile_invitations(reference, identities, locations):
+    # All backup bearer credentials and exchanged sessions are invalidated.
+    StaffInvitation.objects.filter(used_at__isnull=True).delete()
+    for row in reference.get("pending_invitations", []):
+        user_id, store_id, issuer_id = row["user_id"], row["store_id"], row["issuer_id"]
+        if user_id not in identities or store_id not in locations or issuer_id not in identities:
+            continue
+        user = User.objects.get(pk=user_id)
+        if (
+            user.is_active
+            or user.is_staff
+            or user.is_superuser
+            or user.has_usable_password()
+            or Factor.objects.filter(user=user).exists()
+            or LocationGrant.objects.filter(user=user).exists()
+            or StaffInvitation.objects.filter(user=user).exists()
+        ):
+            continue
+        if not LocationGrant.objects.filter(
+            user_id=issuer_id,
+            user__is_active=True,
+            location_id=store_id,
+            role=LocationGrant.Role.LOCATION_ADMIN,
+        ).exists():
+            continue
+        # This is a non-redeemable, scoped reissue marker, not a restored grant.
+        StaffInvitation.objects.create(
+            user=user,
+            store_id=store_id,
+            issuer_id=issuer_id,
+            token_digest=secrets.token_hex(32),
+            expires_at=timezone.now(),
+            recovery_reissue=True,
+        )
 
 
 def _reconcile_scopes(reference):
@@ -349,6 +422,7 @@ def reconcile(reference, digest):
         agent_absolute_minutes=Least("agent_absolute_minutes", DEFAULT_AGENT_ABSOLUTE_MINUTES),
         agent_trusted_device_days=0,
     )
+    _reconcile_invitations(reference, identities, locations)
     TrustedDevice.objects.all().delete()
     Session.objects.all().delete()
     RecoveryCheckpoint.objects.update_or_create(

@@ -487,3 +487,10 @@ if (zonePicker) {
   }
   zonePicker.querySelector("[data-time-zone-tools]").hidden = false;
 }
+
+const activationForm = document.querySelector("[data-agent-activation]");
+if (activationForm && location.hash) {
+  const token = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname);
+  if (/^[A-Za-z0-9_-]{43}$/.test(token)) activationForm.elements.token.value = token;
+}

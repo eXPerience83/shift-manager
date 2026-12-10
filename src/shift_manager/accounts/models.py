@@ -137,6 +137,19 @@ class LocationGrant(models.Model):
         return f"{self.role} grant for user {self.user_id} at location {self.location_id}"
 
 
+class StaffInvitation(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    store = models.ForeignKey(Location, on_delete=models.PROTECT)
+    issuer = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    token_digest = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField(db_index=True)
+    used_at = models.DateTimeField(null=True)
+    recovery_reissue = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"Staff invitation {self.pk}"
+
+
 class Factor(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE)
     encrypted_seed = models.CharField(max_length=256)
