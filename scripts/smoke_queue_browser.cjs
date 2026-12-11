@@ -621,14 +621,20 @@ async function smoke() {
         .map((entry) => entry.url)
         .sort();
     });
+    const manifestResponse = await page.request.get(
+      new URL("/manifest.webmanifest", url.origin).href,
+    );
+    assert.ok(manifestResponse.ok());
+    const manifest = await manifestResponse.json();
+    assert.equal(manifest.icons.length, 2);
+    assert.match(manifest.icons[0].src, /^\/assets\/[0-9a-f]{64}\/icon-192\.png$/);
+    const assetBase = manifest.icons[0].src.replace("/icon-192.png", "");
+    assert.equal(manifest.icons[1].src, `${assetBase}/icon-512.png`);
     assert.deepEqual(
       cachedUrls,
-      [
-        "/assets/v22/icon-192.png",
-        "/assets/v22/icon-512.png",
-        "/assets/v22/shell.css",
-        "/assets/v22/shell.js",
-      ].map((path) => new URL(path, url.origin).href),
+      ["icon-192.png", "icon-512.png", "shell.css", "shell.js"].map(
+        (name) => new URL(`${assetBase}/${name}`, url.origin).href,
+      ),
     );
     await context.setOffline(true);
     await assertOfflineQueue(page, queueUrl);
