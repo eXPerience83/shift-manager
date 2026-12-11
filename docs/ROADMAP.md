@@ -130,6 +130,22 @@ Privacy (#13): the configurable visit-detail expiry and restricted terminal righ
 
 Optional future capabilities only: store queue displays and customer self-ticketing (#112), external appointment booking (#12), and professional WhatsApp / store review QR shortcuts (#118). Evaluate after core product validation and a concrete deployment need; independent, disabled by default, no implementation or hardware purchase implied.
 
+## Owner-approved operator workflow correction — 2026-12-11
+
+This section supersedes earlier multi-store agent, multiple simultaneous services, optional closing category and ambiguous navigation assumptions. Existing historical acceptance is not evidence that these revised requirements are implemented. Prioritize this correction batch before further feature expansion; other security and operational gates remain unchanged.
+
+| Priority | Owning issues | Acceptance |
+| --- | --- | --- |
+| P0 | #140, #109 | Exactly one active service per agent identity and at most one active agent store assignment. Enforce transactionally on PostgreSQL for all claim, immediate-service, transfer, provisioning, restore and direct-write paths; resolve historical conflicts explicitly without losing history. Coordinators retain multi-store grants; administrative grants remain separate. |
+| P0 | #140, #117 | Successful call or immediate service opens the full responsive authorized data form automatically; one Finish action; require service reason at closure, not contact/identity data. Follow-up requires usable phone OR supported document and meaningful next-action note; date for calendar, name recommended. Preserve 500-character limit, drafts, privacy and history. #186 is the existing first form-on-claim slice; coordinate its scope before implementing remaining requirements. |
+| P0 | #117 | Clear main actions: call next customer, call customer without ticket, create waiting ticket quickly or with optional details. Do not start a second service; preserve FIFO/manual selection and no required personal data at arrival. |
+| P1 | #7, #111, #108 | Direct Queue, Agenda, Pending follow-ups and Reports navigation; replace ambiguous Daily operations label, consolidate redundant destinations and prioritize frequent actions on mobile. Review real browser layout, accessibility, wait/service duration labels and ES/EN completeness (including forms, errors, PWA, reports and exports). Additional catalogs remain #177. |
+| P1 | #140, #13 | Optional configurable telecom operator selector with neutral catalog, including main Spanish market operators and other/unknown; not a required field or substitute for service reason. Preserve historical labels and configurable field visibility. |
+| P1 | #108, #13 | Agents see their own counts and authorized captured details by default; superadmin can explicitly restrict to masked/minimized or aggregate views. Enforce scope, policy, retention, rights and exports server-side; never expose other agents' records by default. Production controller authorization remains separate. |
+| P1 | #9, #7 | Local About link for current-version application license and exact-version applicable third-party notices/license texts and source access where required, reusing reviewed packaged evidence. No duplicate scanner or blanket legal clearance. |
+
+Implement in focused reviewed slices, preserving existing integrated behavior where consistent with these decisions. Test PostgreSQL concurrency, legacy conflicts, role isolation, direct requests and mobile/desktop journeys in existing locales before acceptance. No automatic deployment or production authorization.
+
 ## Modular capabilities (design only)
 
 Reuse the first-party modular monolith design recorded in #111 and #112: one runtime, database, lock and release train; mandatory security, queue, privacy and basic reports remain core. Use a small static capability catalog and server-side organization enablement, with store restrictions only where justified. The existing follow-up agenda is the first proposed slice, enabled for existing deployments; disabling must block new writes and hide navigation/reminders without deleting records or stranding authorized resolution, export or privacy operations. No dynamic plugin installation, new worker, generic event bus or independent module versions without demonstrated need. See [architecture](ARCHITECTURE.md). #111 owns the first implementation design, #112/#12/#118 own future functional modules; #107 owns optional operator-managed network integrations (not web-admin plugins).
