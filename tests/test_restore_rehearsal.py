@@ -199,7 +199,11 @@ def advance(state):
         other = Location.objects.get(pk=state["other"])
         organization = store.organization
         organization.agent_mfa_required = True
-        organization.save(update_fields=["agent_mfa_required"])
+        organization.agent_idle_minutes = 1
+        organization.agent_absolute_minutes = 60
+        organization.save(
+            update_fields=["agent_mfa_required", "agent_idle_minutes", "agent_absolute_minutes"]
+        )
         LocationGrant.objects.filter(user=user("revoked")).delete()
         LocationGrant.objects.create(
             user=user("current"), location=other, role=LocationGrant.Role.AGENT
@@ -327,11 +331,37 @@ def verify_restore(state):
             "recover_access", "apply", input=REFERENCE, expected_sha256="0" * 64, isolated=True
         )
         assert request(client, "sign-in").status_code == 503
+        # A legacy or invalid current policy must not open a newly restored database.
+        for index, bad_policy in enumerate(("legacy", "missing", "boolean", "reversed")):
+            invalid = json.loads(REFERENCE.read_bytes())
+            current = invalid["organizations"][0]
+            if bad_policy == "legacy":
+                invalid["version"] = 1
+            elif bad_policy == "missing":
+                del current["agent_idle_minutes"]
+            elif bad_policy == "boolean":
+                current["agent_idle_minutes"] = True
+            else:
+                current["agent_idle_minutes"] = 120
+                current["agent_absolute_minutes"] = 60
+            invalid_path = DIRECTORY / f"invalid-session-policy-{index}.json"
+            invalid_data = json.dumps(invalid).encode()
+            invalid_path.write_bytes(invalid_data)
+            require_error(
+                "recover_access",
+                "apply",
+                input=invalid_path,
+                expected_sha256=sha256(invalid_data).hexdigest(),
+                isolated=True,
+            )
+            assert request(client, "ready").status_code == 503
+            assert Session.objects.filter(session_key=session).exists()
+            invalid_path.unlink()
         apply_reference(REFERENCE, state["digest"])
         restored_organization = Location.objects.get(pk=state["store"]).organization
         assert restored_organization.agent_mfa_required
-        assert restored_organization.agent_idle_minutes == 15
-        assert restored_organization.agent_absolute_minutes == 480
+        assert restored_organization.agent_idle_minutes == 1
+        assert restored_organization.agent_absolute_minutes == 60
         assert restored_organization.agent_trusted_device_days == 0
         assert not TrustedDevice.objects.exists()
         invitee = user("pending-invitee")
