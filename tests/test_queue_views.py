@@ -6,12 +6,13 @@ from types import SimpleNamespace
 import pytest
 from cryptography.fernet import Fernet
 from django.test import Client
+from django.urls import reverse
 from django.utils import timezone
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import IDLE_SECONDS, VERIFIED, session_time
-from shift_manager.queue.models import Interaction, QueueEntry, ServiceCategory
+from shift_manager.queue.models import Interaction, QueueEntry, ServiceCategory, VisitDetails
 from shift_manager.queue.service import change_queue_disposition, enqueue, start_service
 
 
@@ -66,6 +67,70 @@ def test_queue_reads_and_transitions_are_guarded(signed_agent):
     grant.delete()
     assert client.get(path, secure=True).status_code == 403
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 403
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["fifo", "manual", "immediate"])
+def test_claim_opens_existing_private_details_without_requiring_data(signed_agent, action):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"), name="Synthetic North"
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = reverse("location-queue", args=[store.pk])
+    command = {"action": "immediate" if action == "immediate" else "start"}
+    if action != "immediate":
+        first = enqueue(actor, store.pk)
+        if action == "manual":
+            selected = enqueue(actor, store.pk)
+            command["entry"] = selected.pk
+        else:
+            selected = first
+
+    response = client.post(path, command, secure=True)
+    interaction = Interaction.objects.get(agent=actor, ended_at__isnull=True)
+    if action != "immediate":
+        assert interaction.entry_id == selected.pk
+    detail_path = reverse(
+        "close-visit-details", args=[store.pk, interaction.entry_id, interaction.pk]
+    )
+    assert response.status_code == 302 and response["Location"] == detail_path
+    page = client.get(detail_path, secure=True)
+    assert page.status_code == 200 and "no-store" in page.headers["Cache-Control"]
+    assert b"data-visit-form" in page.content
+    assert b"Back to queue" in page.content
+    assert not VisitDetails.objects.exists()
+    assert client.get(path, secure=True).status_code == 200
+    interaction.refresh_from_db()
+    assert interaction.ended_at is None
+    if action == "manual":
+        assert client.post(path, command, secure=True).status_code == 409
+        assert Interaction.objects.filter(agent=actor).count() == 1
+    assert client.post(detail_path, {}, secure=True).status_code == 302
+    interaction.refresh_from_db()
+    assert interaction.ended_at is not None
+    assert not VisitDetails.objects.exists()
+
+
+@pytest.mark.django_db
+def test_unavailable_details_still_provide_return_to_queue(signed_agent, monkeypatch):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"), name="Synthetic North"
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = reverse("location-queue", args=[store.pk])
+    started = client.post(path, {"action": "immediate"}, secure=True)
+    monkeypatch.setattr("shift_manager.queue.details.privacy_journal.current", lambda: False)
+    response = client.get(started["Location"], secure=True)
+    assert response.status_code == 503
+    assert b"Back to queue" in response.content
+    assert b"data-visit-form" not in response.content
+    active = Interaction.objects.get(agent=actor)
+    assert active.ended_at is None
+    assert client.post(
+        path, {"action": "finish", "entry": active.entry_id, "interaction": active.pk}, secure=True
+    ).status_code == 302
 
 
 @pytest.mark.django_db
