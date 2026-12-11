@@ -207,10 +207,12 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     await call(page, first).focus();
 
     await call(peer, second).click();
+    await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
     await call(page, second).waitFor({ state: "detached", timeout: 5000 });
     assert(await call(page, first).evaluate((button) => button === document.activeElement));
     await call(peer, first).click();
+    await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
     await call(page, first).waitFor({ state: "detached", timeout: 5000 });
     const fallback = page.getByRole("link", { name: "Update queue" });
@@ -222,6 +224,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     const callNext = page.getByRole("button", { name: "Call next" });
     await callNext.focus();
     await peer.getByRole("button", { name: "Call next" }).click();
+    await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
     await page
       .locator(".next-number")
@@ -245,6 +248,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
 
     await peer.getByRole("link", { name: "Back to queue" }).click();
     await peer.getByRole("button", { name: "Call next" }).click();
+    await returnToQueueAfterClaim(peer);
     const complete = peer.getByRole("button", { name: /^Complete ticket / });
     assert.equal(await complete.count(), 4);
     for (let remaining = 4; remaining > 0; remaining -= 1) await complete.first().click();
@@ -253,6 +257,11 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
   } finally {
     await peer.context().close();
   }
+}
+
+async function returnToQueueAfterClaim(page) {
+  await page.locator("[data-visit-form]").waitFor();
+  await page.getByRole("link", { name: "Back to queue" }).click();
 }
 
 async function verifySameUserReauthentication(page, queueUrl, credentials) {
@@ -304,6 +313,7 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
     assert.equal((await post).status(), 302, "Fresh queue form must pass Django CSRF validation");
     await page.locator(".board-list").getByText("Collection", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Call next" }).click();
+    await returnToQueueAfterClaim(page);
     await page.getByRole("button", { name: /^Complete ticket / }).click();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
   } finally {
@@ -346,9 +356,11 @@ async function verifyQueueLifecycle(page, queueUrl) {
   assert.deepEqual(await boardNumbers(), [`#${second}`, `#${first}`, `#${fourth}`]);
 
   await button(`Call ticket ${first}`).click();
+  await returnToQueueAfterClaim(page);
   await finish(first);
   for (const number of [second, fourth]) {
     await button("Call next").click();
+    await returnToQueueAfterClaim(page);
     await finish(number);
   }
   await page.getByText("No active tickets.", { exact: true }).waitFor();
@@ -364,6 +376,7 @@ async function verifyTransfer(browser, page, queueUrl) {
   async function addAndCall() {
     await action(page, "Quick ticket").click();
     await action(page, "Call next").click();
+    await returnToQueueAfterClaim(page);
     return (await page.locator(".my-service .number").textContent()).trim().slice(1);
   }
   async function revoke(expected) {
@@ -507,7 +520,7 @@ async function verifyDiagnostics(page, context) {
 async function verifyContactDate(page, queueUrl) {
   await page.getByRole("button", { name: "Quick ticket" }).click();
   await page.getByRole("button", { name: "Call next" }).click();
-  await page.getByRole("link", { name: "Complete with details" }).click();
+  await page.locator("[data-visit-form]").waitFor();
   const shortcuts = page.getByRole("group", { name: "Contact date shortcuts" });
   assert.equal(await shortcuts.getAttribute("data-contact-date-choices"), "America/Los_Angeles");
   const field = page.getByLabel("Next contact date");
@@ -525,6 +538,8 @@ async function verifyContactDate(page, queueUrl) {
   assert.equal(await field.inputValue(), "2028-03-16");
   assert(await page.getByLabel("Follow-up pending").isChecked());
   await page.clock.setFixedTime(new Date());
+  await page.getByLabel("Phone", { exact: true }).fill("+12025550123");
+  await page.getByLabel("Notes", { exact: true }).fill("Fictional follow-up");
   await page.getByRole("button", { name: "Complete", exact: true }).click();
   await page.waitForURL(queueUrl);
 }
@@ -574,6 +589,7 @@ async function smoke() {
     await quickTicket.click();
     await page.getByText("Waiting", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Call next" }).click();
+    await returnToQueueAfterClaim(page);
     await page.getByText("In service", { exact: true }).waitFor();
     await page.getByRole("button", { name: /^Complete ticket / }).click();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
