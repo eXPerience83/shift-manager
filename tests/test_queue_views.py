@@ -128,9 +128,14 @@ def test_unavailable_details_still_provide_return_to_queue(signed_agent, monkeyp
     assert b"data-visit-form" not in response.content
     active = Interaction.objects.get(agent=actor)
     assert active.ended_at is None
-    assert client.post(
-        path, {"action": "finish", "entry": active.entry_id, "interaction": active.pk}, secure=True
-    ).status_code == 302
+    assert (
+        client.post(
+            path,
+            {"action": "finish", "entry": active.entry_id, "interaction": active.pk},
+            secure=True,
+        ).status_code
+        == 302
+    )
 
 
 @pytest.mark.django_db
