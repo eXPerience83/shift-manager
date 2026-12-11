@@ -189,7 +189,9 @@ def _run_command(user, location_id, command):
         case "start":
             return start_service(user, location_id, entry_id=entry)
         case "immediate":
-            return start_service(user, location_id, immediate=True, entry_id=entry, category=category)
+            return start_service(
+                user, location_id, immediate=True, entry_id=entry, category=category
+            )
         case "finish":
             if entry is None:
                 raise ValidationError("Select an active ticket.")
