@@ -211,12 +211,14 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     await refreshQueue(page);
     await call(page, second).waitFor({ state: "detached", timeout: 5000 });
     assert(await call(page, first).evaluate((button) => button === document.activeElement));
+    await peer.getByRole("button", { name: /^Complete ticket / }).click();
     await call(peer, first).click();
     await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
     await call(page, first).waitFor({ state: "detached", timeout: 5000 });
     const fallback = page.getByRole("link", { name: "Update queue" });
     assert(await fallback.evaluate((link) => link === document.activeElement));
+    await peer.getByRole("button", { name: /^Complete ticket / }).click();
 
     await add();
     const next = await add();
@@ -247,11 +249,13 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert.equal(page.url(), queueUrl);
 
     await peer.getByRole("link", { name: "Back to queue" }).click();
+    const complete = peer.getByRole("button", { name: /^Complete ticket / });
+    assert.equal(await complete.count(), 1);
+    await complete.click();
     await peer.getByRole("button", { name: "Call next" }).click();
     await returnToQueueAfterClaim(peer);
-    const complete = peer.getByRole("button", { name: /^Complete ticket / });
-    assert.equal(await complete.count(), 4);
-    for (let remaining = 4; remaining > 0; remaining -= 1) await complete.first().click();
+    assert.equal(await complete.count(), 1);
+    await complete.click();
     await refreshQueue(page);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
   } finally {

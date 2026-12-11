@@ -24,6 +24,7 @@ from shift_manager.queue.service import (
     QUEUE_READ_ROLES,
     QueueConflict,
     Role,
+    agent_is_busy,
     change_queue_disposition,
     complete_service,
     enqueue,
@@ -169,6 +170,7 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         "can_create": not roles.isdisjoint(QUEUE_CREATE_ROLES),
         "can_manage_staff": Role.LOCATION_ADMIN in roles,
         "can_serve": can_serve,
+        "can_start": can_serve and not agent_is_busy(user.pk),
         "show_category": show_category,
         "categories": (
             ServiceCategory.objects.filter(

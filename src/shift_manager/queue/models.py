@@ -128,6 +128,11 @@ class Interaction(models.Model):
                 condition=models.Q(ended_at__isnull=True),
                 name="one_active_interaction_per_entry",
             ),
+            models.UniqueConstraint(
+                fields=["agent"],
+                condition=models.Q(ended_at__isnull=True),
+                name="one_active_interaction_per_agent",
+            ),
         ]
 
     def __str__(self):

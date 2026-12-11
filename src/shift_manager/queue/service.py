@@ -1,7 +1,7 @@
 """Authorized queue operations. Serialize writes per store, never across stores."""
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Max, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -126,9 +126,27 @@ def change_queue_disposition(user, location_id, *, entry_id, action):
     QueueEvent.objects.create(entry=entry, actor=user, action=action, at=at)
 
 
+def agent_is_busy(agent_id):
+    return Interaction.objects.filter(agent_id=agent_id, ended_at__isnull=True).exists()
+
+
+def _create_interaction(**fields):
+    # The partial unique index also protects against concurrent writes in another store.
+    try:
+        with transaction.atomic():
+            return Interaction.objects.create(**fields)
+    except IntegrityError as error:
+        constraint = getattr(getattr(error.__cause__, "diag", None), "constraint_name", None)
+        if constraint != "one_active_interaction_per_agent":
+            raise
+        raise QueueConflict(_("The agent already has an active visit.")) from error
+
+
 @transaction.atomic
 def start_service(user, location_id, *, entry_id=None, immediate=False, category=""):
     location = _location(user, location_id, roles=[Role.AGENT], lock=True)
+    if agent_is_busy(user.pk):
+        raise QueueConflict(_("The agent already has an active visit."))
     waiting = QueueEntry.objects.filter(
         location=location, inactive_reason="", interactions__isnull=True
     ).order_by(QUEUE_ORDER, "number")
@@ -143,7 +161,7 @@ def start_service(user, location_id, *, entry_id=None, immediate=False, category
         entry = first
     if entry is None:
         raise QueueConflict(_("That ticket is no longer waiting."))
-    return Interaction.objects.create(
+    return _create_interaction(
         entry=entry, agent=user, out_of_order=first is not None and first.pk != entry.pk
     )
 
@@ -184,6 +202,7 @@ def transfer_recipients(user, location):
             locationgrant__role=Role.AGENT,
         )
         .exclude(pk=user.pk)
+        .exclude(pk__in=Interaction.objects.filter(ended_at__isnull=True).values("agent_id"))
         .order_by("username")
     )
 
@@ -200,4 +219,4 @@ def transfer_service(user, location_id, *, entry_id, interaction_id, recipient_i
     interaction.ended_at = at
     interaction.transferred = True
     interaction.save(update_fields=["ended_at", "transferred"])
-    return Interaction.objects.create(entry_id=entry_id, agent_id=recipient_id, started_at=at)
+    return _create_interaction(entry_id=entry_id, agent_id=recipient_id, started_at=at)

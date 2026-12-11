@@ -503,3 +503,31 @@ def test_category_visibility_applies_to_every_queue_region_and_preserves_history
     organization.hidden_visit_fields = []
     organization.save(update_fields=["hidden_visit_fields"])
     check_queue(visible=True)
+
+
+@pytest.mark.django_db
+def test_busy_agent_has_no_call_controls_and_direct_posts_are_rejected(signed_agent):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Fictional Stores"), name="Synthetic North"
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = reverse("location-queue", args=[store.pk])
+    started = client.post(path, {"action": "immediate"}, secure=True)
+    assert started.status_code == 302
+    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 302
+    waiting = QueueEntry.objects.get(interactions__isnull=True)
+    for route in (path, reverse("queue-snapshot", args=[store.pk])):
+        page = client.get(route, secure=True)
+        assert page.status_code == 200
+        assert b'name="action" value="start"' not in page.content
+        assert b'name="action" value="immediate"' not in page.content
+        assert b'name="action" value="enqueue"' in page.content
+    for command in (
+        {"action": "start"},
+        {"action": "start", "entry": waiting.pk},
+        {"action": "immediate"},
+    ):
+        assert client.post(path, command, secure=True).status_code == 409
+    assert Interaction.objects.filter(agent=actor, ended_at__isnull=True).count() == 1
+    assert not waiting.interactions.exists()
