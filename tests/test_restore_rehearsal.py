@@ -413,6 +413,38 @@ def verify_restore(state):
             == 1
         )
         incompatible_path.unlink()
+        moved = json.loads(REFERENCE.read_bytes())
+        moved_grant = next(
+            row
+            for row in moved["grants"]
+            if row["user_id"] == current_id and row["role"] == LocationGrant.Role.AGENT
+        )
+        moved_grant["location_id"] = state["other"]
+        moved_path = DIRECTORY / "unresolved-commercial-move.json"
+        moved_data = json.dumps(moved).encode()
+        moved_path.write_bytes(moved_data)
+        with transaction.atomic():
+            Interaction.objects.filter(entry_id=state["visits"][0], agent_id=current_id).update(
+                ended_at=None
+            )
+            rejected = require_error(
+                "recover_access",
+                "apply",
+                input=moved_path,
+                expected_sha256=sha256(moved_data).hexdigest(),
+                isolated=True,
+            )
+            assert "unresolved work for a commercial reassignment" in rejected
+            assert (
+                LocationGrant.objects.get(
+                    user_id=current_id, role=LocationGrant.Role.AGENT
+                ).location_id
+                == state["store"]
+            )
+            assert RecoveryCheckpoint.objects.get(pk=1).recovery_id == state["baseline"]
+            assert request(client, "ready").status_code == 503
+            transaction.set_rollback(True)
+        moved_path.unlink()
         # Exercise a physically incompatible schema after reconciliation has started.
         with transaction.atomic():
             with connection.cursor() as cursor:

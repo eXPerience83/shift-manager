@@ -28,6 +28,11 @@ In the source store's Administrative roles page, select the commercial account
 to reassign. A platform administrator needs a recent MFA sign-in. Resolve
 active visits and pending follow-ups before confirming the destination. If the
 protected records are unavailable, retry after restoring their availability.
+Resolve hidden or restricted work through the existing authorized workflow.
+Records whose retention period has elapsed no longer block a move. An older
+backup that still contains unresolved work in the previous store cannot be
+admitted with the new assignment. Select an approved compatible backup or
+resolve the discrepancy through the recovery procedure before retrying.
 
 The move replaces the commercial grant, records both grant changes and revokes
 the user's current sessions and trusted devices. Explicit administrative
