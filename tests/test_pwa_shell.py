@@ -131,6 +131,7 @@ def test_language_switch_uses_post_csrf_and_renders_spanish(settings):
     assert b'<html lang="es"' in response.content
     assert b"Iniciar sesi\xc3\xb3n" in response.content
     assert "Predeterminada de la organización".encode() in response.content
+    assert "Versión instalada".encode() in response.content
     assert "no-store" in response.headers["Cache-Control"]
 
 
