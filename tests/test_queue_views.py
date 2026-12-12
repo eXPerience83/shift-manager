@@ -586,6 +586,8 @@ def test_rejoined_wait_and_service_clock_are_separate(signed_agent, monkeypatch)
     waiting = client.get(path, secure=True)
     assert "Initial wait: 20" in waiting.text
     assert "Wait after rejoining: 10" in waiting.text
+    assert waiting.text.count('class="ticket-wait"') == 1
+    assert "</span><br>" in waiting.text
     assert "Current service:" not in waiting.text
     Interaction.objects.create(entry=ticket, agent=actor, started_at=now - timedelta(minutes=3))
     serving = client.get(path, secure=True)

@@ -413,6 +413,11 @@ async function verifyQueueLifecycle(page, queueUrl) {
   await button(`Restore ticket ${first}`).click();
   await page.getByText("No absent tickets.", { exact: true }).waitFor();
   await page.getByRole("link", { name: "Active tickets", exact: true }).click();
+  const stackedWait = page.locator(".board-list .ticket-wait > span");
+  assert.equal(await stackedWait.count(), 2);
+  const initialWait = await stackedWait.nth(0).boundingBox();
+  const rejoinWait = await stackedWait.nth(1).boundingBox();
+  assert(initialWait && rejoinWait && initialWait.y + initialWait.height <= rejoinWait.y);
   const fourth = await add();
   assert.deepEqual(await boardNumbers(), [`#${second}`, `#${first}`, `#${fourth}`]);
 
