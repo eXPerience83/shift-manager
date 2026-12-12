@@ -418,6 +418,7 @@ def test_database_failure_rolls_back_closure_and_hides_submitted_values(scenario
     client = sign_in(actor)
     ticket = enqueue_synthetic(actor, store.pk)
     intervention = start_synthetic(actor, store.pk)
+    original_category = (ticket.service_category_id, ticket.category_label)
     url = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
 
     def fail(*args, **kwargs):
@@ -432,8 +433,7 @@ def test_database_failure_rolls_back_closure_and_hides_submitted_values(scenario
     intervention.refresh_from_db()
     assert intervention.ended_at is None
     ticket.refresh_from_db()
-    assert ticket.service_category_id == visit_reason(store).pk
-    assert ticket.category_label == visit_reason(store).name
+    assert (ticket.service_category_id, ticket.category_label) == original_category
 
 
 @pytest.mark.django_db(transaction=True)
