@@ -35,16 +35,19 @@ def normalize_phone(value):
     return f"+{digits}" if international else digits
 
 
-def phone_search_fragment(value):
+def phone_search_fragments(value):
     """Match formatted fragments without imposing a complete number's length."""
     if not PHONE_TEXT.fullmatch(value):
-        return ""
+        return ()
     digits = "".join(char for char in value if char.isdecimal())
-    if not value.startswith("+") and digits.startswith("00") and len(digits) >= 4:
-        return "+" + digits[2:]
     if len(digits) < 2:
-        return ""
-    return "+" + digits if value.startswith("+") else digits
+        return ()
+    if value.startswith("+"):
+        return ("+" + digits,)
+    if digits.startswith("00") and len(digits) >= 4:
+        # The leading zeros can be part of a substring or an international prefix.
+        return (digits, "+" + digits[2:])
+    return (digits,)
 
 
 def _spanish_personal_identifier(kind, value):

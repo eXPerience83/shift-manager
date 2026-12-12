@@ -714,6 +714,7 @@ def test_finish_validates_each_supplied_identifier_and_keeps_invalid_values(scen
         "7700 900",
         "7700900",
         "00 44 77",
+        "00 900",
     ):
         result = client.post(history, {"customer": term}, secure=True)
         assert [row.pk for row in result.context["page"]] == [current.pk]

@@ -3,7 +3,11 @@
 import pytest
 from django.core.exceptions import ValidationError
 
-from shift_manager.queue.identifiers import normalize_document, normalize_phone
+from shift_manager.queue.identifiers import (
+    normalize_document,
+    normalize_phone,
+    phone_search_fragments,
+)
 
 
 @pytest.mark.parametrize(
@@ -68,3 +72,18 @@ def test_normalizes_international_numbers_without_assuming_country(raw, normaliz
 def test_rejects_invalid_phone_number_syntax(raw):
     with pytest.raises(ValidationError):
         normalize_phone(raw)
+
+
+@pytest.mark.parametrize(
+    ("query", "fragments"),
+    [
+        ("+44 7700", ("+447700",)),
+        ("00 44 77", ("004477", "+4477")),
+        ("00 900", ("00900", "+900")),
+        ("70 090", ("70090",)),
+        ("letters 123", ()),
+        ("+4", ()),
+    ],
+)
+def test_phone_search_preserves_both_interpretations_of_leading_zeros(query, fragments):
+    assert phone_search_fragments(query) == fragments

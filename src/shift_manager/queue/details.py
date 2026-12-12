@@ -32,7 +32,7 @@ from shift_manager.queue.follow_up import (
 from shift_manager.queue.identifiers import (
     normalize_document,
     normalize_phone,
-    phone_search_fragment,
+    phone_search_fragments,
 )
 from shift_manager.queue.models import (
     VISIT_NOTES_MAX_LENGTH,
@@ -407,8 +407,9 @@ def _my_visits(request, location_id, interaction_id):
             matches = Q()
             for field in fields:
                 matches |= Q(**{f"entry__details__{field}__icontains": term})
-            if "phone" in fields and (phone := phone_search_fragment(term)):
-                matches |= Q(entry__details__phone__contains=phone)
+            if "phone" in fields:
+                for fragment in phone_search_fragments(term):
+                    matches |= Q(entry__details__phone__contains=fragment)
             if not pending:
                 interventions = ordinary_interventions(interventions, store, organization, now)
             interventions = interventions.filter(matches).select_related("entry__details")
