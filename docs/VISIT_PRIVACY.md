@@ -10,6 +10,8 @@ rows as stored. Downgrade refuses to narrow the field while new document types
 exist. Restore a compatible snapshot if rollback is required, following the
 privacy replay and recovery procedures below.
 
+Spanish checks follow the [Ministry of the Interior DNI/NIE reference](https://www.interior.gob.es/opencms/es/servicios-al-ciudadano/tramites-y-gestiones/dni/calculo-del-digito-de-control-del-nif-nie) and the [Eustat entity NIF control-character table](https://www.eustat.eus/documentos/datos/CT_fusion_cas.pdf#page=24). These checks establish format and checksum only.
+
 ## Retention and daily operation
 
 A superadministrator with recent MFA can set or clear one period in **Organization stores → Visit retention**. The period applies to every store. Expiry starts from the definitive closing intervention's date in the store's time zone. Adding calendar months clamps to the last day of a shorter month. A visit expires at the start of the resulting local date, including visits with pending follow-up.

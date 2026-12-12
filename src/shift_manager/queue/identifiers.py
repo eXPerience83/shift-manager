@@ -53,11 +53,8 @@ def _spanish_company_identifier(value):
     total = sum(digits[1::2]) + sum(value // 10 + value % 10 for value in doubled)
     control = (-total) % 10
     key, supplied = value[0], value[-1]
-    if key in "ABEH":
-        return supplied == str(control)
-    if key in "NPQRSW":
-        return supplied == COMPANY_LETTERS[control]
-    return supplied in (str(control), COMPANY_LETTERS[control])
+    expected = COMPANY_LETTERS[control] if key in "NPQRSW" else str(control)
+    return supplied == expected
 
 
 def _document_alphanumeric(char):
