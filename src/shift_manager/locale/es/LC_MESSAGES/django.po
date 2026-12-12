@@ -942,3 +942,9 @@ msgstr "El comercial ya tiene una atención activa."
 
 msgid "This account is being updated. Try again."
 msgstr "Esta cuenta se está actualizando. Inténtalo de nuevo."
+
+msgid "An organization with stores needs an active category."
+msgstr "Una organización con tiendas necesita una categoría activa."
+
+msgid "Activate a category before adding a store."
+msgstr "Activa una categoría antes de añadir una tienda."

@@ -15,12 +15,15 @@ orders and repeated independent connections. Historical conflict resolution,
 operational upgrade timing and authenticated HTTPS and physical acceptance
 remain separate from source integration.
 
-[A02 #192](https://github.com/eXPerience83/shift-manager/pull/192) owns transfer
-authentication and concurrency evidence. [B06 #191](https://github.com/eXPerience83/shift-manager/pull/191)
-owns installed build identity. Check the live PRs for current heads, gates,
-reviews and merge commits. P03 and P04 remain unresolved. Keep the remaining
-A work gated according to [EXECUTION_PLAN.md](EXECUTION_PLAN.md). No release,
-deployment or distribution acceptance is recorded here.
+[A02 #192](https://github.com/eXPerience83/shift-manager/pull/192) integrated
+at `f306cfcc50ac8e274607543d6d2f757c87e5fa0a`. Its PostgreSQL regression
+confirmed the administrative grant race and verifies transfer and grant
+serialization. The owner resolved P03 and P04 for A03. The final P04 decision
+includes foreign documents and international telephone numbering. See
+[the contracts](ARCHITECTURE.md) for these decisions.
+[B06 #191](https://github.com/eXPerience83/shift-manager/pull/191) owns installed
+build identity. Check the live PRs and [assignments](EXECUTION_PLAN.md) for
+current gates and exact evidence.
 
 ## Historical P00 input
 

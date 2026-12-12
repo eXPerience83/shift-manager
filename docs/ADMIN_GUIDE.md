@@ -5,6 +5,7 @@ Esta guía se usa en la validación del MVP con cuentas y datos ficticios.
 ## Cuentas, tiendas y permisos
 
 - El superadministrador crea organizaciones y tiendas, configura la zona horaria al crear cada tienda y gestiona las categorías compartidas. Asigna los roles de administrador de tienda y coordinador a identidades existentes, tienda por tienda.
+- Activa una categoría en el catálogo de la organización antes de añadir una tienda. Si ya hay tiendas, activa otra categoría antes de desactivar la última. Para reparar un catálogo anterior sin categorías activas, activa una desde el mismo catálogo. Las etiquetas históricas se conservan.
 - El administrador de tienda crea cuentas de comercial y retira sus permisos desde **Gestionar comerciales** en su tienda. Coordina el cierre o la transferencia de las atenciones activas antes de retirar un permiso. Para aprovisionar identidades administrativas y para altas o restablecimientos del segundo factor, utiliza el procedimiento de terminal privada. [Contenedores y aprovisionamiento](CONTAINERS.md#staff-accounts-and-second-factors).
 - El coordinador consulta las colas y la operativa diaria de las tiendas asignadas. La administración y la coordinación por sí solas no conceden permisos de comercial. Usa una cuenta individual por persona y verifica las asignaciones al cambiar de puesto.
 
