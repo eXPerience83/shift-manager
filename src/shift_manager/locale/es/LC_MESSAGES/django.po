@@ -4,6 +4,21 @@ msgstr "Project-Id-Version: Shift Manager\nLanguage: es\nContent-Type: text/plai
 msgid "About"
 msgstr "Acerca de"
 
+msgid "Installed version"
+msgstr "Versión instalada"
+
+msgid "Build channel"
+msgstr "Canal de compilación"
+
+msgid "Build revision"
+msgstr "Revisión de la compilación"
+
+msgid "Build identity"
+msgstr "Identidad de la compilación"
+
+msgid "Revision and channel are unverified for this build."
+msgstr "La revisión y el canal de esta compilación están sin verificar."
+
 msgid "Active tickets"
 msgstr "Turnos activos"
 

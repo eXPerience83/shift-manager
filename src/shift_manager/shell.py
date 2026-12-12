@@ -11,6 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from shift_manager.accounts.models import Palette
+from shift_manager.build_identity import installed_identity
 
 ASSETS = Path(__file__).with_name("pwa")
 PUBLIC_ASSETS = {
@@ -42,11 +43,13 @@ def asset_revision(assets):
 PACKAGED_ASSETS = load_assets()
 ASSET_REVISION = asset_revision(PACKAGED_ASSETS)
 ASSET_BASE = f"/assets/{ASSET_REVISION}"
+BUILD_IDENTITY = installed_identity()
 
 
 def site_metadata(_request):
     return {
         "app_version": settings.APP_VERSION,
+        "build_identity": BUILD_IDENTITY,
         "palettes": Palette.choices,
         "asset_base": ASSET_BASE,
     }

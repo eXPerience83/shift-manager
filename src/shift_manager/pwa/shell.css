@@ -384,6 +384,9 @@ label {
   color: var(--muted);
   font-size: 0.88rem;
 }
+.about code {
+  overflow-wrap: anywhere;
+}
 .about p {
   max-width: 29ch;
   padding-bottom: 0.5rem;

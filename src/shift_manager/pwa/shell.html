@@ -111,6 +111,19 @@
         <details class="about">
           <summary>{% translate "About" %}</summary>
           <p>{% translate "Shift Manager manages store queues and service tickets." %}</p>
+          <dl>
+            <dt>{% translate "Installed version" %}</dt>
+            <dd>{{ app_version }}</dd>
+            {% if build_identity %}
+              <dt>{% translate "Build channel" %}</dt>
+              <dd>{{ build_identity.channel }}</dd>
+              <dt>{% translate "Build revision" %}</dt>
+              <dd><code>{{ build_identity.revision }}</code></dd>
+            {% else %}
+              <dt>{% translate "Build identity" %}</dt>
+              <dd>{% translate "Revision and channel are unverified for this build." %}</dd>
+            {% endif %}
+          </dl>
         </details>
       </footer>
     </div>

@@ -97,6 +97,19 @@ def test_project_footer_preserves_version_attribution_and_repository(settings):
     assert link in response.content
 
 
+def test_about_displays_build_identity_or_explicit_fallback(monkeypatch):
+    client = Client()
+    monkeypatch.setattr(pwa_shell, "BUILD_IDENTITY", None)
+    response = client.get("/")
+    assert b"Revision and channel are unverified for this build." in response.content
+    revision = "a" * 40
+    monkeypatch.setattr(pwa_shell, "BUILD_IDENTITY", {"revision": revision, "channel": "ci"})
+    response = client.get("/")
+    assert f"<code>{revision}</code>".encode() in response.content
+    assert b"<dd>ci</dd>" in response.content
+    assert b"unverified" not in response.content
+
+
 def test_language_switch_uses_post_csrf_and_renders_spanish(settings):
     client = Client(enforce_csrf_checks=True)
     response = client.get("/sign-in/", secure=True)
@@ -118,6 +131,7 @@ def test_language_switch_uses_post_csrf_and_renders_spanish(settings):
     assert b'<html lang="es"' in response.content
     assert b"Iniciar sesi\xc3\xb3n" in response.content
     assert "Predeterminada de la organización".encode() in response.content
+    assert "Versión instalada".encode() in response.content
     assert "no-store" in response.headers["Cache-Control"]
 
 
