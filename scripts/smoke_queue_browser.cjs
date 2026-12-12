@@ -608,6 +608,7 @@ async function verifyVisitDraft(page, context) {
   try {
     await other.goto(closeUrl);
     assert.equal(await notes.inputValue(), draft);
+    assert.equal(await other.getByLabel("Notes").inputValue(), "");
     await page.getByLabel("Next contact date").fill("");
     await page.getByLabel("Follow-up pending").uncheck();
     const stale = await other
