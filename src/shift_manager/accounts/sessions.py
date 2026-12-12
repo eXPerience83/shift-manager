@@ -55,6 +55,8 @@ def password_only_policy(user):
 
 
 def session_factor_is_valid(user, marker):
+    if marker.get("assignment_revision", 0) != user.assignment_revision:
+        return False
     if generation := marker.get("generation"):
         return Factor.objects.filter(user=user, generation=generation).exists()
     if device_id := marker.get("trusted_device"):

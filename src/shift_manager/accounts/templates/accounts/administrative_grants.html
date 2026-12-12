@@ -29,4 +29,16 @@
     <li class="panel">{% translate "No administrative roles assigned." %}</li>
   {% endfor %}
 </ul>
+{% if agents %}
+<section class="panel stack">
+  <h2>{% translate "Commercial assignments" %}</h2>
+  <ul>
+    {% for grant in agents %}
+      <li><a href="{% url 'reassign-agent' managed_store.organization_id managed_store.pk grant.pk %}">
+        {% blocktranslate with username=grant.user.get_username %}Reassign {{ username }}{% endblocktranslate %}
+      </a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}
