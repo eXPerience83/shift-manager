@@ -8,12 +8,19 @@ from cryptography.fernet import Fernet
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
+from queue_support import enqueue_synthetic, queue_reason, start_synthetic
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import IDLE_SECONDS, VERIFIED, session_time
-from shift_manager.queue.models import Interaction, QueueEntry, ServiceCategory, VisitDetails
-from shift_manager.queue.service import change_queue_disposition, enqueue, start_service
+from shift_manager.queue.models import (
+    Interaction,
+    QueueEntry,
+    QueueEvent,
+    ServiceCategory,
+    VisitDetails,
+)
+from shift_manager.queue.service import change_queue_disposition
 
 
 @pytest.fixture
@@ -53,7 +60,12 @@ def test_queue_reads_and_transitions_are_guarded(signed_agent):
     assert client.get(remote, secure=True).status_code == 403
     assert client.post(remote, {"action": "enqueue"}, secure=True).status_code == 403
 
-    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 302
+    assert (
+        client.post(
+            path, {"action": "enqueue", "category": queue_reason(store.pk)}, secure=True
+        ).status_code
+        == 302
+    )
     assert b"Waiting" in client.get(path, secure=True).content
     assert client.post(path, {"action": "start"}, secure=True).status_code == 302
     page = client.get(path, secure=True)
@@ -90,9 +102,9 @@ def test_claim_opens_existing_private_details_without_requiring_data(signed_agen
     if action == "immediate":
         command["category"] = reason.pk
     if action != "immediate":
-        first = enqueue(actor, store.pk, category=str(reason.pk))
+        first = enqueue_synthetic(actor, store.pk, category=str(reason.pk))
         if action == "manual":
-            selected = enqueue(actor, store.pk, category=str(reason.pk))
+            selected = enqueue_synthetic(actor, store.pk, category=str(reason.pk))
             command["entry"] = selected.pk
         else:
             selected = first
@@ -132,7 +144,9 @@ def test_unavailable_details_still_provide_return_to_queue(signed_agent, monkeyp
     )
     LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
     path = reverse("location-queue", args=[store.pk])
-    started = client.post(path, {"action": "immediate"}, secure=True)
+    started = client.post(
+        path, {"action": "immediate", "category": queue_reason(store.pk)}, secure=True
+    )
     monkeypatch.setattr("shift_manager.queue.details.privacy_journal.current", lambda: False)
     response = client.get(started["Location"], secure=True)
     assert response.status_code == 503
@@ -155,42 +169,36 @@ def test_unavailable_details_still_provide_return_to_queue(signed_agent, monkeyp
 
 
 @pytest.mark.django_db
-def test_quick_ticket_is_anonymous_and_keeps_categorized_creation_separate(signed_agent):
+def test_one_waiting_ticket_form_requires_an_explicit_category(signed_agent):
     client, actor = signed_agent
     parent = Organization.objects.create(name="Fictional Stores")
     store = Location.objects.create(organization=parent, name="Synthetic North")
     grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
     path = f"/queue/{store.pk}/"
-    page = client.get(path, secure=True)
-    assert b'data-queue-focus="quick-enqueue"' in page.content
-    assert b'name="category"' not in page.content
+    assert b'data-queue-focus="enqueue"' not in client.get(path, secure=True).content
 
     category = ServiceCategory.objects.create(organization=parent, name="Repairs")
     page = client.get(path, secure=True)
-    quick = page.content.split(b'data-queue-focus="quick-enqueue"', 1)
-    assert len(quick) == 2
-    assert b'name="category"' not in quick[0]
-    assert b'name="category"' in quick[1]
-    assert quick[1].index(b"data-category-ticket") < quick[1].index(b'name="category"')
-    assert quick[1].index(b'name="category"') < quick[1].index(b"My active visits")
-    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 302
+    assert page.content.count(b'name="action" value="enqueue"') == 1
+    assert b'name="category" data-queue-focus="category" required' in page.content
+    assert b'data-queue-focus="quick-enqueue"' not in page.content
+    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 400
+    assert not store.queueentry_set.exists()
     assert (
         client.post(path, {"action": "enqueue", "category": category.pk}, secure=True).status_code
         == 302
     )
-    assert list(
-        store.queueentry_set.order_by("number").values_list("service_category_id", flat=True)
-    ) == [None, category.pk]
+    ticket = store.queueentry_set.get()
+    assert ticket.service_category == category
+    assert not VisitDetails.objects.exists()
 
     spanish = client.get(path, secure=True, headers={"Accept-Language": "es"})
-    assert "Turno rápido" in spanish.text
-    assert "Turno con categoría" in spanish.text
+    assert "Crear turno" in spanish.text
     category.active = False
     category.save(update_fields=["active"])
-    assert b"data-category-ticket" not in client.get(path, secure=True).content
+    assert b'data-queue-focus="enqueue"' not in client.get(path, secure=True).content
     grant.role = LocationGrant.Role.COORDINATOR
     grant.save(update_fields=["role"])
-    assert b'data-queue-focus="quick-enqueue"' not in client.get(path, secure=True).content
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 403
 
 
@@ -276,7 +284,7 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:2"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:3"' in response.text
     assert client.session[VERIFIED]["seen"] == seen
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 405
     assert not store.queueentry_set.exists()
@@ -488,11 +496,11 @@ def test_category_visibility_applies_to_every_queue_region_and_preserves_history
     tickets = []
     for label in labels:
         category = ServiceCategory.objects.create(organization=organization, name=label)
-        tickets.append(enqueue(actor, store.pk, category=str(category.pk)))
+        tickets.append(enqueue_synthetic(actor, store.pk, category=str(category.pk)))
         category.name = f"New {category.pk}"
         category.save(update_fields=["name"])
     active, _, absent = tickets
-    start_service(actor, store.pk, entry_id=active.pk)
+    start_synthetic(actor, store.pk, entry_id=active.pk)
     change_queue_disposition(actor, store.pk, entry_id=absent.pk, action="absent")
     path = f"/queue/{store.pk}/"
 
@@ -503,7 +511,7 @@ def test_category_visibility_applies_to_every_queue_region_and_preserves_history
             assert page.status_code == 200
             assert page.content.count(labels[0].encode()) == int(visible)  # Own active visit.
             assert page.content.count(labels[1].encode()) == 2 * visible  # Next and active board.
-            assert (b'name="category"' in page.content) is visible
+            assert b'name="category"' in page.content
             absent_page = client.get(path + suffix + separator + "view=absent", secure=True)
             assert absent_page.status_code == 200
             assert absent_page.content.count(labels[2].encode()) == int(visible)
@@ -532,9 +540,16 @@ def test_busy_agent_has_no_call_controls_and_direct_posts_are_rejected(signed_ag
     )
     LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
     path = reverse("location-queue", args=[store.pk])
-    started = client.post(path, {"action": "immediate"}, secure=True)
+    started = client.post(
+        path, {"action": "immediate", "category": queue_reason(store.pk)}, secure=True
+    )
     assert started.status_code == 302
-    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 302
+    assert (
+        client.post(
+            path, {"action": "enqueue", "category": queue_reason(store.pk)}, secure=True
+        ).status_code
+        == 302
+    )
     waiting = QueueEntry.objects.get(interactions__isnull=True)
     for route in (path, reverse("queue-snapshot", args=[store.pk])):
         page = client.get(route, secure=True)
@@ -550,3 +565,30 @@ def test_busy_agent_has_no_call_controls_and_direct_posts_are_rejected(signed_ag
         assert client.post(path, command, secure=True).status_code == 409
     assert Interaction.objects.filter(agent=actor, ended_at__isnull=True).count() == 1
     assert not waiting.interactions.exists()
+
+
+@pytest.mark.django_db
+def test_rejoined_wait_and_service_clock_are_separate(signed_agent, monkeypatch):
+    client, actor = signed_agent
+    parent = Organization.objects.create(name="Fictional Stores")
+    store = Location.objects.create(organization=parent, name="Synthetic North")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    now = datetime(2026, 12, 12, 8, 30, tzinfo=UTC)
+    monkeypatch.setattr("shift_manager.queue.views.timezone", SimpleNamespace(now=lambda: now))
+    ticket = enqueue_synthetic(actor, store.pk)
+    ticket.arrived_at = now - timedelta(minutes=40)
+    ticket.rejoined_at = now - timedelta(minutes=10)
+    ticket.save(update_fields=["arrived_at", "rejoined_at"])
+    QueueEvent.objects.create(
+        entry=ticket, actor=actor, action=QueueEvent.Action.ABSENT, at=now - timedelta(minutes=20)
+    )
+    path = reverse("location-queue", args=[store.pk])
+    waiting = client.get(path, secure=True)
+    assert "Initial wait: 20" in waiting.text
+    assert "Wait after rejoining: 10" in waiting.text
+    assert "Current service:" not in waiting.text
+    Interaction.objects.create(entry=ticket, agent=actor, started_at=now - timedelta(minutes=3))
+    serving = client.get(path, secure=True)
+    assert "Initial wait: 20" in serving.text
+    assert "Wait after rejoining: 7" in serving.text
+    assert "Current service: 3" in serving.text

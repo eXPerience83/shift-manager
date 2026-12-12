@@ -50,10 +50,12 @@ def store_report(interventions):
     ).order_by("at", "pk")
     visits = QueueEntry.objects.filter(pk__in=closed.values("entry_id")).annotate(
         first_service=Subquery(first_started.values("started_at")[:1]),
+        first_origin=Subquery(first_started.values("origin")[:1]),
         first_absent=Subquery(first_absence.values("at")[:1]),
     )
     return visits.aggregate(
         completed=Count("pk"),
+        walk_ins_with_wait=Count("pk", filter=Q(first_origin=Interaction.Origin.WALK_IN_WAITING)),
         initial_wait=Avg(Coalesce("first_absent", "first_service") - F("arrived_at")),
         rejoin_wait=Avg(F("first_service") - F("rejoined_at"), filter=Q(rejoined_at__isnull=False)),
     )

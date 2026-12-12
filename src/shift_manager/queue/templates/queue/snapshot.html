@@ -1,28 +1,24 @@
 {% load i18n l10n tz %}
 {# Bump the version when snapshot changes need a new shell; older shells reload on mismatch. #}
-<div data-queue-snapshot="{{ user.pk|unlocalize }}:2"
+<div data-queue-snapshot="{{ user.pk|unlocalize }}:3"
      data-manage-staff="{{ can_manage_staff|yesno:'yes,no' }}"
      data-csrf-token="{{ csrf_token }}">
   <div class="queue-overview" data-queue-region>
-    {% if can_create %}
-      <form class="actions queue-shortcuts" method="post" data-queue-write>
+    {% if can_create and categories %}
+      <form class="add-ticket actions queue-shortcuts" method="post" data-queue-write>
         {% csrf_token %}
-        <button class="primary" type="submit" name="action" value="enqueue" data-queue-focus="quick-enqueue">{% translate "Quick ticket" %}</button>
+        <label for="category">{% translate "Reason for the visit" %}</label>
+        <select id="category" name="category" data-queue-focus="category" required>
+          <option value="">{% translate "Choose a reason" %}</option>
+          {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
+        </select>
+        <button class="primary" type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Create ticket" %}</button>
+        {% if can_start %}
+          <button type="submit" name="action" value="immediate" data-queue-focus="immediate">{% translate "Serve walk-in" %}</button>
+        {% endif %}
       </form>
-    {% endif %}
-    {% if can_create and show_category and categories %}
-      <details class="queue-shortcuts" data-category-ticket>
-        <summary class="button" data-queue-focus="category-ticket">{% translate "Categorized ticket" %}</summary>
-        <form class="add-ticket actions" method="post" data-queue-write>
-          {% csrf_token %}
-          <label for="category">{% translate "Category (optional)" %}</label>
-          <select id="category" name="category" data-queue-focus="category">
-            <option value="">{% translate "No category" %}</option>
-            {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
-          </select>
-          <button type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Add ticket" %}</button>
-        </form>
-      </details>
+    {% elif can_create %}
+      <p class="problem" role="status">{% translate "Ask an administrator to activate a service category." %}</p>
     {% endif %}
     <nav class="actions queue-shortcuts" aria-label="{% translate 'Store shortcuts' %}">
       {% if can_serve %}
@@ -41,6 +37,7 @@
                 <span class="status serving">{% translate "In service" %}</span>
                 {% if show_category and ticket.service_category_id %}<p class="muted">{{ ticket.get_category_display }}</p>{% endif %}
                 {% include "queue/wait.html" with until=ticket.first_service_at %}
+                <span class="muted">{% translate "Current service:" %} {{ ticket.active_started_at|timesince:captured_at }}</span>
               </div>
               <div class="visit-actions">
                 <a class="button primary" href="{% url 'close-visit-details' store.pk ticket.pk ticket.active_interaction_id %}" data-queue-focus="finish-details-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Resume ticket {{ number }}{% endblocktranslate %}">{% translate "Resume service" %}</a>
@@ -75,16 +72,12 @@
       {% else %}
         <p>{% translate "No tickets are waiting." %}</p>
       {% endif %}
-      {% if can_start %}
+      {% if can_start and next_ticket %}
         <form method="post" data-queue-write>
           {% csrf_token %}
-          {% if next_ticket %}
-            <button type="submit" name="action" value="start" data-queue-focus="start-next">{% translate "Call next" %}</button>
-          {% else %}
-            <button type="submit" name="action" value="immediate" data-queue-focus="immediate">{% translate "Serve walk-in" %}</button>
-          {% endif %}
+          <button type="submit" name="action" value="start" data-queue-focus="start-next">{% translate "Call next" %}</button>
         </form>
-      {% elif can_serve %}
+      {% elif can_serve and not can_start %}
         <p class="muted">{% translate "The agent already has an active visit." %}</p>
       {% endif %}
     </section>
@@ -124,6 +117,7 @@
               {% elif ticket.active_agent_id %}
                 <span class="status serving">{% translate "In service" %}</span>
                 {% include "queue/wait.html" with until=ticket.first_service_at %}
+                <span class="muted">{% translate "Current service:" %} {{ ticket.active_started_at|timesince:captured_at }}</span>
               {% else %}
                 <span class="status">{% translate "Waiting" %}</span>
                 {% include "queue/wait.html" with until=captured_at highlight=True %}

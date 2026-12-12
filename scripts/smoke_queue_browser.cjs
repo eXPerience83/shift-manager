@@ -76,9 +76,15 @@ async function measureStores(browser, origin, rounds, concurrency) {
     const { target, page } = session;
     const initial = await request(session);
     assert.equal(initial.status(), 200);
-    assert.match(await initial.text(), /No active tickets\./);
+    const initialHTML = await initial.text();
+    assert.match(initialHTML, /No active tickets\./);
+    const reason = await page.evaluate((html) => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      return doc.querySelector('#category option[value]:not([value=""])')?.value;
+    }, initialHTML);
+    assert(reason, "The synthetic store needs an active category.");
     await initial.dispose();
-    const added = await request(session, { action: "enqueue" });
+    const added = await request(session, { action: "enqueue", category: reason });
     assert.equal(added.status(), 302);
     await added.dispose();
     const claims = await Promise.all(
@@ -217,6 +223,12 @@ async function refreshQueue(page) {
   });
 }
 
+async function createTicket(page) {
+  const reason = page.getByLabel("Reason for the visit", { exact: true });
+  await reason.selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Create ticket", exact: true }).click();
+}
+
 async function finishVisit(page) {
   const reason = page.getByLabel("Service reason", { exact: true });
   if (!(await reason.inputValue())) await reason.selectOption({ index: 1 });
@@ -239,7 +251,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     await peer.goto(queueUrl);
 
     const add = async () => {
-      await peer.getByRole("button", { name: "Quick ticket" }).click();
+      await createTicket(peer);
       const last = await peer.locator(".board-list .number").last().textContent();
       const number = last.trim().slice(1);
       assert.match(number, /^\d+$/);
@@ -290,7 +302,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     });
     await refreshQueue(page);
     await callNext.waitFor({ state: "detached", timeout: 5000 });
-    await page.getByRole("button", { name: "Quick ticket" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Create ticket" }).waitFor({ state: "detached" });
     assert(await fallback.evaluate((link) => link === document.activeElement));
     assert.equal(page.url(), queueUrl);
 
@@ -319,8 +331,7 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
   const context = page.context();
   const other = await context.newPage();
   try {
-    await page.getByText("Categorized ticket", { exact: true }).click();
-    const category = page.getByLabel("Category (optional)");
+    const category = page.getByLabel("Reason for the visit", { exact: true });
     await category.selectOption("collection");
     await category.focus();
     const updated = page.locator(".board-head time");
@@ -359,7 +370,7 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
     const post = page.waitForResponse(
       (response) => response.url() === queueUrl && response.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "Add ticket" }).click();
+    await page.getByRole("button", { name: "Create ticket" }).click();
     assert.equal((await post).status(), 302, "Fresh queue form must pass Django CSRF validation");
     await page.locator(".board-list").getByText("Collection", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Call next" }).click();
@@ -375,7 +386,7 @@ async function verifyQueueLifecycle(page, queueUrl) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const boardNumbers = () => page.locator(".board-list .number").allTextContents();
   async function add() {
-    await button("Quick ticket").click();
+    await createTicket(page);
     return (await boardNumbers()).at(-1).slice(1);
   }
   async function finish(number) {
@@ -424,7 +435,7 @@ async function verifyTransfer(browser, page, queueUrl) {
   const transfer = action(page, "Transfer");
   const recipient = page.locator('select[name="recipient"]');
   async function addAndCall() {
-    await action(page, "Quick ticket").click();
+    await createTicket(page);
     await action(page, "Call next").click();
     await returnToQueueAfterClaim(page);
     return (await page.locator(".my-service .number").textContent()).trim().slice(1);
@@ -556,7 +567,7 @@ async function verifyDiagnostics(page, context) {
       return stringify(value, ...args);
     };
   });
-  const add = page.getByRole("button", { name: "Quick ticket" });
+  const add = page.getByRole("button", { name: "Create ticket" });
   await context.setOffline(true);
   await page.waitForFunction(() => document.querySelector("[data-connection]").hidden === false);
   assert(await add.isDisabled());
@@ -566,7 +577,7 @@ async function verifyDiagnostics(page, context) {
 }
 
 async function verifyContactDate(page, queueUrl) {
-  await page.getByRole("button", { name: "Quick ticket" }).click();
+  await createTicket(page);
   await page.getByRole("button", { name: "Call next" }).click();
   await page.locator("[data-visit-form]").waitFor();
   const shortcuts = page.getByRole("group", { name: "Contact date shortcuts" });
@@ -631,13 +642,14 @@ async function smoke() {
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     await verifyPalettePreferences(page);
 
-    const quickTicket = page.getByRole("button", { name: "Quick ticket" });
-    const quickBounds = await quickTicket.boundingBox();
+    const createButton = page.getByRole("button", { name: "Create ticket" });
+    const createBounds = await createButton.boundingBox();
     assert(
-      quickBounds && quickBounds.y >= 0 && quickBounds.y + quickBounds.height <= 800,
-      "Quick ticket must fit inside the initial 360 × 800 mobile viewport",
+      createBounds && createBounds.y >= 0 && createBounds.y + createBounds.height <= 800,
+      "Create ticket must fit inside the initial 360 × 800 mobile viewport",
     );
-    await quickTicket.click();
+    await createTicket(page);
+    assert.equal(await page.getByLabel("Reason for the visit", { exact: true }).inputValue(), "");
     await page.getByText("Waiting", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Call next" }).click();
     await returnToQueueAfterClaim(page);

@@ -10,7 +10,7 @@ Esta guía se usa en la validación del MVP con datos ficticios.
 
 ## Atender en la cola
 
-- Usa **Añadir turno** para incorporar una visita a la cola. **Llamar siguiente** toma el primer turno disponible. Puedes llamar a un turno concreto. Si no hay nadie esperando, usa **Atender ahora**.
+- Selecciona un motivo y pulsa **Crear turno** para incorporar una visita a la cola. Puedes hacerlo mientras atiendes. Si estás libre, **Llamar siguiente** toma el primer turno disponible y también puedes llamar a uno concreto. Para atender sin turno, selecciona un motivo y pulsa **Atender ahora**. Los turnos en espera mantienen su orden y tiempos.
 - Si un turno en espera no responde, puedes marcarlo como ausente y recuperarlo al final de la cola con el mismo número. Usa la cancelación definitiva para un turno en espera que ya no se atenderá.
 - Si otro comercial de la misma tienda debe continuar una atención activa, selecciona un comercial libre con acceso activo a la tienda, pulsa **Traspasar** y confirma la operación. Se aplica la misma política MFA que al iniciar sesión. Si el destinatario deja de estar disponible, la atención sigue con el comercial original. El turno conserva su número y cada comercial tiene su propia intervención.
 - La ficha se abre al llamar. Usa **Continuar atención** para volver a abrirla desde la cola. Selecciona o corrige el motivo y pulsa **Finalizar**. Puedes cerrar sin datos personales. Si se pierde la conexión, espera a que se actualice la cola antes de volver a operar.
