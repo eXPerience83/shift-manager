@@ -98,7 +98,7 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
         "category": category.pk,
         "customer_name": "Fictional Company",
         "document_type": "cif",
-        "document_number": "FICTICIO-11",
+        "document_number": "A00000000",
         "phone": "+12025550123",
         "email": "fictional@example.invalid",
         "notes": "<b>Synthetic note</b>",
@@ -110,7 +110,7 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
     assert VisitDetails.objects.count() == 1
     second.refresh_from_db()
     assert second.service_category == category
-    assert second.details.document_number == "FICTICIO-11"
+    assert second.details.document_number == "A00000000"
     assert second.details.next_contact.isoformat() == "2027-01-02"
     private = reverse("my-visit", args=[store.pk, intervention.pk])
     page = client.get(private, secure=True)
@@ -120,7 +120,7 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
     assert unauthorized.get(private, secure=True).status_code == 404
     snapshot = client.get(f"/queue/{store.pk}/snapshot/", secure=True)
     assert b"fictional@example.invalid" not in snapshot.content
-    assert b"FICTICIO-11" not in snapshot.content
+    assert b"A00000000" not in snapshot.content
     assert b"Fictional Company" not in snapshot.content
     LocationGrant.objects.filter(user=actor, location=store).delete()
     assert client.get(private, secure=True).status_code == 403
@@ -462,15 +462,16 @@ def test_search_uses_only_visible_customer_details_on_own_closures(scenario):
         close = reverse("close-visit-details", args=[store.pk, visit.pk, intervention.pk])
         data = {
             "customer_name": "Synthetic Example",
+            "document_type": "other",
             "document_number": "FICTICIO-42",
-            "phone": "+000123456",
+            "phone": "+12025550123",
             "email": "lookup@example.invalid",
         }
         assert post_completion(browser, store, close, data, secure=True).status_code == 302
         visits.append(intervention)
     path = reverse("my-visits", args=[store.pk])
     own, other = (reverse("my-visit", args=[store.pk, visit.pk]).encode() for visit in visits)
-    for term in ("synthetic example", "FICTICIO-42", "123456", "lookup@example.invalid"):
+    for term in ("synthetic example", "FICTICIO-42", "5550123", "lookup@example.invalid"):
         result = client.post(path, {"customer": term}, secure=True)
         assert result.status_code == 200
         assert own in result.content
@@ -667,3 +668,59 @@ def test_hidden_follow_up_does_not_offer_or_capture_a_contact_date(scenario):
     assert not ticket.details.follow_up
     assert ticket.details.next_contact is None
     assert ticket.details.notes == "Ordinary visit"
+
+
+@pytest.mark.django_db
+def test_finish_validates_each_supplied_identifier_and_keeps_invalid_values(scenario):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    visit = enqueue(actor, store.pk)
+    current = start_service(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, visit.pk, current.pk])
+    data = {
+        "document_type": "passport",
+        "document_number": "AB-01",
+        "phone": "+44 7700 900123",
+        "email": "fictional@example.invalid",
+        "follow_up": "on",
+        "notes": "Confirmar la entrega",
+    }
+    for field, invalid in (
+        ("phone", "alphabetic"),
+        ("document_number", "??"),
+        ("document_number", "AB²3"),
+        ("email", "invalid address"),
+    ):
+        rejected = post_completion(client, store, close, {**data, field: invalid}, secure=True)
+        assert rejected.status_code == 400
+        assert field in rejected.context["form"].errors
+        assert rejected.context["form"][field].value() == invalid
+        current.refresh_from_db()
+        assert current.ended_at is None
+        assert not VisitDetails.objects.filter(entry=visit).exists()
+
+    assert post_completion(client, store, close, data, secure=True).status_code == 302
+    assert visit.details.document_type == VisitDetails.DocumentType.PASSPORT
+    assert visit.details.document_number == "AB-01"
+    assert visit.details.phone == "+447700900123"
+    assert visit.details.follow_up
+    assert visit.details.next_contact is None
+
+    history = reverse("my-visits", args=[store.pk])
+    for term in (
+        "+44 7700 900123",
+        "00 44 7700 900123",
+        "+44 7700 900",
+        "7700 900",
+        "7700900",
+        "00 44 77",
+        "00 900",
+    ):
+        result = client.post(history, {"customer": term}, secure=True)
+        assert [row.pk for row in result.context["page"]] == [current.pk]
+
+    organization = store.organization
+    organization.hidden_visit_fields = ["phone"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    hidden = client.post(history, {"customer": "00 44 77"}, secure=True)
+    assert list(hidden.context["page"]) == []

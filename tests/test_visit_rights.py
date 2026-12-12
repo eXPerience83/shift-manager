@@ -171,6 +171,7 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
         retained.pk,
         "rectify",
         proposed={
+            "document_type": VisitDetails.DocumentType.OTHER,
             "document_number": "FICTIONAL-NEW",
             "next_contact": "2027-01-02",
         },
@@ -197,7 +198,10 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
     # Reconstruct a backup taken before each operation without rewinding the journal.
     VisitPrivacyCheckpoint.objects.update(revision=0)
     VisitDetails.objects.filter(entry=retained).update(
-        document_number="FICTIONAL-OLD", privacy=VisitDetails.Privacy.ORDINARY, next_contact=None
+        document_type="",
+        document_number="FICTIONAL-OLD",
+        privacy=VisitDetails.Privacy.ORDINARY,
+        next_contact=None,
     )
     VisitDetails.objects.create(entry=erased, customer_name="Fictional original")
     assert client.get(reverse("ready")).status_code == 503
@@ -212,6 +216,7 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
     resume(7)
     assert client.get(reverse("ready")).status_code == 200
     updated = VisitDetails.objects.get(entry=retained)
+    assert updated.document_type == VisitDetails.DocumentType.OTHER
     assert updated.document_number == "FICTIONAL-NEW" and updated.next_contact == date(2027, 1, 2)
     assert updated.privacy == VisitDetails.Privacy.RESTRICTED
     assert not VisitDetails.objects.filter(entry=erased).exists()

@@ -1,6 +1,5 @@
 """Eligibility for ordinary visit details and pending follow-ups."""
 
-import re
 from calendar import monthrange
 from datetime import date
 from zoneinfo import ZoneInfo
@@ -16,20 +15,22 @@ from django.views.decorators.http import require_POST
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.queue import privacy_journal
+from shift_manager.queue.identifiers import FOREIGN_DOCUMENT_TYPES
 from shift_manager.queue.models import Interaction, VisitDetails
 from shift_manager.queue.service import Role, _location
 
 CONTACT_DATE = "entry__details__next_contact"
 DISMISSAL = "follow_up_dismissal"
 
-# Syntax checks, not identity or telephone ownership verification. Use the same
-# patterns for submitted values and persisted records on the supported database.
+# Keep syntax-based eligibility for already saved tasks. New values also pass
+# the stricter form validation before they can be stored.
 PHONE_PATTERN = r"^\+?(?:[ ().-]*[0-9]){7,15}[ ()]*$"
 DOCUMENT_PATTERNS = {
     VisitDetails.DocumentType.DNI: r"^[0-9]{8}[A-Za-z]$",
-    VisitDetails.DocumentType.NIE: r"^[XxYyZz][0-9]{7}[A-Za-z]$",
+    VisitDetails.DocumentType.NIE: r"^([XxYyZz][0-9]{7}|[Xx][0-9]{8})[A-Za-z]$",
     VisitDetails.DocumentType.CIF: r"^[A-Za-z][0-9]{7}[0-9A-Za-z]$",
 }
+FOREIGN_DOCUMENT_PATTERN = r"^[[:alnum:]][[:alnum:] ./’'-]{0,38}[[:alnum:]]$"
 NOTE_PATTERN = r"[[:alnum:]]"
 
 
@@ -41,22 +42,6 @@ def document_patterns(hidden):
         for kind, pattern in DOCUMENT_PATTERNS.items()
         if kind != VisitDetails.DocumentType.CIF or "customer_type" not in hidden
     }
-
-
-def has_identifier(data, hidden):
-    phone = data.get("phone") or ""
-    if "phone" not in hidden and re.fullmatch(PHONE_PATTERN, phone) and re.search(r"[1-9]", phone):
-        return True
-    kind = data.get("document_type")
-    pattern = document_patterns(hidden).get(kind)
-    return bool(
-        pattern
-        and re.fullmatch(pattern, data.get("document_number") or "")
-        and (
-            kind != VisitDetails.DocumentType.CIF
-            or data.get("customer_type") == VisitDetails.CustomerType.BUSINESS
-        )
-    )
 
 
 def has_action_note(data, hidden):
@@ -86,6 +71,11 @@ def identifier_filter(hidden):
         if kind == VisitDetails.DocumentType.CIF:
             document &= Q(entry__details__customer_type=VisitDetails.CustomerType.BUSINESS)
         result |= document
+    if not {"document_type", "document_number"}.intersection(hidden):
+        result |= Q(
+            entry__details__document_type__in=FOREIGN_DOCUMENT_TYPES,
+            actionable_document__regex=FOREIGN_DOCUMENT_PATTERN,
+        )
     return result
 
 
@@ -139,7 +129,8 @@ def pending_interventions(interventions, store, organization, now):
     if "notes" in hidden:
         return pending.none()
     return pending.alias(
-        actionable_note=Collate("entry__details__notes", "pg_unicode_fast")
+        actionable_note=Collate("entry__details__notes", "pg_unicode_fast"),
+        actionable_document=Collate("entry__details__document_number", "pg_unicode_fast"),
     ).filter(identifier_filter(hidden), actionable_note__regex=NOTE_PATTERN)
 
 
