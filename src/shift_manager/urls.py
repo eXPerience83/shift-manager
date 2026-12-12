@@ -6,7 +6,14 @@ from django.views.decorators.http import require_POST
 from django.views.i18n import set_language
 
 from shift_manager import health, shell
-from shift_manager.accounts import grants, invitations, platform, staff, trusted_devices
+from shift_manager.accounts import (
+    grants,
+    invitations,
+    platform,
+    reassignment,
+    staff,
+    trusted_devices,
+)
 from shift_manager.accounts import views as account_views
 from shift_manager.queue import agenda, catalog, details, exports, follow_up, reports
 from shift_manager.queue import views as queue_views
@@ -57,6 +64,11 @@ urlpatterns = [
         "organizations/<int:organization_id>/stores/<int:location_id>/roles/<int:grant_id>/revoke/",
         grants.revoke,
         name="revoke-platform-role",
+    ),
+    path(
+        "organizations/<int:organization_id>/stores/<int:location_id>/agents/<int:grant_id>/move/",
+        reassignment.reassign,
+        name="reassign-agent",
     ),
     path(
         "organizations/<int:organization_id>/visit-fields/",

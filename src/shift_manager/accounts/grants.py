@@ -90,6 +90,10 @@ def manage(request, organization_id, location_id):
             "grants": store.grants.filter(role__in=ADMIN_ROLES)
             .select_related("user")
             .order_by("user__username", "role"),
+            "agents": store.grants.filter(role=LocationGrant.Role.AGENT, user__is_active=True)
+            .exclude(user=request.user)
+            .select_related("user")
+            .order_by("user__username"),
             "language_return_url": reverse("platform-roles", args=[organization_id, location_id]),
         },
         status=status,

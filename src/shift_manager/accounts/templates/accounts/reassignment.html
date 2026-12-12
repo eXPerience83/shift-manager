@@ -1,0 +1,15 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Reassign agent" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{% blocktranslate with username=grant.user.get_username %}Reassign {{ username }}{% endblocktranslate %}</h1>
+  <p>{{ grant.location.organization.name }} · {{ grant.location.name }}</p>
+  <a href="{% url 'platform-roles' grant.location.organization_id grant.location_id %}">{% translate "Back to administrative roles" %}</a>
+</header>
+<form method="post" class="panel stack admin-form">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button class="button primary" type="submit">{% translate "Reassign agent" %}</button>
+</form>
+{% endblock %}

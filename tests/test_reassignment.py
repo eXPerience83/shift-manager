@@ -1,0 +1,188 @@
+"""Protect commercial exclusivity, authorized moves and existing history."""
+
+import secrets
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
+from cryptography.fernet import Fernet
+from django.contrib.auth import SESSION_KEY
+from django.db import IntegrityError, close_old_connections, connection, connections, transaction
+from django.db.migrations.exceptions import IrreversibleError
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+from test_platform_admin import sign_in
+
+from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.models import (
+    Location,
+    LocationGrant,
+    LocationGrantEvent,
+    Organization,
+    User,
+)
+from shift_manager.accounts.trusted_devices import new_device
+from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails
+
+pytestmark = pytest.mark.django_db
+ROLE = LocationGrant.Role
+
+
+@pytest.fixture
+def assignments(settings):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization = Organization.objects.create(name="Synthetic", agent_trusted_device_days=1)
+    source = Location.objects.create(organization=organization, name="Source")
+    target = Location.objects.create(organization=organization, name="Target")
+    outside = Location.objects.create(
+        organization=Organization.objects.create(name="Synthetic outside"), name="Target"
+    )
+    agent = User.objects.create_user(
+        username="synthetic-commercial", password=secrets.token_urlsafe(24)
+    )
+    grant = LocationGrant.objects.create(user=agent, location=source, role=ROLE.AGENT)
+    root = User.objects.create_user(username="synthetic-platform-admin", is_superuser=True)
+    return source, target, outside, grant, root
+
+
+def move_url(grant):
+    return reverse(
+        "reassign-agent", args=[grant.location.organization_id, grant.location_id, grant.pk]
+    )
+
+
+def test_exclusive_assignment_does_not_limit_admin_roles(assignments):
+    source, target, outside, grant, _ = assignments
+    for location in (target, outside):
+        with pytest.raises(IntegrityError), transaction.atomic():
+            LocationGrant.objects.create(user=grant.user, location=location, role=ROLE.AGENT)
+    for location in (source, target, outside):
+        LocationGrant.objects.create(user=grant.user, location=location, role=ROLE.COORDINATOR)
+    assert LocationGrant.objects.filter(user=grant.user, role=ROLE.COORDINATOR).count() == 3
+
+
+def test_reassignment_requires_platform_mfa_and_refuses_pending_work(assignments):
+    source, target, _, grant, root = assignments
+    client = sign_in(grant.user)
+    url = move_url(grant)
+    assert client.post(url, {"destination": target.pk}, secure=True).status_code == 404
+    assert (
+        sign_in(root, age=301).post(url, {"destination": target.pk}, secure=True).status_code == 403
+    )
+    operator = sign_in(root)
+    assert operator.post(url, {"destination": source.pk}, secure=True).status_code == 400
+    ticket = QueueEntry.objects.create(location=source, number=1, created_by=grant.user)
+    visit = Interaction.objects.create(entry=ticket, agent=grant.user)
+    assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 409
+    visit.ended_at = timezone.now()
+    visit.save(update_fields=["ended_at"])
+    details = VisitDetails.objects.create(entry=ticket, follow_up=True)
+    assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 409
+    details.follow_up = False
+    details.save(update_fields=["follow_up"])
+    assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 302
+    assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 404
+    assert VisitDetails.objects.get(entry=ticket).pk == details.pk
+    assert Interaction.objects.get(entry=ticket).agent_id == grant.user_id
+
+
+def test_audited_move_revokes_sessions_and_detailed_old_scope(assignments):
+    source, _, outside, grant, root = assignments
+    agent = grant.user
+    old_session = sign_in(agent)
+    device, _ = new_device(agent, agent.factor.generation)
+    queue = reverse("location-queue", args=[source.pk])
+    assert old_session.get(queue, secure=True).status_code == 200
+    assert (
+        sign_in(root).post(move_url(grant), {"destination": outside.pk}, secure=True).status_code
+        == 302
+    )
+    assert not type(device).objects.filter(pk=device.pk).exists()
+    assert old_session.get(queue, secure=True).status_code == 302
+    assert SESSION_KEY not in old_session.session
+    agent.refresh_from_db()
+    password = secrets.token_urlsafe(24)
+    agent.set_password(password)
+    agent.save(update_fields=["password"])
+    _, codes = enroll(agent)
+    new_session = Client()
+    response = new_session.post(
+        reverse("sign-in"), {"username": agent.username, "password": password}, secure=True
+    )
+    assert response.url == reverse("factor")
+    response = new_session.post(
+        reverse("factor"), {"code": codes[0], "recovery": "on"}, secure=True
+    )
+    assert response.url == reverse("home")
+    assert new_session.get(queue, secure=True).status_code == 403
+    assert (
+        new_session.get(reverse("daily-report", args=[source.pk]), secure=True).status_code == 403
+    )
+    assert (
+        new_session.get(reverse("location-queue", args=[outside.pk]), secure=True).status_code
+        == 200
+    )
+    assert LocationGrant.objects.get(user=agent, role=ROLE.AGENT).location_id == outside.pk
+    assert set(
+        LocationGrantEvent.objects.filter(actor=root, subject=agent).values_list(
+            "action", "location_id"
+        )
+    ) == {
+        (LocationGrantEvent.Action.REVOKED, source.pk),
+        (LocationGrantEvent.Action.ASSIGNED, outside.pk),
+    }
+
+
+@pytest.mark.django_db(transaction=True)
+def test_postgresql_serializes_two_writers_for_exclusive_commercial_grant():
+    organization = Organization.objects.create(name="Synthetic")
+    locations = [
+        Location.objects.create(organization=organization, name=name) for name in ("One", "Two")
+    ]
+    agent = User.objects.create_user(username="synthetic-competitor")
+    start = Barrier(2, timeout=10)
+
+    def assign(location):
+        close_old_connections()
+        try:
+            start.wait()
+            return LocationGrant.objects.create(user=agent, location=location, role=ROLE.AGENT).pk
+        except IntegrityError as error:
+            assert error.__cause__.diag.constraint_name == "one_commercial_store_per_user"
+            return None
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(assign, locations))
+    assert results.count(None) == 1
+    assert LocationGrant.objects.get(user=agent, role=ROLE.AGENT).pk in results
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_rejects_conflicting_assignments_and_guards_revocation_rollback(assignments):
+    _, target, _, grant, _ = assignments
+    old = ("accounts", "0015_staff_invitation")
+    new = ("accounts", "0016_exclusive_commercial_grant")
+    executor = MigrationExecutor(connection)
+    historical = executor.loader.project_state([old]).apps.get_model("accounts", "LocationGrant")
+    duplicate = None
+    try:
+        executor.migrate([old])
+        duplicate = historical.objects.create(
+            user_id=grant.user_id, location_id=target.pk, role=ROLE.AGENT
+        )
+        with pytest.raises(RuntimeError, match="1 accounts have multiple commercial assignments"):
+            MigrationExecutor(connection).migrate([new])
+        assert historical.objects.filter(user_id=grant.user_id, role=ROLE.AGENT).count() == 2
+    finally:
+        if duplicate:
+            duplicate.delete()
+        latest = MigrationExecutor(connection)
+        latest.migrate(latest.loader.graph.leaf_nodes())
+    assert LocationGrant.objects.filter(pk=grant.pk).exists()
+    User.objects.filter(pk=grant.user_id).update(assignment_revision=1)
+    with pytest.raises(IrreversibleError, match="reassignment revocations"):
+        MigrationExecutor(connection).migrate([old])

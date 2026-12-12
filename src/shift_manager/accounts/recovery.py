@@ -446,6 +446,12 @@ def reconcile(reference, digest):
         raise RecoveryError("Capture a new version 2 reference with current session policies.")
     if reference["initialize"] and not _uninitialized():
         raise RecoveryError("The initialization reference requires a fresh, empty database.")
+    agents = set()
+    for grant in reference["grants"]:
+        if grant["role"] == LocationGrant.Role.AGENT:
+            if grant["user_id"] in agents:
+                raise RecoveryError("Resolve incompatible commercial assignments before recovery.")
+            agents.add(grant["user_id"])
     _reconcile_scopes(reference)
     identities, active, passwords, factors = _reconcile_users(reference)
     locations = set(Location.objects.values_list("pk", flat=True))

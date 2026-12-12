@@ -47,7 +47,12 @@ class FactorForm(forms.Form):
 def _start_session(request, user, **proof):
     login(request, user)
     now = session_time()
-    request.session[VERIFIED] = {"start": now, "seen": now, **proof}
+    request.session[VERIFIED] = {
+        "start": now,
+        "seen": now,
+        "assignment_revision": user.assignment_revision,
+        **proof,
+    }
     return redirect("home")
 
 
@@ -82,6 +87,7 @@ def sign_in(request):
             request.session[PENDING] = {
                 "user": user.pk,
                 "password": user.get_session_auth_hash(),
+                "assignment_revision": user.assignment_revision,
                 "until": session_time() + 300,
             }
             return redirect("factor")
@@ -101,7 +107,11 @@ def factor(request):
         request.session.pop(PENDING, None)
         return redirect("sign-in")
     user = User.objects.filter(pk=pending["user"], is_active=True).first()
-    if not user or not constant_time_compare(user.get_session_auth_hash(), pending["password"]):
+    if (
+        not user
+        or pending.get("assignment_revision", 0) != user.assignment_revision
+        or not constant_time_compare(user.get_session_auth_hash(), pending["password"])
+    ):
         request.session.pop(PENDING, None)
         return redirect("sign-in")
     form = FactorForm(
