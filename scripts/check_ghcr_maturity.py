@@ -35,9 +35,14 @@ def github_api(path):
 
 
 def maturity_deadline(package_version, release, version, now):
-    if release.get("tag_name") != version or release.get("draft") or release.get("prerelease"):
+    if (
+        release.get("tag_name") != version
+        or release.get("draft") is not False
+        or release.get("prerelease") is not False
+    ):
         raise ValueError(f"No stable upstream GitHub release matches {version}")
-    if version not in package_version["metadata"]["container"]["tags"]:
+    tags = package_version["metadata"]["container"]["tags"]
+    if not isinstance(tags, list) or version not in tags:
         raise ValueError(f"GitHub Packages does not associate the digest with tag {version}")
 
     timestamps = [

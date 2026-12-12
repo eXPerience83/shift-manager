@@ -18,7 +18,12 @@ def upstream(monkeypatch):
         "updated_at": "2026-12-09T11:00:00Z",
         "metadata": {"container": {"tags": [VERSION]}},
     }
-    release = {"tag_name": VERSION, "published_at": "2026-12-09T12:00:00Z"}
+    release = {
+        "tag_name": VERSION,
+        "published_at": "2026-12-09T12:00:00Z",
+        "draft": False,
+        "prerelease": False,
+    }
     api_responses = {
         "orgs/astral-sh/packages/container/uv": {
             "visibility": "public",
@@ -63,8 +68,9 @@ def test_registry_retag_rejects_mature_digest(upstream, monkeypatch):
         maturity.check("astral-sh/uv", VERSION, DIGEST)
 
 
-def test_stale_package_tag_rejects_mature_digest(upstream):
+@pytest.mark.parametrize("tags", [[], VERSION])
+def test_stale_or_malformed_package_tag_rejects_mature_digest(upstream, tags):
     package_version, _ = upstream
-    package_version["metadata"]["container"]["tags"] = []
+    package_version["metadata"]["container"]["tags"] = tags
     with pytest.raises(ValueError, match="does not associate"):
         maturity.check("astral-sh/uv", VERSION, DIGEST)
