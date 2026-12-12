@@ -30,6 +30,7 @@ from shift_manager.queue.service import (
     enqueue,
     entries_for,
     start_service,
+    transfer_recipients,
     transfer_service,
 )
 
@@ -44,8 +45,11 @@ def stores():
     return first, second, outside
 
 
-def staff(username, store, role=LocationGrant.Role.AGENT):
+def staff(username, store, role=LocationGrant.Role.AGENT, *, usable=False):
     user = User.objects.create_user(username=username)
+    if usable:
+        user.set_password("Synthetic-sign-in-only-for-transfer-tests")
+        user.save(update_fields=["password"])
     LocationGrant.objects.create(user=user, location=store, role=role)
     return user
 
@@ -253,8 +257,8 @@ def test_postgresql_serializes_claim_against_disposition(stores, action):
 @pytest.mark.django_db
 def test_transfers_keep_one_visit_with_successive_interventions(stores, settings):
     store, _, other = stores
-    sender = staff("synthetic-sender", store)
-    recipient = staff("synthetic-recipient", store)
+    sender = staff("synthetic-sender", store, usable=True)
+    recipient = staff("synthetic-recipient", store, usable=True)
     third = staff("synthetic-third", store)
     foreign = staff("synthetic-foreign", other)
     viewer = staff("synthetic-viewer", store, LocationGrant.Role.COORDINATOR)
@@ -325,6 +329,45 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores, settings
         start_service(third, store.pk, entry_id=entry.pk)
 
 
+@pytest.mark.django_db
+def test_transfer_recipient_uses_effective_sign_in_policy(stores, settings):
+    store, _, other = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
+    no_password = staff("synthetic-no-password", store)
+    mixed = staff("synthetic-mixed", store, usable=True)
+    LocationGrant.objects.create(user=mixed, location=other, role=LocationGrant.Role.COORDINATOR)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    enroll(no_password)
+    original = start_service(sender, store.pk, immediate=True)
+
+    def transfer():
+        return transfer_service(
+            sender,
+            store.pk,
+            entry_id=original.entry_id,
+            interaction_id=original.pk,
+            recipient_id=recipient.pk,
+        )
+
+    assert not transfer_recipients(sender, store).exists()
+    store.organization.agent_mfa_required = False
+    store.organization.save(update_fields=["agent_mfa_required"])
+    assert list(transfer_recipients(sender, store)) == [recipient]
+
+    # Recheck the live policy after an earlier snapshot has offered the recipient.
+    store.organization.agent_mfa_required = True
+    store.organization.save(update_fields=["agent_mfa_required"])
+    with pytest.raises(QueueConflict):
+        transfer()
+    original.refresh_from_db()
+    assert original.ended_at is None and not original.transferred
+
+    store.organization.agent_mfa_required = False
+    store.organization.save(update_fields=["agent_mfa_required"])
+    assert transfer().agent == recipient
+
+
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("competitor", ["completion", "recipient_revocation", "sender_revocation"])
 def test_postgresql_serializes_transfer_against_closure_and_revocation(
@@ -333,7 +376,7 @@ def test_postgresql_serializes_transfer_against_closure_and_revocation(
     assert connection.vendor == "postgresql"
     store, _, _ = stores
     sender = staff("synthetic-sender", store)
-    recipient = staff("synthetic-recipient", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(recipient)
     manager = staff("synthetic-manager", store, LocationGrant.Role.LOCATION_ADMIN)
@@ -405,7 +448,7 @@ def test_postgresql_serializes_transfer_against_closure_and_revocation(
 @pytest.mark.django_db
 def test_busy_agent_cannot_claim_or_receive_another_visit(stores, settings):
     store, _, _ = stores
-    agent = staff("synthetic-busy", store)
+    agent = staff("synthetic-busy", store, usable=True)
     peer = staff("synthetic-peer", store)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(agent)
@@ -471,7 +514,7 @@ def test_postgresql_serializes_transfer_against_cross_store_claim(stores, settin
 
     store, sibling, _ = stores
     sender = staff("synthetic-sender", store)
-    recipient = staff("synthetic-recipient", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
     LocationGrant.objects.create(user=recipient, location=sibling, role=LocationGrant.Role.AGENT)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(recipient)

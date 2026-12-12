@@ -1,7 +1,7 @@
 """Require a live, MFA-verified session wherever Django exposes a user."""
 
 from django.contrib.auth import SESSION_KEY, logout
-from django.db.models import Count, Min, Q
+from django.db.models import Count, Exists, Min, OuterRef, Q
 from django.utils import timezone
 
 from shift_manager.accounts.factors import mfa_configured
@@ -10,6 +10,7 @@ from shift_manager.accounts.models import (
     DEFAULT_AGENT_IDLE_MINUTES,
     Factor,
     LocationGrant,
+    User,
 )
 from shift_manager.accounts.trusted_devices import device_session_is_valid
 
@@ -23,27 +24,34 @@ def session_time():
     return int(timezone.now().timestamp())
 
 
-def password_only_policy(user):
-    """Return the effective policy snapshot only for eligible unenrolled agents."""
-    grants = list(
-        LocationGrant.objects.filter(
-            user=user,
-            user__is_active=True,
-            user__is_staff=False,
-            user__is_superuser=False,
-            user__factor__isnull=True,
-        ).values_list(
-            "pk",
-            "role",
-            "location__organization__agent_mfa_required",
-            "location__organization__agent_mfa_revision",
-        )
+def password_only_accounts():
+    """Unenrolled accounts allowed to authenticate using only their password."""
+    grants = LocationGrant.objects.filter(user_id=OuterRef("pk"))
+    requiring_mfa = grants.filter(
+        ~Q(role=LocationGrant.Role.AGENT) | Q(location__organization__agent_mfa_required=True)
     )
-    if not grants or any(
-        role != LocationGrant.Role.AGENT or required for _, role, required, _ in grants
-    ):
-        return None
-    return {str(grant): revision for grant, _, _, revision in grants}
+    return User.objects.filter(
+        Exists(grants),
+        ~Exists(requiring_mfa),
+        is_active=True,
+        is_staff=False,
+        is_superuser=False,
+        factor__isnull=True,
+    )
+
+
+def password_only_policy(user):
+    """Return one policy snapshot for an eligible unenrolled agent."""
+    grants = LocationGrant.objects.filter(user__in=password_only_accounts(), user=user)
+    return (
+        dict(
+            (str(grant), revision)
+            for grant, revision in grants.values_list(
+                "pk", "location__organization__agent_mfa_revision"
+            )
+        )
+        or None
+    )
 
 
 def session_factor_is_valid(user, marker):

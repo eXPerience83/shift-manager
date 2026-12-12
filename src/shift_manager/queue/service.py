@@ -1,14 +1,17 @@
 """Authorized queue operations. Serialize writes per store, never across stores."""
 
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Max, OuterRef, Subquery
+from django.db.models import Max, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
+from shift_manager.accounts.factors import mfa_configured
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.permissions import locations_for
+from shift_manager.accounts.sessions import password_only_accounts
 from shift_manager.queue.models import (
     BUILT_IN_CATEGORY_NAMES,
     Interaction,
@@ -194,14 +197,18 @@ def complete_service(user, location_id, *, entry_id, interaction_id=None):
 
 
 def transfer_recipients(user, location):
+    if not mfa_configured():
+        return User.objects.none()
     return (
         User.objects.filter(
+            Q(factor__isnull=False) | Q(pk__in=password_only_accounts()),
             is_active=True,
-            factor__isnull=False,
             locationgrant__location=location,
             locationgrant__role=Role.AGENT,
         )
         .exclude(pk=user.pk)
+        .exclude(password__startswith=UNUSABLE_PASSWORD_PREFIX)
+        .exclude(password="")
         .exclude(pk__in=Interaction.objects.filter(ended_at__isnull=True).values("agent_id"))
         .order_by("username")
     )
