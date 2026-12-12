@@ -24,9 +24,10 @@ from shift_manager.queue.service import (
     QUEUE_READ_ROLES,
     QueueConflict,
     Role,
+    _location,
+    _owned_interaction,
     agent_is_busy,
     change_queue_disposition,
-    complete_service,
     enqueue,
     entries_for,
     start_service,
@@ -82,15 +83,15 @@ def location_queue(request, location_id):
     if request.method == "POST":
         if form.is_valid():
             try:
-                started = _run_command(request.user, store.pk, form.cleaned_data)
+                active_visit = _run_command(request.user, store.pk, form.cleaned_data)
             except QueueConflict as error:
                 status, problem = 409, str(error)
             except ValidationError:
                 status, problem = 400, gettext("Check the ticket and category, then try again.")
             else:
-                if started is not None:
+                if active_visit is not None:
                     return redirect(
-                        "close-visit-details", location_id, started.entry_id, started.pk
+                        "close-visit-details", location_id, active_visit.entry_id, active_visit.pk
                     )
                 path = reverse("location-queue", args=[location_id])
                 return redirect(
@@ -197,9 +198,9 @@ def _run_command(user, location_id, command):
         case "finish":
             if entry is None:
                 raise ValidationError("Select an active ticket.")
-            complete_service(
-                user, location_id, entry_id=entry, interaction_id=command["interaction"]
-            )
+            # A stale queue form can reopen the scoped completion page, but cannot close a visit.
+            store = _location(user, location_id, roles=[Role.AGENT])
+            return _owned_interaction(user, store, entry, command["interaction"])
         case "transfer":
             if entry is None or command["interaction"] is None or command["recipient"] is None:
                 raise ValidationError("Select an active ticket and recipient.")

@@ -43,15 +43,7 @@
                 {% include "queue/wait.html" with until=ticket.first_service_at %}
               </div>
               <div class="visit-actions">
-                <div class="actions">
-                  <form method="post" data-queue-write>
-                    {% csrf_token %}
-                    <input type="hidden" name="entry" value="{{ ticket.pk }}">
-                    <input type="hidden" name="interaction" value="{{ ticket.active_interaction_id|unlocalize }}">
-                    <button class="primary" type="submit" name="action" value="finish" data-queue-focus="finish-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Complete ticket {{ number }}{% endblocktranslate %}">{% translate "Complete" %}</button>
-                  </form>
-                  <a class="button" href="{% url 'close-visit-details' store.pk ticket.pk ticket.active_interaction_id %}" data-queue-focus="finish-details-{{ ticket.pk|unlocalize }}">{% translate "Complete with details" %}</a>
-                </div>
+                <a class="button primary" href="{% url 'close-visit-details' store.pk ticket.pk ticket.active_interaction_id %}" data-queue-focus="finish-details-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Resume ticket {{ number }}{% endblocktranslate %}">{% translate "Resume service" %}</a>
                 {% if recipients %}
                   <form method="post" data-queue-write class="actions transfer-ticket">
                     {% csrf_token %}

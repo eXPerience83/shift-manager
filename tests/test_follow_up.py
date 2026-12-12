@@ -339,7 +339,14 @@ def test_form_and_persisted_task_eligibility_agree(scenario, monkeypatch, fields
     store, _, actor, _ = scenario
     now = datetime(2028, 2, 29, 11, tzinfo=UTC)
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
-    form = VisitForm(data={**fields, "follow_up": True}, organization=store.organization)
+    from shift_manager.queue.models import ServiceCategory
+
+    category = ServiceCategory.objects.create(
+        organization=store.organization, name="Synthetic reason"
+    )
+    form = VisitForm(
+        data={**fields, "follow_up": True, "category": category.pk}, organization=store.organization
+    )
     assert form.is_valid() is eligible
     saved_visit(store, actor, now, follow_up=True, next_contact=now.date(), **fields)
     response = sign_in(actor).get(reverse("location-queue", args=[store.pk]), secure=True)
