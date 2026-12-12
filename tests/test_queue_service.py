@@ -1,7 +1,7 @@
 """Authorization, ordering and concurrency checks against PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import patch
 
 import pytest
@@ -366,6 +366,58 @@ def test_transfer_recipient_uses_effective_sign_in_policy(stores, settings):
     store.organization.agent_mfa_required = False
     store.organization.save(update_fields=["agent_mfa_required"])
     assert transfer().agent == recipient
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("change", ["account", "policy"])
+def test_transfer_rejects_concurrent_recipient_policy_change(stores, settings, change):
+    store, _, _ = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    original = start_service(sender, store.pk, immediate=True)
+    assert list(transfer_recipients(sender, store)) == [recipient]
+    updated = Event()
+    finish = Event()
+
+    def change_eligibility():
+        close_old_connections()
+        try:
+            with transaction.atomic():
+                if change == "account":
+                    User.objects.filter(pk=recipient.pk).update(is_active=False)
+                else:
+                    Organization.objects.filter(pk=store.organization_id).update(
+                        agent_mfa_required=True
+                    )
+                updated.set()
+                assert finish.wait(timeout=10)
+        finally:
+            connections.close_all()
+
+    def transfer():
+        return transfer_service(
+            sender,
+            store.pk,
+            entry_id=original.entry_id,
+            interaction_id=original.pk,
+            recipient_id=recipient.pk,
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(change_eligibility)
+        try:
+            assert updated.wait(timeout=10)
+            with pytest.raises(QueueConflict):
+                transfer()
+        finally:
+            finish.set()
+        future.result()
+    assert not transfer_recipients(sender, store).exists()
+    original.refresh_from_db()
+    assert original.ended_at is None and not original.transferred
+    assert original.entry.interactions.count() == 1
 
 
 @pytest.mark.django_db(transaction=True)

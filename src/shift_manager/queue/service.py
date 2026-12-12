@@ -2,7 +2,7 @@
 
 from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Max, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -220,6 +220,38 @@ def transfer_service(user, location_id, *, entry_id, interaction_id, recipient_i
     if interaction_id is None:
         raise ValidationError("Select an active intervention.")
     interaction = _owned_interaction(user, location, entry_id, interaction_id)
+    try:
+        # Match invitation writes: location, recipient, then organization policy.
+        # Fail fast on a concurrent account update. A no-key lock leaves
+        # cross-store claims free to reach the unique interaction index.
+        recipient = (
+            User.objects.select_for_update(no_key=True, nowait=True, of=("self",))
+            .filter(
+                pk=recipient_id,
+                is_active=True,
+                locationgrant__location=location,
+                locationgrant__role=Role.AGENT,
+            )
+            .exclude(pk=user.pk)
+            .first()
+        )
+        if recipient is None:
+            raise QueueConflict(_("That agent is no longer available for transfer."))
+        # Before A04, password-only sign-in can depend on several organizations.
+        if not hasattr(recipient, "factor"):
+            organization_ids = LocationGrant.objects.filter(user=recipient).values(
+                "location__organization_id"
+            )
+            list(
+                Organization.objects.select_for_update(no_key=True, nowait=True)
+                .filter(pk__in=organization_ids)
+                .order_by("pk")
+                .values_list("pk", flat=True)
+            )
+    except OperationalError as error:
+        if getattr(error.__cause__, "sqlstate", None) != "55P03":
+            raise
+        raise QueueConflict(_("That agent is no longer available for transfer.")) from error
     if not transfer_recipients(user, location).filter(pk=recipient_id).exists():
         raise QueueConflict(_("That agent is no longer available for transfer."))
     at = max(timezone.now(), interaction.started_at)
