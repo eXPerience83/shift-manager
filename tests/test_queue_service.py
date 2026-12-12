@@ -158,6 +158,76 @@ def test_walk_in_while_waiting_preserves_the_queue_and_reports_provenance(stores
     assert stats["completed"] == stats["walk_ins_with_wait"] == 1
 
 
+@pytest.mark.django_db(transaction=True)
+def test_postgresql_walk_in_and_fifo_keep_waiting_order(stores):
+    store, _, _ = stores
+    agent = staff("synthetic-walk-in-race", store)
+    peer = staff("synthetic-fifo-race", store)
+    waiting = [enqueue_synthetic(peer, store.pk) for _ in range(3)]
+    gate = Barrier(2, timeout=10)
+    category = str(waiting[0].service_category_id)
+
+    def start(actor):
+        close_old_connections()
+        try:
+            gate.wait()
+            return start_service(actor, store.pk, immediate=actor == agent, category=category)
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        walk_in, fifo = pool.map(start, (agent, peer))
+    assert walk_in.origin == Interaction.Origin.WALK_IN_WAITING
+    assert walk_in.entry.number == 4
+    assert fifo.origin == Interaction.Origin.FIFO
+    assert fifo.entry_id == waiting[0].pk
+    remaining = QueueEntry.objects.filter(location=store, interactions__isnull=True)
+    assert list(remaining.order_by("queue_order")) == waiting[1:]
+    for original in waiting:
+        persisted = QueueEntry.objects.get(pk=original.pk)
+        assert (persisted.number, persisted.queue_order, persisted.arrived_at) == (
+            original.number,
+            original.queue_order,
+            original.arrived_at,
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_postgresql_withdrawn_category_rejects_waiting_walk_in(stores):
+    from shift_manager.queue import service
+
+    store, _, _ = stores
+    agent = staff("synthetic-withdrawal", store)
+    waiting = enqueue_synthetic(agent, store.pk)
+    reason = waiting.service_category
+    reached_entry = Event()
+    new_entry = service._new_entry
+
+    def observed_new_entry(*args):
+        reached_entry.set()
+        return new_entry(*args)
+
+    def walk_in():
+        close_old_connections()
+        try:
+            return start_service(agent, store.pk, immediate=True, category=str(reason.pk))
+        finally:
+            connections.close_all()
+
+    with patch.object(service, "_new_entry", side_effect=observed_new_entry):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                # This is the same organization lock used by catalog withdrawal.
+                Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
+                attempted = pool.submit(walk_in)
+                assert reached_entry.wait(10)
+                ServiceCategory.objects.filter(pk=reason.pk).update(active=False)
+            with pytest.raises(ValidationError):
+                attempted.result(timeout=10)
+    assert list(QueueEntry.objects.filter(location=store)) == [waiting]
+    assert not Interaction.objects.exists()
+
+
 @pytest.mark.django_db
 def test_walk_in_rolls_back_entry_when_service_write_fails(stores):
     store, _, _ = stores

@@ -50,7 +50,7 @@ def store_report(interventions):
     ).order_by("at", "pk")
     visits = QueueEntry.objects.filter(pk__in=closed.values("entry_id")).annotate(
         first_service=Subquery(first_started.values("started_at")[:1]),
-        first_origin=Subquery(first_started.values("origin")[:1]),
+        first_origin=Subquery(first_started.order_by("pk").values("origin")[:1]),
         first_absent=Subquery(first_absence.values("at")[:1]),
     )
     return visits.aggregate(

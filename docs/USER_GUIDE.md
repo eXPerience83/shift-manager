@@ -21,3 +21,8 @@ Esta guía se usa en la validación del MVP con datos ficticios.
 - Abre **Mis intervenciones finalizadas** para revisar tus atenciones. El filtro de pendientes incluye las tareas sin fecha. En **Mi agenda de seguimientos** puedes navegar por semanas. Abre una intervención para cambiar la fecha o marcar el seguimiento como resuelto. Si una tarea antigua carece de datos suficientes, ábrela desde el historial para resolverla.
 - Antes de contactar, verifica la autorización vigente para ese canal y finalidad por el procedimiento aprobado. El estado pendiente indica que queda una tarea por revisar.
 - Si tienes autorización de exportación, selecciona el día de cierre y usa **Exportar mis atenciones finalizadas**. Guarda el archivo solo en el destino autorizado. Si tu organización oculta el motivo tras finalizar, el historial y los CSV lo omiten. Los totales autorizados siguen disponibles sin desglose de motivo. Para una solicitud de acceso, rectificación o supresión, utiliza el canal de privacidad designado.
+
+
+El informe de tienda cuenta por separado las visitas completadas que empezaron
+sin turno mientras había clientes esperando. La espera media mantiene el
+conjunto de visitas completadas, incluidas las atenciones inmediatas.
