@@ -28,7 +28,7 @@ P00, S01, W01, A01, A02 and B06 are integrated through #189, #184, #174,
 #186, #192 and #191. The owner resolved P03 (reason visibility) and P04
 (international identification) for A03.
 A03 is integrated through #193–195 and A06 through #196. A04.1 and A04.2
-share the reviewed integration candidate in #198. A05 is tracked in #199.
+are integrated together through #198. A05 is tracked in #199.
 See the latest [handoff](HANDOFF.md) for evidence and remaining acceptance.
 
 ## Owner-approved operational contract
