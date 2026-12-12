@@ -62,10 +62,23 @@ the reassignment locks. The four equivalent fixture patches and their original
 evidence remain in [#197](https://github.com/eXPerience83/shift-manager/pull/197),
 closed as superseded. #109 remains open for its remaining work and acceptance.
 
-[A05 #199](https://github.com/eXPerience83/shift-manager/pull/199) is rebased
-onto the integrated A04. Verify exact technical checks and review before
-integration. Authenticated HTTPS browser smoke and physical acceptance remain
-pending in #14.
+[A05 #199](https://github.com/eXPerience83/shift-manager/pull/199) integrated at
+`1d079bb2ea42f6a4e604b4eb1e58ce4392e28ebc` against `86a1d30cf121dd78ee1a2d1a16f8ff9280bb5fbb`.
+Candidate `89183055856a254bc6de0941012f524f31ad4d6a` passed Bootstrap, Container
+validation, SAST, Python audit and
+[CodeRabbit](https://github.com/eXPerience83/shift-manager/pull/199#pullrequestreview-6315912004).
+The three functional commits were equivalent on rebase and the follow-up added
+one second-tab isolation assertion. No personal draft storage was added.
+Authenticated HTTPS browser smoke and physical device acceptance remain in #14.
+
+T01/T02 maintenance is tracked in [#201](https://github.com/eXPerience83/shift-manager/pull/201)
+and [#3](https://github.com/eXPerience83/shift-manager/issues/3). The
+[GHCR maturity procedure](PYTHON_DEPENDENCIES.md#ghcr-maturity-before-squash)
+uses exact registry evidence in addition to the upstream release.
+Verify live digests and times again before any candidate merge. The Dec 12
+checks held #178 (uv 0.13.15, Dockerfile-only) until Dec 15 at 10:36:16 UTC
+and #185 (Renovate 45.30.7) until Dec 15 at 16:26:39 UTC at the earliest.
+Hosted uv regeneration with both pins in sync remains an acceptance check in #3.
 
 ## Historical P00 input
 
