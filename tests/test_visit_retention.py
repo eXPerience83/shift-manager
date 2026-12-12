@@ -242,8 +242,12 @@ def test_rights_and_replay_hide_stale_data_from_all_ordinary_routes(settings, jo
 @pytest.mark.django_db(transaction=True)
 def test_downgrade_preserves_privacy_checkpoint_and_prevents_old_runtime_access(journal):
     assert "queue_visitdetails" not in connection.introspection.table_names()
-    with pytest.raises(IrreversibleError, match="privacy protections"):
-        MigrationExecutor(connection).migrate([("queue", "0005_visitdetails")])
+    try:
+        with pytest.raises(IrreversibleError, match="privacy protections"):
+            MigrationExecutor(connection).migrate([("queue", "0005_visitdetails")])
+    finally:
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
     assert VisitPrivacyCheckpoint.objects.get().revision == 0
 
 
