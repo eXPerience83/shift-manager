@@ -234,3 +234,6 @@ __marimo__/
 *.pem
 *.key
 *.dump
+
+# Generated per build by the hosted container smoke.
+/src/shift_manager/_build_identity.json

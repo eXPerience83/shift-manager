@@ -35,7 +35,11 @@ jobs:
         run: |
           docker compose config --quiet
           revision=$(git rev-parse HEAD)
-          printf '{"revision":"%s","channel":"ci"}\n' "$revision" > src/shift_manager/_build_identity.json
+          stamp=src/shift_manager/_build_identity.json
+          test -z "$(git ls-files -- "$stamp")"
+          test ! -e "$stamp"
+          test ! -L "$stamp"
+          printf '{"revision":"%s","channel":"ci"}\n' "$revision" > "$stamp"
           docker compose build --pull app db
       - name: Initialize database and migrate explicitly
         run: |
@@ -48,7 +52,9 @@ jobs:
           expected=$(cat src/shift_manager/_build_identity.json)
           packaged=$(docker compose exec -T app cat /app/src/shift_manager/_build_identity.json)
           test "$packaged" = "$expected"
+          version=$(docker compose exec -T app python -c 'from django.conf import settings; print(settings.APP_VERSION)')
           home=$(curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/)
+          printf '%s\n' "$home" | grep -F "<dd>$version</dd>" >/dev/null
           printf '%s\n' "$home" | grep -F "$revision" >/dev/null
           printf '%s\n' "$home" | grep -F '<dd>ci</dd>' >/dev/null
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/live/

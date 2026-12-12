@@ -155,6 +155,11 @@ checked-out commit, then checks the metadata in the running container and the
 rendered About panel. CI identity does not confer release, distribution or
 deployment approval.
 
-Local builds without build metadata report an unverified revision and channel.
+For an unstamped local build, use a fresh checkout or verify that the build
+context has no `src/shift_manager/_build_identity.json`. Git ignores this
+generated file, but Docker can copy it if it is present. CI requires the file
+to be absent and untracked before it writes a stamp for the exact checkout.
+An unstamped application reports an unverified revision and channel.
+
 Verify an artifact's identity against its image digest and provenance. Edge,
 Beta and Stable publication policies remain separate.
