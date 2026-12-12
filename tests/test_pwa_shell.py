@@ -5,6 +5,8 @@ import json
 import pytest
 from django.test import Client
 
+from shift_manager import shell as pwa_shell
+
 pytestmark = pytest.mark.django_db
 
 
@@ -22,7 +24,7 @@ def test_shell_and_worker_require_revalidation_without_storage():
     assert "no-store" in worker.headers["Cache-Control"]
     assert client.post("/service-worker.js").status_code == 405
 
-    shell_script = client.get("/assets/v22/shell.js")
+    shell_script = client.get(f"{pwa_shell.ASSET_BASE}/shell.js")
     assert shell_script.status_code == 200
     script = b"".join(shell_script.streaming_content)
     assert b"countDjangoStrippedCharacters(notes.value)" in script
@@ -34,27 +36,35 @@ def test_manifest_icons_and_public_asset_allowlist():
     client = Client()
     shell = client.get("/")
     worker = client.get("/service-worker.js")
+    asset_base = pwa_shell.ASSET_BASE
     shell_content = shell.content
     worker_content = b"".join(worker.streaming_content)
     manifest = client.get("/manifest.webmanifest")
     assert manifest.headers["Content-Type"] == "application/manifest+json"
+    assert "no-store" in manifest.headers["Cache-Control"]
 
     data = json.loads(b"".join(manifest.streaming_content))
+    assert pwa_shell.REVISION_TOKEN not in worker_content
+    assert pwa_shell.REVISION_TOKEN not in json.dumps(data).encode()
     assert data["start_url"] == "/"
     assert data["display"] == "standalone"
     assert [icon["src"] for icon in data["icons"]] == [
-        "/assets/v22/icon-192.png",
-        "/assets/v22/icon-512.png",
+        f"{asset_base}/icon-192.png",
+        f"{asset_base}/icon-512.png",
     ]
     for asset in (
-        "/assets/v22/shell.css",
-        "/assets/v22/shell.js",
-        "/assets/v22/icon-192.png",
-        "/assets/v22/icon-512.png",
+        f"{asset_base}/shell.css",
+        f"{asset_base}/shell.js",
+        f"{asset_base}/icon-192.png",
+        f"{asset_base}/icon-512.png",
     ):
         assert asset.encode() in worker_content
-    assert b'const version = prefix + "v22";' in worker_content
-    for asset in ("/assets/v22/shell.css", "/assets/v22/shell.js", "/assets/v22/icon-192.png"):
+    assert f'const version = prefix + "{pwa_shell.ASSET_REVISION}";'.encode() in worker_content
+    for asset in (
+        f"{asset_base}/shell.css",
+        f"{asset_base}/shell.js",
+        f"{asset_base}/icon-192.png",
+    ):
         assert asset.encode() in shell_content
 
     for icon in data["icons"]:
@@ -63,12 +73,16 @@ def test_manifest_icons_and_public_asset_allowlist():
         assert response.headers["Content-Type"] == "image/png"
         assert "immutable" in response.headers["Cache-Control"]
         png = b"".join(response.streaming_content)
+        assert png == pwa_shell.PACKAGED_ASSETS[icon["src"].rsplit("/", 1)[-1]]
         size = int.from_bytes(png[16:20])
         assert icon["sizes"] == f"{size}x{size}"
 
-    assert client.get("/assets/v22/shell.html").status_code == 404
-    assert client.get("/assets/v22/worker.js").status_code == 404
+    assert client.get(f"{asset_base}/shell.html").status_code == 404
+    assert client.get(f"{asset_base}/worker.js").status_code == 404
     assert client.get("/assets/v10/shell.css").status_code == 404
+    assert client.get("/assets/v21/shell.css").status_code == 404
+    assert client.get("/assets/v22/shell.css").status_code == 404
+    assert client.get(f"/assets/{'0' * 64}/shell.css").status_code == 404
 
 
 def test_project_footer_preserves_version_attribution_and_repository(settings):
@@ -105,3 +119,18 @@ def test_language_switch_uses_post_csrf_and_renders_spanish(settings):
     assert b"Iniciar sesi\xc3\xb3n" in response.content
     assert "Predeterminada de la organización".encode() in response.content
     assert "no-store" in response.headers["Cache-Control"]
+
+
+def test_asset_revision_changes_with_each_packaged_input(tmp_path):
+    for name in pwa_shell.REVISION_INPUTS:
+        (tmp_path / name).write_bytes((pwa_shell.ASSETS / name).read_bytes())
+    original = pwa_shell.asset_revision(pwa_shell.load_assets(tmp_path))
+    assert original == pwa_shell.ASSET_REVISION
+    assert len(original) == 64
+    for name in pwa_shell.REVISION_INPUTS:
+        path = tmp_path / name
+        content = path.read_bytes()
+        path.write_bytes(content + b"changed")
+        assert pwa_shell.asset_revision(pwa_shell.load_assets(tmp_path)) != original
+        path.write_bytes(content)
+        assert pwa_shell.asset_revision(pwa_shell.load_assets(tmp_path)) == original

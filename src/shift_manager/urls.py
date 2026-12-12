@@ -127,7 +127,7 @@ urlpatterns = [
     path("health/live/", health.live, name="live"),
     path("health/ready/", health.ready, name="ready"),
     *(
-        path(f"assets/v22/{name}", shell.public_asset, {"name": name})
+        path(f"assets/{shell.ASSET_REVISION}/{name}", shell.public_asset, {"name": name})
         for name in shell.PUBLIC_ASSETS
     ),
 ]
