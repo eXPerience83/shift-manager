@@ -314,8 +314,8 @@ def test_incomplete_follow_ups_are_not_counted_but_can_be_resolved(scenario, mon
         ({"phone": "letters", "notes": "Confirmar"}, False),
         ({"phone": "000000000", "notes": "Confirmar"}, False),
         ({"phone": "+12025550123", "notes": "_ !!!"}, False),
-        ({"document_type": "dni", "document_number": "00000000A", "notes": "Revisar"}, True),
-        ({"document_type": "nie", "document_number": "Z0000000A", "notes": "Revisar"}, True),
+        ({"document_type": "dni", "document_number": "00000000T", "notes": "Revisar"}, True),
+        ({"document_type": "nie", "document_number": "Z0000000M", "notes": "Revisar"}, True),
         (
             {
                 "customer_type": "business",
@@ -327,6 +327,9 @@ def test_incomplete_follow_ups_are_not_counted_but_can_be_resolved(scenario, mon
         ),
         ({"document_type": "dni", "document_number": "ABC", "notes": "Revisar"}, False),
         ({"email": "fictional@example.invalid", "notes": "Revisar"}, False),
+        ({"document_type": "passport", "document_number": "AB-01", "notes": "Revisar"}, True),
+        ({"document_type": "foreign_id", "document_number": "識別 ０１", "notes": "Revisar"}, True),
+        ({"document_type": "other", "document_number": "A/01", "notes": "Revisar"}, True),
         ({"phone": "+12025550123", "notes": "É"}, True),
         ({"phone": "+12025550123", "notes": "確認"}, True),
         ({"phone": "+12025550123", "notes": "— … _"}, False),
@@ -347,3 +350,24 @@ def test_form_and_persisted_task_eligibility_agree(scenario, monkeypatch, fields
     saved_visit(store, actor, now, follow_up=True, next_contact=now.date(), **fields)
     response = sign_in(actor).get(reverse("location-queue", args=[store.pk]), secure=True)
     assert response.context["reminder"]["total"] == int(eligible)
+
+
+@pytest.mark.django_db
+def test_existing_shape_valid_document_remains_resolvable_without_rewriting(scenario, monkeypatch):
+    from shift_manager.queue.details import VisitForm
+
+    store, _, actor, _ = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    data = {"document_type": "dni", "document_number": "00000000A", "notes": "Synthetic action"}
+    task, intervention = saved_visit(store, actor, now, follow_up=True, **data)
+    client = sign_in(actor)
+    form = VisitForm(
+        data={**data, "follow_up": True, "category": visit_reason(store).pk},
+        organization=store.organization,
+    )
+    assert not form.is_valid()
+    assert "document_number" in form.errors
+    url = reverse("my-visit", args=[store.pk, intervention.pk])
+    assert client.post(url, {"action": "resolve"}, secure=True).status_code == 302
+    assert VisitDetails.objects.get(entry=task).document_number == "00000000A"

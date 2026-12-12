@@ -162,9 +162,12 @@ class VisitDetails(models.Model):
         BUSINESS = "business", _("Business")
 
     class DocumentType(models.TextChoices):
-        DNI = "dni", "DNI"
+        DNI = "dni", _("Spanish DNI")
         NIE = "nie", "NIE"
-        CIF = "cif", "CIF"
+        CIF = "cif", _("Spanish company NIF/CIF")
+        PASSPORT = "passport", _("Passport")
+        FOREIGN_ID = "foreign_id", _("Foreign national identity document")
+        OTHER = "other", _("Other identity document")
 
     class Privacy(models.IntegerChoices):
         ORDINARY = 0, "Ordinary"
@@ -175,7 +178,7 @@ class VisitDetails(models.Model):
     privacy = models.PositiveSmallIntegerField(choices=Privacy.choices, default=Privacy.ORDINARY)
     customer_type = models.CharField(max_length=11, choices=CustomerType.choices, blank=True)
     customer_name = models.CharField(max_length=160, blank=True)
-    document_type = models.CharField(max_length=3, choices=DocumentType.choices, blank=True)
+    document_type = models.CharField(max_length=10, choices=DocumentType.choices, blank=True)
     document_number = models.CharField(max_length=40, blank=True)
     phone = models.CharField(max_length=40, blank=True)
     email = models.EmailField(blank=True)
