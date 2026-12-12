@@ -16,24 +16,139 @@ Enforce organization and location scope server-side for all reads, writes, expor
 
 Use secure session handling, CSRF protection, administrator MFA, auditable privileged actions, data minimization and explicit retention rules. Do not collect customer identifiers unless a validated requirement and lawful deployment policy justify them.
 
+## Approved operational contracts
+
+These are target requirements. Check [implementation status](HANDOFF.md) and [assignment gates](EXECUTION_PLAN.md) before relying on them.
+
+| Decision | Owner direction, 2026-12-12 |
+|---|---|
+| DEC-01 | At most one active service globally per agent |
+| DEC-02 | One operational agent location globally |
+| DEC-03 | Single Create ticket action |
+| DEC-04 | Category required on every new ticket |
+| DEC-05 | Explicit choice without default |
+| DEC-06 | Immediate service allowed with waiting customers |
+| DEC-07 | Ordinary FIFO and manual selection retained |
+| DEC-08 | Audit immediate starts with waiting customers |
+| DEC-09 | Open complete form on start |
+| DEC-10 | Preselect and allow correction of recorded category |
+| DEC-11 | Single Finish action |
+| DEC-12 | Personal details optional |
+| DEC-13 | Follow-up requires valid identifier and meaningful note |
+| DEC-14 | Undated pending follow-up supported |
+| DEC-15 | Date required for calendar scheduling |
+| DEC-16 | Retain implemented 500-character limit |
+| DEC-17 | In-memory draft with stale-write protection |
+| DEC-18 | Persistent drafts conditional on later privacy and security approval |
+| DEC-19 | Transfer eligibility follows effective authentication policy |
+| DEC-20 | Explicitly authorized own historical totals within same organization only |
+| DEC-21 | Optional arrival name conditional on approved lifecycle |
+| DEC-22 | Queue, Agenda, Pending follow-ups and Reports navigation |
+| DEC-23 | Search authorized note text |
+| DEC-24 | Flexible DEMO 1 and DEMO 2 checkpoints |
+| DEC-25 | Modular monolith with joint upgrades |
+| DEC-26 | Reuse shared source archive |
+| DEC-27 | Separate security, distribution and production acceptances |
+
+```mermaid
+stateDiagram-v2
+    [*] --> Espera: Crear turno con categoría
+    [*] --> Activa: Atención inmediata categorizada
+    Espera --> Activa: FIFO o selección manual
+    Espera --> Ausente: Marcar ausencia
+    Ausente --> Espera: Recuperar al final de cola
+    Espera --> Cancelada: Cancelación autorizada
+    Activa --> Activa: Transferencia atómica
+    Activa --> Finalizada: Finalizar con motivo válido
+    Finalizada --> [*]
+    Cancelada --> [*]
+```
+
+| Operation within existing scope | Free agent | Busy agent |
+|---|---|---|
+| Create categorized waiting ticket | Yes | Yes |
+| FIFO or manual claim | Waiting entry required | Deny |
+| Immediate service with or without a queue | Yes | Deny |
+| Receive transfer | If eligible | Deny |
+| Resume, transfer out or finish own service | Inapplicable | Yes |
+| Agenda, reports, absence, recovery or waiting cancellation | Existing permission | Existing permission |
+
+Administrative grants stay independent. Store administrators retain creation only where already authorized. Coordinators retain their authorized multi-location scope. A menu, prototype or module switch never grants permission.
+
+### Creation and service
+
+Validate an explicit active organization category on the server. Keep an operational category available even under concurrent edits, provisioning and restore. Preserve missing historical values and labels. Separate mandatory operational capture from subsequent visibility (P03). Category selection for a new arrival must never block claims of existing entries.
+
+In one transaction recheck scope, lock the relevant state, verify availability and category, observe waiting entries, create the immediate visit and first intervention and record provenance. Open the form after commit. Roll back all effects on failure. Preserve existing IDs, numbers, order, arrival and re-entry timestamps, categories, data, status and wait semantics. New internal numbers may follow the current allocator. No extra grant or mandatory justification.
+
+Preserve Interaction.out_of_order. Distinguish FIFO, manual first vs later, immediate with vs without wait and transfer succession. Flag manual later and immediate with waiting as out of order. Record origin on first intervention or equivalent audit history. Preserve unknown origin for legacy data.
+
+### Completion and drafts
+
+Open the same form after FIFO, manual and immediate starts and on authorized resume. Show inactive historical labels and require current selection before completion. Validate every supplied phone, document and email independently. Follow-up needs a valid phone or supported document plus meaningful next action. Name recommended, company optional. A task supplies no contact authorization.
+
+Commit permission, ownership, revision, validation, journal checks, reason, follow-up and finish together. Fail closed if required privacy verification is unavailable. Retain active service and correctable input. Protect dirty memory from polling, warn before navigation or reload where supported, guard duplicate submits and reject stale forms. Transfer invalidates the prior form. Clear sensitive state on loss of authorization, logout or expiry. Session loss never closes service. No personal drafts in URLs, local storage, IndexedDB or PWA caches.
+
+## Authorization and privacy
+
+Recheck each transfer under lock using the login policy, active account, usable credentials, same-store commercial grant, required factors and availability. Preserve mandatory privileged MFA on mixed accounts. Atomically end the source intervention and create its successor on the same visit. Only committed authorized data follows ownership.
+
+Block reassignment until active work and pending follow-ups are resolved or lawfully reassigned. Audit old and new grants, revoke former access and invalidate stale sessions or scope. Deny former queue, agenda, details, personal data and detailed exports. Only explicitly enabled own totals within the same organization survive. Never aggregate across organizations.
+
+Apply C01 before matching, ordering, filtering, counting, rendering and exporting. Preserve rights, restriction, erasure and retention across recovery. Keep identifiers out of logs, URLs and caches. Arrival name requires P07 and stays off public displays.
+
+## Concurrency and migration safety
+
+Enforce both global invariants in UI, services and PostgreSQL. Serialize transitions in consistent lock order across locations, grants, agents and visits. Revalidate after locks and handle uniqueness conflicts as recoverable conflicts. Cover web, CLI, imports, invites, seed, direct writes and restores. Preflight incompatible records before constraints. Stop for authorized reconciliation on a compatible version. Never silently close, reassign, delete or fabricate history.
+
 ## First-party optional capabilities (design, not implementation)
 
 Keep accounts, queue and web shell installed at startup in one Django runtime. Use a small static catalog of shipped capabilities, with explicit organization enablement and store restrictions only where justified. Effective access requires shipped capability, enabled scope and existing role authorization; enforce this on every direct route, mutation, export and scheduled task. Superadministrators control organization availability; store administrators may only restrict or configure explicitly delegated settings. Do not change Django app registration per tenant, query the database during application initialization, dynamically install third-party code or introduce a plugin SDK/event bus without a concrete need.
 
-Mandatory core: queue/visits/interventions, accounts, authorization, MFA/session policies, scoped administration, audit, privacy/retention, basic reports/exports and UI/PWA. First proposed optional capability is the existing internal agenda (#111), enabled for existing deployments. Disabling must not delete schema or data, bypass privacy/retention, strand pending follow-ups or weaken ordinary empty closure. Block new disabled-feature writes server-side; design explicit authorized read-only resolution/export paths, navigation and reminders. Test cross-tenant/store access, direct URLs, cached/offline behavior, dependencies and lifecycle. Internal follow-up is separate from external booking.
+Mandatory core: queue/visits/interventions, accounts, authorization, MFA/session policies, scoped administration, audit, privacy/retention, basic reports/exports and UI/PWA. First proposed optional capability is the existing internal agenda (#111), enabled for existing deployments. Disabling must not delete schema or data, bypass privacy/retention, strand pending follow-ups or bypass required-reason completion. Block new disabled-feature writes server-side; design explicit authorized restricted resolution writes and permitted read/export paths, navigation and reminders. Test cross-tenant/store access, direct URLs, cached/offline behavior, dependencies and lifecycle. Internal follow-up is separate from external booking.
 
 Future independently scoped capabilities: advanced reporting (#108), optional scheduled reports/SMTP (#144), professional contact and review shortcuts (#118), external calendars, store displays and self-ticketing (#112), external appointment booking (#12). External-facing capabilities default off and have separate trust boundaries. Tailscale/Tor are optional operator-managed deployment integrations under #107/#9, not web-admin controls; no automatic ingress changes. Keep one application version with Edge/Stable semantics under #142; avoid independent module release matrices and combinatorial images. This records the proposal from #111/#112, not implementation or deployment approval.
 
-### Candidate capability policy and versioning — pending independent design review
+## Distribution policy
 
 Distinguish compiled/shipped capability, distribution policy, instance/organization activation, role permission and runtime prerequisites. A deny at any layer wins; a superadministrator cannot enable an omitted or distribution-forbidden capability. For separately maintained distributions, enforce the allowlist at integration/build and runtime; do not rely on a hidden menu. Keep the public core generic, with no downstream-specific identifiers. Network integrations (Tor/Tailscale) remain operator-managed, opt-in and separate from web-admin capabilities; a distribution may exclude their code/configuration entirely. No automatic network activation.
 
 MFA is not an optional security bypass: privileged MFA, sessions, revocation and recovery stay core. Existing authorized policy can make agent MFA optional. Review whether a user-facing configuration grouping is useful without creating a switch that disables required protections. SMTP is optional, initially off; disabling mail must preserve emergency recovery and disable dependent email verification/reset safely. Agenda is the first capability candidate; search by supported identifier, name and authorized free text (e.g. product in a note), with scoped queries, hidden-field/retention checks, bounded results and no personal search terms in logs, URL or client caches. Existing pending items must remain resolvable even when new writes are disabled.
 
+## Application and capability versioning
+
+Use one runtime and lockfile. Resolve code availability, inclusion, distribution allowance, activation, permissions, dependencies, operational readiness and compatible installed revision separately. Propagate generic changes from upstream only.
+
 Expose installed application version plus capability availability/status and compatible version/revision where meaningful, derived from packaged metadata rather than invented independent version numbers. Initially update the whole application atomically; shared schema, migrations, security policy and dependency lock make independent hot replacement unsafe by default. Future independent module updates are a feasibility question: require signed provenance, compatibility matrix, dependency and schema migration contract, data-preserving disable/rollback, atomic upgrade, audit, testing and distribution policy enforcement before introducing a module loader or separate release train. No arbitrary code upload or installation from the web UI. Review with independent architect before implementation.
+
+## Recovery and compatibility
+
+S01 protects the strictest applicable session limits, revocation and MFA. Verify compatible schema, keys, journal reconciliation and receipt identity before admitting restored data. Test A01 and A04 invariants after restore and rollback. See [privacy controls](VISIT_PRIVACY.md).
 
 ## Deployment acceptance
 
 Keep the database on a private network; never expose it publicly. Persist data in controlled volumes, manage secrets outside Git, use HTTPS, document migrations and health checks, and verify backup restoration in an isolated environment.
 
 Use synthetic data for development and test deployments. Establish capacity with representative workloads rather than claiming a fixed installation size. No production data or deployment before security, privacy, ownership and operator acceptance.
+
+## Pending owner decisions
+
+P05 and P06 are resolved by the reassignment and aggregate rules above. The following gates remain open.
+
+| ID | Decision | Before |
+|---|---|---|
+| P01 | Visual direction | B01 |
+| P02 | Original palette | B02 |
+| P03 | Subsequent reason visibility | A03 |
+| P04 | Supported identifier structure and check rules | A03.3 |
+| P07 | Arrival name purpose, expiry, absence and cancellation | C05 |
+| P08 | Standalone task model | C06 |
+| P09 | Product name | C09 |
+| P10 | Identity scope | C09 |
+| P11 | Formats and decoder | C09 |
+| P12 | Weekly summary scope | D05 |
+| P13 | Stable version | E11 |
+| P14 | RPO, RTO, retention and backup policy | E07 acceptance |
+| P15 | Representative concurrency | E08 |
+| P16 | Exact laboratory admission | Any startup |
+| P17 | Rights, purpose and distribution | Real data or delivery |
