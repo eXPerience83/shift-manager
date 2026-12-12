@@ -186,3 +186,23 @@ def test_migration_rejects_conflicting_assignments_and_guards_revocation_rollbac
     User.objects.filter(pk=grant.user_id).update(assignment_revision=1)
     with pytest.raises(IrreversibleError, match="reassignment revocations"):
         MigrationExecutor(connection).migrate([old])
+
+
+def test_in_flight_session_cannot_inherit_new_store(assignments, monkeypatch):
+    from shift_manager.accounts import sessions
+
+    _, target, _, grant, root = assignments
+    old_session = sign_in(grant.user)
+    operator = sign_in(root)
+    check = sessions.session_factor_is_valid
+
+    def move_after_authentication(user, marker):
+        valid = check(user, marker)
+        if user.pk == grant.user_id:
+            response = operator.post(move_url(grant), {"destination": target.pk}, secure=True)
+            assert response.status_code == 302
+        return valid
+
+    monkeypatch.setattr(sessions, "session_factor_is_valid", move_after_authentication)
+    response = old_session.get(reverse("location-queue", args=[target.pk]), secure=True)
+    assert response.status_code == 403
