@@ -27,7 +27,7 @@ from shift_manager.accounts.models import (
     User,
 )
 from shift_manager.accounts.sessions import VERIFIED, session_time
-from shift_manager.queue.models import VisitPrivacyAudit
+from shift_manager.queue.models import ServiceCategory, VisitPrivacyAudit
 
 
 def require_platform_admin(request, *, writing=False):
@@ -131,6 +131,8 @@ def stores(request, organization_id):
     if editing and form.is_valid():
         if locations.filter(name=form.cleaned_data["name"]).exists():
             form.add_error("name", _("This organization already has a store with this name."))
+        elif not ServiceCategory.objects.filter(organization=organization, active=True).exists():
+            form.add_error(None, _("Activate a category before adding a store."))
         else:
             form.save()
             return redirect("platform-stores", organization_id=organization.pk)
