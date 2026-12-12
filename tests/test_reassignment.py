@@ -2,6 +2,7 @@
 
 import secrets
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 
 import pytest
@@ -206,3 +207,29 @@ def test_in_flight_session_cannot_inherit_new_store(assignments, monkeypatch):
     monkeypatch.setattr(sessions, "session_factor_is_valid", move_after_authentication)
     response = old_session.get(reverse("location-queue", args=[target.pk]), secure=True)
     assert response.status_code == 403
+
+
+@pytest.mark.parametrize("policy", ["short", "changed", "held"])
+def test_move_uses_live_retention_and_preserves_held_pending_work(assignments, monkeypatch, policy):
+    from shift_manager.accounts import reassignment
+
+    source, target, _, grant, root = assignments
+    organization = source.organization
+    organization.visit_retention_months = 1
+    organization.save(update_fields=["visit_retention_months"])
+    old = timezone.now() - timedelta(days=70)
+    ticket = QueueEntry.objects.create(location=source, number=1, created_by=grant.user)
+    Interaction.objects.create(entry=ticket, agent=grant.user, started_at=old, ended_at=old)
+    privacy = VisitDetails.Privacy.RESTRICTED if policy == "held" else VisitDetails.Privacy.ORDINARY
+    VisitDetails.objects.create(entry=ticket, follow_up=True, privacy=privacy)
+    if policy == "changed":
+        move = reassignment._move
+
+        def change_policy_then_move(*args):
+            Organization.objects.filter(pk=organization.pk).update(visit_retention_months=None)
+            return move(*args)
+
+        monkeypatch.setattr(reassignment, "_move", change_policy_then_move)
+    response = sign_in(root).post(move_url(grant), {"destination": target.pk}, secure=True)
+    assert response.status_code == (302 if policy == "short" else 409)
+    assert VisitDetails.objects.get(entry=ticket).follow_up
