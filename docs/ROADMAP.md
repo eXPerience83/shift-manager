@@ -1,18 +1,82 @@
 # Roadmap
 
-This is the single ordered development roadmap, not a release commitment or status ledger. Owning issues and exact PR checks are the evidence of implementation. Do not open separate issues for every checklist item or speculative feature; split only independently reviewable work when its stage becomes actionable. Update the owning issue with blockers and the next concrete action before handoff.
+This document defines the single current execution order for Shift Manager. The owner decisions dated 2026-12-12 supersede conflicting historical requirements, demonstration assumptions and earlier planning sequences.
 
-## Delivery milestones
+Detailed implementation assignments and acceptance criteria are maintained in [EXECUTION_PLAN.md](EXECUTION_PLAN.md). Functional invariants and trust boundaries are maintained in [ARCHITECTURE.md](ARCHITECTURE.md). The proposed interface and responsive acceptance criteria are maintained in [UI_UX.md](UI_UX.md). Dated evidence and restart instructions are maintained in [HANDOFF.md](HANDOFF.md).
 
-- **Technical pilot (IONOS_PILOT_VALIDATED):** isolated VPS, synthetic queue flow, exact image acceptance, recovery and measured capacity. Runs in parallel with local product development; not a prerequisite for UI or domain work.
-- **Functional MVP:** approved synthetic workflows for platform administration, location administration, assigned-location coordination and agents, including optional interaction details and initial reports/exports.
-- **Real-data readiness:** controller-approved purposes, fields, access and retention, tested rights, restriction/blocking/deletion and recovery controls. Design these boundaries before dependent schema, forms and exports; no real data before acceptance.
-- **Production:** explicit approval of the exact candidate, entity rights, security/privacy, measured capacity and operational recovery.
-- **Future features and artifact distribution:** separate scope and acceptance; no implicit image publication or production authorization.
+Owning issues and exact pull request evidence establish implementation and acceptance status. A planned requirement must remain distinguishable from integrated functionality, synthetic acceptance, release admission and production authorization.
 
-## Ordered product delivery
+DEMO 1 and DEMO 2 are incremental acceptance checkpoints. Ready, independently reviewable work may advance whenever its actual dependencies, privacy requirements and security gates are satisfied. Demonstration, publication, deployment and real-data use require their respective authorizations.
 
-The following phases describe integration order, not a requirement to finish every independent task serially. Reuse owning issues and accepted contracts. Prefer small usable vertical slices over additional planning or tooling infrastructure. Privacy/access design starts alongside screen design, not after collecting data.
+## Current execution order — 2026-12-12
+
+Read left to right within each lane when one implementer is available. The dependency gates in [assignments](EXECUTION_PLAN.md) control eligibility. Substeps share their parent issue.
+
+| Priority | Preferred order | Outcome and owners |
+|---|---|---|
+| Current | P00 | Reconcile contracts, design, issue scope and restart record in #189 |
+| P0 safety and integration | S01 → W01 | Protected restore #8 and PWA assets #7 |
+| Maintenance | T01, T02 | Eligible native proposals #3, independent of feature sequence |
+| P0 operations | A01 → A02 → A03.1–A03.3 → A06.1–A06.3 → A04.1–A04.2 → A05 | Exclusive service, validated completion, queue, grants and draft safety #140 #117 #109 #13 |
+| P0 usability | B01 → B02 → B03 → B04 → B06 → B05 → B07 | DEMO 1 #7 #111 #108 #142 #14 |
+| P1 product | C01 → C04 → C05 → C02 → C03 → C07 → C08 → C06 → C09 → C10 → C11 | DEMO 2 #13 #111 #117 #140 #108 #109 #110 #9 #14 |
+| P1 architecture | D01–D03 → D04 | Capability policy and optional transport #111 #142 #144 |
+| Release readiness | E01–E04 → E05–E09 → E10–E11 | Security, quality, admission, operations and candidate decision #8 #13 #9 #107 #142 |
+| Conditional evolution | D05 and F01–F10 | Separately approved needs and feasibility |
+
+## Owner-approved operational contract
+
+Agents may have at most one active service globally and one operational agent location assignment. Coordinators retain authorized multi-location scope. Administrative grants remain explicit and independent.
+
+Create ticket is the single waiting-ticket creation action. Every newly created ticket requires an explicitly selected active service category belonging to the authorized organization. No default category may be submitted implicitly. Personal information remains optional.
+
+Authorized free agents may serve a customer without a ticket even while other customers are waiting. Creation and service start must be atomic, preserve existing waiting ticket order, numbers and timestamps, record immediate service with waiting customers explicitly, and open the same editable service form used by FIFO and manual claims.
+
+Busy agents may create waiting tickets, resume their current service, transfer it to an eligible recipient or complete it. Starting an additional service and receiving a transfer are prohibited.
+
+A single Finish action requires a valid service reason and validates all supplied optional fields. Follow-up requires a usable supported identifier and a meaningful next-action note. A date is required for calendar scheduling. Undated pending follow-ups remain supported. Preserve the existing 500-character limit.
+
+Protect active form contents against automatic refresh, accidental navigation, invalid submissions and stale concurrent writes. Persistent drafts require a separate approved privacy and retention design.
+
+Provide direct access to Queue, Agenda, Pending follow-ups and Reports. Support authorized search by name, phone, supported identification document and permitted note text. Enforce visibility, retention, authorization and export policy across results, filters and counts.
+
+## Execution dependencies and parallel work
+
+S01 can proceed independently of W01. Land W01 before refreshing A01 because both touch the browser smoke. Serialize shared shell, policy, fixture and migration edits. Recheck integration on the combined head. Parallel work needs separate authorization, compatible branches and disjoint changes. Urgent security work takes priority.
+
+Advance search, protected arrival name, reports, identity and About when their actual gates clear. Skip blocked items in the preferred order and record the reason. A checkpoint neither freezes subsequent work nor authorizes another assignment.
+
+## DEMO 1 acceptance checkpoint
+
+B07 requires the A and B regression suites, PostgreSQL races and restore checks, categorized immediate service with waiting customers, four-role browser journeys, responsive ES/EN and verifiable build identity. Record gaps and owner disposition against the exact candidate in #14.
+
+## DEMO 2 acceptance checkpoint
+
+C11 repeats B07 and reconciles the approved product scope, access and exports, transfer metrics, search, administration, identity, About, guides and physical PWA update. Mark conditional items explicitly deferred. Partial demonstrations need separate approval.
+
+## Stable and production gates
+
+E11 requires exact identity and admission, independent review, security, privacy, rights, operations, restore, rollback and measured capacity evidence. Decide Stable numbering separately. Require explicit decisions for publication, deployment and real data.
+
+## Security and dependency maintenance
+
+Preserve [project controls](../AGENTS.md), privileged MFA, least privilege and protected recovery. #3 owns native Renovate, 72-hour maturity where applicable and parity. #19 is bot-managed. #150 needs a real meaningful update and #171 needs Debian index coverage. Retain alerts, pinned Actions, Opengrep, Trivy and SBOM. CodeQL remains on hold.
+
+## Licensing adoption track
+
+#9 and E09 retain strict artifact gates, PolyForm Noncommercial, historical grants, notices and corresponding-source duties. Reuse shared evidence by exact identity, with separate Debian validation. Defer general automation pending shared acceptance. See [dated status](HANDOFF.md).
+
+## Technical pilot acceptance
+
+#14 owns [isolated rehearsal](TEST_DEPLOYMENT.md), exact startup authorization, physical PWA, network isolation, encrypted recovery and measured headroom at 34 synthetic locations. #107 owns definitive installation. Pilot acceptance cannot establish production readiness.
+
+## Optional capabilities and future backlog
+
+Use D01 policy for optional functionality. Weekly reporting depends on verified recipients and approved scope. Future studies have individual owners in [the execution plan](EXECUTION_PLAN.md).
+
+## Historical delivery and superseded plans
+
+The [complete previous roadmap at 61c6705](https://github.com/eXPerience83/shift-manager/blob/61c670531a01dde1ab031c16c0aeb5acdbff89ed/docs/ROADMAP.md) preserves delivery milestones, earlier sequences, acceptance records and the December 11 contract. Earlier separate creation paths, category-free arrivals, empty closure, multi-store agent fixtures and the empty-queue restriction on immediate service are superseded. Preserve compatible evidence and outstanding acceptance under the owning issues.
 
 | Phase and owner | Current state | Delivery and acceptance |
 | --- | --- | --- |
@@ -23,151 +87,8 @@ The following phases describe integration order, not a requirement to finish eve
 | 4. Shared UI (#7, #8) | Shared interface integrated in #66; local browser evidence recorded, device acceptance pending. | The scoped navigation, collapsible desktop sidebar, menu, footer/About, project version, three themes and Spanish/English now share one shell. The queue puts the agent's open visits first and refreshes on reconnection before enabling writes. Keep full branding configuration for a separate approved need and third-party notices conditional. Verify physical PWA installation and update on the pilot track. |
 | 5. Queue and operator workflow (#6, #8, #7) | FIFO/manual claim, immediate service, atomic assignment, closure and automatic refresh integrated through #67. Waiting-ticket lifecycle and immediate same-store transfer implemented. | The visible queue refreshes with no offline mutations. It shows whole-store counts, wait since server-recorded arrival and update time in the store time zone. Measure real capacity on the pilot track. Support marking a waiting ticket absent, permanent cancellation while waiting, and recovery at the end of the queue with its original number and arrival plus a separate rejoin time. A transfer ends the current intervention and opens a new one for the eligible recipient. The original turn and arrival stay with the visit. Global visit totals count the visit once. Test same-ticket claims, cross-store denial, duplicate submits and preserved history on PostgreSQL. Completion without contact data remains valid. |
 | 6. Scoped administration (#6, #8, #7) | The superadministrator can create organizations and stores, manage shared organization categories and assign or remove store administrator and coordinator roles for existing identities. Store administrators manage agents in their own stores. | Roles are explicit per store and may coexist. A coordinator may cover several stores. Administrative roles carry no agent permission. Category is optional and historical tickets keep their catalog identifier and recorded label. Accept with direct URL, privilege escalation, existing identity, revocation and cross-organization tests. Service stations and any additional staff delegation remain pending. |
-| 7. Optional intervention details and follow-up (#6, #13) | Optional capture at closing, organization field settings and own intervention history implemented for synthetic use. | Keep contact data and notes separate from the visit and its timestamps. Support empty closure, both customer types, DNI/NIE for either type and CIF for Business. Verify authorized capture, pending follow-up filter, date updates and resolution, scoped search by visible customer identifiers and absence of personal values in PWA caches, operational snapshots, URLs and logs. A follow-up flag does not authorize contact. |
-| 7a. Follow-up agenda (#89, #13) | Date picker, personal reminders, weekly personal and store views, and actionable follow-up validation implemented for synthetic use. | Require a usable phone or supported document number and a meaningful next-action note for pending follow-ups; name recommended, not required. Date required for calendar entries, optional for separately listed undated tasks. Ordinary empty closure remains valid. Enforce shared server-side eligibility across writes, lists, reminders and both agendas; account for hidden fields, existing incomplete tasks and privacy corrections without losing underlying visits or blocking rights. Personal follow-ups remain limited to the authorized final agent; store administrators see scoped counts. Complete targeted PostgreSQL/browser regressions and controller approval of purposes, channels and employee visibility before real use. Does not block the isolated synthetic technical pilot. |
+| 7. Optional intervention details and follow-up (#6, #13) | Optional capture at closing, organization field settings and own intervention history implemented for synthetic use. | Keep contact data and notes separate from the visit and its timestamps. Support closure without personal data (reason mandatory under current contract), both customer types, DNI/NIE for either type and CIF for Business. Verify authorized capture, pending follow-up filter, date updates and resolution, scoped search by visible customer identifiers and absence of personal values in PWA caches, operational snapshots, URLs and logs. A follow-up flag does not authorize contact. |
+| 7a. Follow-up agenda (#89, #13) | Date picker, personal reminders, weekly personal and store views, and actionable follow-up validation implemented for synthetic use. | Require a usable phone or supported document number and a meaningful next-action note for pending follow-ups; name recommended, not required. Date required for calendar entries, optional for separately listed undated tasks. Ordinary closure without personal data remains valid; reason mandatory under the current contract. Enforce shared server-side eligibility across writes, lists, reminders and both agendas; account for hidden fields, existing incomplete tasks and privacy corrections without losing underlying visits or blocking rights. Personal follow-ups remain limited to the authorized final agent; store administrators see scoped counts. Complete targeted PostgreSQL/browser regressions and controller approval of purposes, channels and employee visibility before real use. Does not block the isolated synthetic technical pilot. |
 | 8. Reports and authorized exports (#6, #13, #8) | Daily operational reports and personal exports of own closed visits implemented for synthetic use. | Count each closed visit once on its local closure date and each intervention on its local end date. Separate initial and post-rejoin wait. Apply authorized store and agent scopes. Personal export is available within existing visit visibility unless the superadministrator restricts it by organization, store or user. A higher restriction wins. Test spreadsheet safety, revocation and no change to consultation. The external integration format and real-data acceptance remain pending. |
 | 9. Local diagnostics (#16, #7, #13) | Opt-in queue connection diagnostics implemented for synthetic instances. | Accept bounded technical events held in the visible page, manual preview and download, and continued queue operation when diagnostics fail. Any persistence, wider recording scope or external sharing requires a separate privacy decision. |
 | 10. Acceptance and operation (#5, #6, #7, #8, #9, #10, #13, #14, #16) | Synthetic functional acceptance recorded for `d4b8de4`. Technical pilot, real-data and production acceptance pending. | Incremental tests and short operator/admin guidance; final PostgreSQL/browser role journeys, accessibility, load, privacy, restore/rollback and exact-candidate review. Complete real-data controls under #13 before real use, and obtain separate owner decisions for production and publication. |
-
-## Licensing adoption track (#9)
-
-Maintainer decision, 2026-12-05, reconfirmed 2026-12-08: use the unmodified PolyForm Noncommercial 1.0.0 (SPDX `PolyForm-Noncommercial-1.0.0`) for first-party versions from the reviewed relicensing change onward, with separate written commercial grants where the rights holder authorizes them. Prior Small Business grants remain applicable to previously licensed material. Preserve prior grants and upstream licenses. This track runs alongside product development and the synthetic pilot; it does not waive existing lab admission or distribution gates.
-
-| Priority | Work and acceptance |
-| --- | --- |
-| P0 | Verify first-party exploitation rights, contribution/asset provenance and rights to license separately; resolve the official Noncommercial distribution clause and institutional exceptions against the intended restriction on unauthorized resale. Record the last Small Business revision as the first parent of the merged relicensing commit. Keep historical grants intact. Verify the focused prospective license change, including the official license text, README, metadata and affected documentation. No commercial grant is implied. |
-| P0 | Reuse exact current app/DB audit evidence; distinguish local synthetic build, commercial self-hosting, browser assets and artifact transfer. Resolve existing off-CI admission questions, especially Psycopg LGPL and PGDG GEQO terms; retain strict gates and scoped exceptions. Verify written grant and entity authorization before real use. |
-| P1 | Reuse the public [shared source archive](https://github.com/eXPerience83/third-party-sources) and Remote Dev Containers' reviewed source-access pattern. Compare native Debian source identities and existing SBOM with verified catalog entries and the common digest-pinned Python base used by News Bulletin. Check exact build/patch identity, added packages and actual delivered layers; do not assume Ubuntu or Astral standalone sources match this base. |
-| P1 | For actual distribution obligations, retain required original notices and verify complete corresponding-source access/relinking where applicable. Add only missing eligible sources to shared release assets with verified provenance, hashes, availability and retention. Record artifact digest-to-source mappings. No second archive, source payload in runtime images or blanket manual distro audit. |
-| P2 | Integrate a minimal catalog/delta check into existing audit/CI only where justified by the reference implementation and actual delivery scope. Review changes in normal Renovate PRs; no duplicate scanner/updater/workflow or mandatory paid tool. Keep vulnerability scans independent. |
-| P2 | Reuse existing About/footer for accessible notices where warranted, retain offline notice files and document access. Advance this if required by actual delivery. |
-
-**Execution checkpoint (2026-12-06):** the database licensing investigation is integrated in #103 (main `92ee2f4`) and bounded by that evidence, including its recommended local-acquisition/build model and residual interpretation risk. Do not make other repositories, shared Debian archive publication, or speculative distribution automation a dependency of the functional MVP. Retain the current license, review actual entity rights and exact image/security acceptance before off-CI use, and satisfy source/notice obligations at the actual delivery boundary. No new blanket waiver; the prospective Noncommercial migration remains a separate legal decision. The #89 follow-up quality gate and functional MVP acceptance are complete; follow the current ordered product priorities and remaining #14 acceptance below.
-
-The owning issue [#9](https://github.com/eXPerience83/shift-manager/issues/9) tracks evidence, blockers and next actions; #14 owns lab acceptance. CodeQL remains on hold; preserve the existing license-compatible security baseline. No separate commercial grant, real-data deployment, new release or image publication is authorized by this roadmap.
-
-## MVP completion sequence — 2026-12-06
-
-M1–M3 are complete. M4 remains open: the synthetic baseline ran under temporary admission and passed the first browser walkthrough. Owner-approved product improvements may proceed in reviewed branches in parallel with remaining M4 acceptance; no deployment without exact-candidate admission and explicit authorization. This sequence is not a claim of production readiness.
-
-| Gate | Owner | Exit evidence |
-| --- | --- | --- |
-| M1. Actionable follow-ups | #89, #6, #13 | Shared server-side eligibility for create/reschedule, operational counts, reminders and both agendas; valid phone OR supported document plus actionable note; name optional. Preserve empty closure, undated pending tasks, legacy resolution and privacy operations. PostgreSQL and browser regressions. |
-| M2. Remaining functional scope | #6, #7, #8 | Compare the approved contract with integrated code and acceptance; implement only missing approved administration/role/queue/report/export journeys. Service stations, delegation and external export format require a concrete agreed need before implementation. Record deferred items explicitly; do not rebuild completed features. |
-| M3. Integrated synthetic acceptance | #6, #7, #8, #13, #16 | Exact main candidate, four-role end-to-end flows, MFA/revocation, permissions, concurrent claims, privacy lifecycle, export safety, responsive ES/EN and three themes, PWA/offline/cache, diagnostics and concise operator/admin instructions. Reuse earlier acceptance evidence and retest changed paths. |
-| M4. IONOS technical pilot (parallel) | #14, #9 | Authorized host, exact-image admission, synthetic-only HTTPS, physical PWA installation/update, encrypted backup, isolated restore/rollback and measured 34-store capacity. Separate from M1–M3; no actual service startup until explicit candidate approval. |
-| M5. Real-data/operational release decision | #13, #9, #14, #107 | Approve controller purposes, fields, contact channels, employee visibility, retention, rights and recovery; resolve first-party authorization and applicable third-party obligations, accept exact security evidence, determine hosting capacity and obtain explicit production authorization. No automatic release or image publication. |
-
-- **M1** passed synthetic acceptance and merged in #105. Closure with follow-up requires a usable phone or supported document and a next-action note. Empty closure and resolution of incomplete legacy tasks remain available.
-- **M2** found no remaining gaps in the approved four-role administration, queue, reporting and personal export journeys. Service stations, broader delegation, external export formats and expanded agendas remain outside this scope. See #6.
-- **M3** passed synthetic PostgreSQL and HTTPS browser acceptance on integrated application candidate `d4b8de4`. See [#6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7457552187) for four-role and browser evidence and [#13](https://github.com/eXPerience83/shift-manager/issues/13#issuecomment-7457552421) for privacy and restore evidence. Use the [staff guide](USER_GUIDE.md) and [administration guide](ADMIN_GUIDE.md) during the walkthrough.
-
-Routine Renovate maintenance continues through its existing checks. The initial exact candidate has temporary admission and browser evidence in #9/#14; renewed or changed-candidate admission, physical device, recovery and capacity acceptance remain pending. Controller and release decisions remain in #13, #9 and #14.
-
-## Execution and parallel work
-
-- With the shared UI integrated, work on approved queue and administration slices in separate branches. Keep host preparation on the technical pilot track and avoid overlapping changes to shared files.
-- Review established decisions in #6, #7, #8 and #13 before asking for new ones. Consolidate only unresolved workflow/permission/privacy decisions; do not reapprove established FIFO/manual selection or optional empty completion. Seek owner input for consequential changes, not routine implementation choices.
-- Use lightweight implementation/review for narrow lint, documentation, translations, tests and isolated styling; stronger independent review for migrations, transaction concurrency, permissions, privacy and deployment. Maintain AGENTS.md merge controls. The roadmap is not a model-specific execution framework.
-- Preserve the public generic core, synthetic fixtures and existing legal/security gates. No mandatory paid software dependency, no release, real data or deployment authorization inferred from roadmap acceptance.
-
-For acceptance, keep the following decisions separate.
-
-- **Technical evidence.** Verify the exact integrated candidate, including the four roles, PostgreSQL and browser regressions, restricted rights, disabled daily expiry and isolated replay. Record the results against #6 and #13. Physical PWA and host cutover evidence remain in #14.
-- **Controller decisions.** Approve which data may be collected, the period, rights ownership and hold disposition, downstream obligations, and the purposes and safeguards for retained statistics in #13.
-- **Operational and deployment decisions.** Prove journal and key custody, encrypted recovery, rollback and monitoring on the approved environment. Require separate authorization for enabling daily expiry with real data, deploying or publishing.
-
-## IONOS_PILOT_VALIDATED
-
-The earlier `READY_FOR_IONOS` plan prepared a private synthetic pilot and proposed an intermediate TrueNAS rehearsal. On 2026-12-01 the maintainer confirmed the purchase of an IONOS S+ and replaced that rehearsal with the contracted VPS as the sole temporary, isolated laboratory. The contract, host access, host setup, exact-image risk decision, and service startup remain distinct decisions. #14 owns the live status and [installation procedure](TEST_DEPLOYMENT.md). #9 owns residual-risk and license evidence.
-
-| Sequence | Owning issues | Deliverable |
-| --- | --- | --- |
-| Integrated baseline | #1, #3, #5, #6, #7, #8, #9, #10 | Candidate, applicable CI, independent review, Django queue, scoped roles and MFA, responsive three-theme PWA, and pinned Opengrep. |
-| Prepare the laboratory | #14, #9 | Maintainer prepares console, firewall and temporary SSH. Verify OS, resources, Docker and prerequisites. Build locally in the authorized lab and scan exact local image IDs before running services. |
-| Authorize and validate | #9, #14 | Explicit decision for the reviewed images and environment, migrations, TLS, isolation, operator workflow, physical PWA tests, encrypted backup, isolated restore, compatible rollback and 34-store measurements. |
-
-### Acceptance
-
-1. An operator can log in with MFA, select an authorized store, create, claim and complete a synthetic ticket on desktop and mobile, and log out. Record Android and desktop installation and standalone launch, themes, keyboard and contrast checks, worker update, and offline behavior without authenticated cache contents.
-2. On PostgreSQL, prove single assignment under concurrent claims and deny cross-organization and unauthorized cross-store actions. Verify delegation, session expiry/revocation and recovery. Use only fictional identities and data.
-3. Record an integrated candidate, applicable CI and independent review, exact local app and DB identities, current SPDX and vulnerability reports, and explicit maintainer acceptance of any unresolved risk for this lab. Verify private-use rights and track distribution or production obligations separately.
-4. The authorized Ubuntu 26.04 IONOS VPS passes clean installation, explicit migration, health, observed network isolation, restart/persistence, encrypted backup, isolated restore and compatible rollback.
-5. Measure disk, memory, CPU, build and restore times, errors and p95 latency for a small pilot profile and 34 synthetic locations. The anticipated operational profile is under 30 locations. Keep 34 in the synthetic rehearsal to measure headroom. Record actual concurrent users separately from locations and concurrent requests. Verify no double assignment, cross-store disclosure, OOM or data loss. Decide whether the contracted S+ has sufficient measured headroom.
-6. Record evidence, candidate, hosting cost, configuration, installation and recovery in #14. Close this milestone once all gates pass on IONOS. Production and any additional purchases require separate authorization.
-
-### Historical checkpoint
-
-- The synthetic CI scope was established in #33 and retained by #41. The earlier integrated candidate `12ace3a` passed [main CI and encrypted restore](https://github.com/eXPerience83/shift-manager/actions/runs/46594908600). [#9](https://github.com/eXPerience83/shift-manager/issues/9) retains the historical 125 HIGH/CRITICAL matches and the CI-only scope through 2026-12-30 UTC.
-- #35, #45 and #50 were subsequently merged. Verified main at the scope change is `e804f761f9daa2bf631c1a29f006470d6efd9497` with [container CI](https://github.com/eXPerience83/shift-manager/actions/runs/46611994983). At that historical checkpoint, the contracted VPS had not yet been made available for SSH. No IONOS installation, local image admission or device result was recorded.
-
-## Cross-cutting maintenance
-
-- **Licensing automation (#150):** #139 is integrated after a reviewed version-specific notice update and passed its required checks. PR #165 supplies read-only candidate evidence, not dependency admission or legal approval. The #139 proposal predates that workflow, so #150 remains open until an eligible native Renovate proposal runs it on GitHub and produces evidence with green applicable CI. Runtime/dev scope handling and material/ambiguous notice changes remain subject to the installed gate and human review.
-- **Debian security maintenance (#166/#171):** #166 is resolved by merged #170, which pinned glibc u6 in both images and retained the inventory, vulnerability and license gates. CI-only risk deferrals remain private synthetic scope; strict release remains blocked. #171 stays a separate open issue while Renovate's Debian datasource lacks verified support for the signed security indexes and release-age policy.
-- Native Renovate owns ordinary Python, Actions and image updates. Weekly lock maintenance is configured with the resolver cutoff. Confirm it on a meaningful hosted proposal (#3). Do not add periodic version-fetch workflows for inputs Renovate already owns.
-- Review CodeRabbit findings independently; drafts need no automatic review. Preserve read-only validation, SHA-pinned Actions, no checkout credentials, no automatic merge, native branch cleanup.
-- Keep build/dev-only tools out of the final runtime image; separate use permission from redistribution evidence. See [third-party policy](THIRD_PARTY.md). Generate SBOM for actual final artifacts; no fictitious component entries. Add periodic immutable-image rescans only after images are published.
-- Add focused CI jobs when code/artifacts exist; no empty scanner, SBOM, frontend or release jobs just to claim coverage. No new secrets or duplicate checks. Frontend quality work is scoped to phase 1; keep it dev-only and avoid redundant tools.
-
-## Current ordered product priorities — 2026-12-10
-
-The initial synthetic pilot ran on IONOS with an exact candidate and temporary admission. See #14 for the recorded cutoff and current acceptance status. The public product continues with generic synthetic acceptance and the following product improvements. #147 was closed by scope change; #155 was not merged. Neither represents completed demonstration acceptance. Finish the remaining pilot acceptance in parallel where authorized. Keep the 15–20 second randomized visible-queue refresh interval; do not introduce WebSockets or faster polling without a new owner decision.
-
-| Order | Owner | Deliverable |
-| --- | --- | --- |
-| 0. Pilot continuity and limited demonstration | #9, #14 | Respect existing admission expiry; any renewed pilot requires a bounded, explicitly approved admission and stop/revoke procedure. Use generic synthetic fixtures, individual authorized accounts and trusted HTTPS; no public SSH, real records, unrestricted access or privileged MFA bypass. Do not infer a public-product demonstration deliverable from the closed #147. |
-| 1. Staff access and web administration | #109, #8 | Core reviewed slices are integrated: #124 fixes CLI provisioning validation; #127/#129/#130 provide the scoped agent MFA, session and trusted-device controls; #128 adds searchable IANA time-zone selection; #131 adds one-use account activation and private MFA setup; #136 adds password change requiring recent MFA. Keep #109 open for remaining account-lifecycle and web-administration scope. Verify #8 restore reconciliation of stricter current session limits; #145 owns verified MFA QR enrollment/recovery, #146 verified staff email/password reset after secure mail transport (#144). Preserve mandatory privileged MFA, recent-MFA checks, current session defaults and disabled-by-default trusted devices. No deployment or real-data approval is implied. |
-| 2. Daily queue usability | #117, #7, #13 | #123/#134 integrated prominent quick and categorized creation. Verify remaining #117 acceptance and any unimplemented optional arrival-name scope; #140 owns immediate editable service details on claim, optional category/data correction and empty closure. #167 integrated the 500-character notes limit; retain mobile/IME and authorized HTTPS acceptance. Preserve queue semantics, historical labels, unsaved input, refresh interval and existing organization category catalog. |
-| 3. Appearance and branding | #7, #110 | #120 integrated attribution and repository link; #125/#135 integrated six personal palettes and organization default palette. Actual 0.0.0 metadata remains a release/versioning concern. Owner decision 2026-12-11: permanently retire “Operativa de tienda”; use “Gestión de turnos” and natural localized equivalents as the functional descriptor. Defer the final product name; keep internal identifiers unchanged. Continue #110 with superadministrator-only configurable display name, web logo and separate favicon/PWA icons, generic defaults and preview/reset. Instance-wide anonymous and installed-app identity; preserve personal theme/language preferences, safe upload, cache/version coherence and required notices. #174 is the separate packaged-asset revision prerequisite where applicable. Test physical PWA install and update. |
-| 4. Advanced statistics and reporting | #108 | #132 integrated date ranges and daily totals. Continue authorized trends, comparisons and metrics under #108; #143 owns work profiles independent of authorization roles. Retain consistent metric definitions and privacy boundaries. |
-| 5. Follow-up agenda improvements | #111 | #89/#133 integrated weekly views, reminders, date navigation and upcoming filters. Continue remaining overdue/upcoming UX, optional broader views and scoped delegation under #111; use the first-party modular design below. |
-| 6. Optional mail and account recovery | #144, #145, #146 | Secure SMTP configuration and authorized weekly reports; verified staff email and password reset after secure transport and MFA lifecycle acceptance. No mandatory paid service. |
-| Parallel acceptance | #14, #9 | Physical Android/desktop PWA install and upgrade, 34-store measured capacity and multi-user concurrency, encrypted backup, isolated restore and compatible rollback. Reuse completed Playwright evidence and retest changed paths. |
-| Production release | #107, #13, #9 | Clean installation, strict security and privacy acceptance, entity rights, supported exact images, operational recovery, verified maintenance and controlled updates. Scope native Ubuntu patching/restarts, independent image snapshot maintenance, release identification, Edge/Stable semantics and a minimal documented update/backup/restore workflow; no automatic production deploy. |
-
-Privacy (#13): the configurable visit-detail expiry and restricted terminal rights operations already exist. Test with synthetic data during the pilot; no approved production period or automatic expiry yet. Evaluate a restricted web rights workflow separately, with explicit controller-authorized permissions, not blanket access for technical administrators. Removing contact details alone does not establish anonymity of operational rows. Real-data policy, retention, statistics and rights acceptance remain production gates.
-
-Optional future capabilities only: store queue displays and customer self-ticketing (#112), external appointment booking (#12), and professional WhatsApp / store review QR shortcuts (#118). Evaluate after core product validation and a concrete deployment need; independent, disabled by default, no implementation or hardware purchase implied.
-
-## Owner-approved operator workflow correction — 2026-12-11
-
-This section supersedes earlier multi-store agent, multiple simultaneous services, optional closing category and ambiguous navigation assumptions. Existing historical acceptance is not evidence that these revised requirements are implemented. Prioritize this correction batch before further feature expansion; other security and operational gates remain unchanged.
-
-| Priority | Owning issues | Acceptance |
-| --- | --- | --- |
-| P0 | #140, #109 | At most one active service per agent identity and at most one active agent store assignment. Enforce transactionally on PostgreSQL for all claim, immediate-service, transfer, provisioning, restore and direct-write paths; resolve historical conflicts explicitly without losing history. Coordinators retain multi-store grants; administrative grants remain separate. |
-| P0 | #140, #117 | Successful call or immediate service opens the full responsive authorized data form automatically; one Finish action; require service reason at closure, not contact/identity data. Follow-up requires usable phone OR supported document and meaningful next-action note; date required for calendar entries, undated pending follow-ups remain supported, name recommended but optional. Preserve the implemented 500-character note limit and counter; recover the active form and protect entered data from refresh, while respecting privacy and history. #186 is the existing first form-on-claim slice; coordinate its scope before implementing remaining requirements. |
-| P0 | #117 | Clear main actions: call next customer, call customer without ticket, create waiting ticket quickly or with optional details/category; avoid one button per category. Do not start a second service; preserve FIFO/manual selection and no required personal data at arrival. |
-| P1 | #7, #111, #108 | Direct Queue, Agenda, Pending follow-ups and Reports navigation; replace ambiguous Daily operations label, consolidate redundant destinations and prioritize frequent actions on mobile. Review real browser layout, accessibility, wait/service duration labels and ES/EN completeness (including forms, errors, PWA, reports and exports). Additional catalogs remain #177. |
-| P1 | #140, #13 | Optional configurable telecom operator selector with neutral catalog, including main Spanish market operators and other/unknown; not a required field or substitute for service reason. Preserve historical labels and configurable field visibility. |
-| P1 | #108, #13 | Agents see their own counts and authorized captured details by default; superadmin can explicitly restrict to masked/minimized or aggregate views. Enforce scope, policy, retention, rights and exports server-side; never expose other agents' records by default. Production controller authorization remains separate. |
-| P1 | #9, #7 | Local About page with application name, actual installed version, attribution `by Roberto Ribes © 2026`, corresponding repository, current-version application license and exact-version applicable third-party notices/license texts and source access where required, reusing reviewed packaged evidence. No duplicate scanner or blanket legal clearance. |
-
-Implement in focused reviewed slices, preserving existing integrated behavior where consistent with these decisions. Test PostgreSQL concurrency, legacy conflicts, role isolation, direct requests and mobile/desktop journeys in existing locales before acceptance. No automatic deployment or production authorization.
-
-## Modular capabilities (design only)
-
-Reuse the first-party modular monolith design recorded in #111 and #112: one runtime, database, lock and release train; mandatory security, queue, privacy and basic reports remain core. Use a small static capability catalog and server-side organization enablement, with store restrictions only where justified. The existing follow-up agenda is the first proposed slice, enabled for existing deployments; disabling must block new writes and hide navigation/reminders without deleting records or stranding authorized resolution, export or privacy operations. No dynamic plugin installation, new worker, generic event bus or independent module versions without demonstrated need. See [architecture](ARCHITECTURE.md). #111 owns the first implementation design, #112/#12/#118 own future functional modules; #107 owns optional operator-managed network integrations (not web-admin plugins).
-
-## Future backlog (not MVP)
-
-- Additional reviewed language catalogs (#177): Valencian, Catalan, Basque and Galician. Aranese is not in the planned scope; a separately approved complete catalog may be considered later. Keep Spanish and English in the generic product. Validate actual Django/gettext locale codes and translations, compile complete reviewed catalogs, and test server selection, negotiation, fallback, forms/reports and PWA/offline strings before enabling each language. Not a demo or MVP blocker.
-
-- Third-party notices: follow the licensing adoption track above and #9; extend the existing **About** page only where warranted by actual delivery obligations.
-- External calendars and generic export/integration interfaces beyond the approved initial export.
-- Optional store queue displays and customer self-ticketing (#112), secure external appointment booking feasibility (#12), and customer-facing professional contact/store review QR shortcuts (#118); disabled by default, independently scoped and reviewed before enabling.
-- Advanced notification automation only after a concrete need and approved privacy boundary; advanced operational reporting is tracked separately in #108.
-- No external proprietary integrations, organization-specific workflows or private assets in this repository.
-
-No dates or stable release numbers are committed yet.
-
-## Current execution checkpoint
-
-- 2026-12-06: the IONOS laboratory is isolated, exact candidate `e4a2263` was locally built/audited and temporarily admitted (#9), and the owner authorized startup. 31 migrations, HTTPS health, four-role TOTP and manual browser access passed. Playwright covered four roles, queue lifecycle/transfer, agenda, reports/exports, scoped administration and revocation, ES/EN and three display modes; second-session queue visibility measured 19.8 s. See [pilot evidence](https://github.com/eXPerience83/shift-manager/issues/14#issuecomment-7462178425). Known UX findings: mobile ticket creation below first viewport, free-text time zone, missing requested attribution and initial 0.0.0 project metadata. The `create_staff` provisioning-order defect is tracked in #109. Physical PWA/device tests, capacity, recovery and rollback remain open. Admission is time-bounded, not production or public-demo authorization. Preserve #107 as a separate strict release gate.
-
-- Independent audit corrections R01–R08 are integrated and validated. See the [closure evidence in #6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7436518994). Keep physical PWA update acceptance in #14. #89 delivered the contact date picker, personal reminders and lightweight weekly follow-up views; further improvements are tracked in #111.
-- Product functionality through #82 passed hosted PostgreSQL and the four-role HTTPS Chromium journey on main. The [synthetic acceptance record in #6](https://github.com/eXPerience83/shift-manager/issues/6#issuecomment-7405071836) includes the capture digest, offline denial, v8-to-v9 update and remaining device checks. That record predates the first temporary VPS admission and browser walkthrough; physical devices, recovery and measured VPS load remain pending.
-- #43 runs the original Django rule with pinned offline Opengrep. #33 and #41 retain the OCI evidence and exact synthetic-CI security scope. Track off-CI review and the grouped residuals in #9.
-- The interface refinements in #86 cover the responsive visit form, active queue and 15-minute wait cue, authorized shortcuts, report cards, and administrative forms. See #6 and #7 for the exact integrated candidate and synthetic browser acceptance. Physical PWA acceptance remains in #14.
-- #14 holds the live progress and remaining acceptance. #46 configures the socket boundary for the private HTTPS proxy. Complete encrypted recovery, rollback, physical install and measured 34-store load on the authorized IONOS lab before assessing its capacity.

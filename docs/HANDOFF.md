@@ -1,0 +1,185 @@
+# Development handoff — 2026-12-12
+
+P00 documentary checkpoint. Main cf866f22f99a049bebfb0be4163bb0b18cf8bbd3 passed CI, Container validation and Python audit. The table records the input to this revision. Use the live #189 head, checks and review record for the resulting commit. Branch docs/ordered-execution-handoff-20261211. Owner approved planning and documentary application only.
+
+| PR | Input head | Base | Hosted status and next gate |
+|---|---|---|---|
+| [#189](https://github.com/eXPerience83/shift-manager/pull/189) | 61c670531a01dde1ab031c16c0aeb5acdbff89ed | cf866f22f99a049bebfb0be4163bb0b18cf8bbd3 | Three passed at input. Draft P00, refresh after push. |
+| [#186](https://github.com/eXPerience83/shift-manager/pull/186) | ce27da0f5e1394b0c9da53f0e2b42716be9f462a | dd33fdea4851140a87e360fb497f9e57b54b424e | Bootstrap failed, three passed. Draft A01. |
+| [#185](https://github.com/eXPerience83/shift-manager/pull/185) | e19fa7fefc954cdb07282086a26979ad42983bc1 | cf866f22f99a049bebfb0be4163bb0b18cf8bbd3 | Four passed, CodeRabbit skipped. T02 maturity pending. |
+| [#184](https://github.com/eXPerience83/shift-manager/pull/184) | f3d4f9e8f25d4902fe68e28f8a4b0a2c6864043d | d3c2aa2e71c51df634ff303c35a3b7e5a483e855 | Four passed. Draft S01, independent security review pending. |
+| [#178](https://github.com/eXPerience83/shift-manager/pull/178) | 68d646f24a3ae84fe3301c038c248dcaf960b271 | cf866f22f99a049bebfb0be4163bb0b18cf8bbd3 | Bootstrap and Container failed, Python passed. CodeRabbit skipped. T01 parity blocked. |
+| [#174](https://github.com/eXPerience83/shift-manager/pull/174) | 4481445e581c282e4df8260707740863637fd3a6 | d3c2aa2e71c51df634ff303c35a3b7e5a483e855 | Four passed and CodeRabbit success. W01 stale base, upgrade and rollback pending. |
+
+[Bootstrap run 48829870844](https://github.com/eXPerience83/shift-manager/actions/runs/48829870844/job/150141046756) recorded 240 passes, 62 passing subtests and two failures. test_single_active_agent_migration_preserves_conflicting_visits hits accounts_organization.agent_mfa_required before restoration protection. test_postgresql_prevents_same_agent_claiming_distinct_tickets[True] observed two successes. A leaked queue.0007 state remains a hypothesis. Follow A01 diagnostic order before attributing cause.
+
+#178 proposes uv 0.13.14 at sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8. Recheck both discovered references and any later evidence before eligibility, earliest 2026-12-13 15:16:26 UTC. #185 now proposes [45.30.2](https://github.com/renovatebot/renovate/releases/tag/45.30.2), released 2026-12-11 20:45:39 UTC. GHCR sha256:7215aa08c5882b90594b9925917f2e602139596b09c519674b35b3fd7749a1e7 created 20:46:02 UTC. Earliest conservative review after 72 hours is 2026-12-14 20:46:02 UTC. Recompute on any artifact change.
+
+Integrated references include #187/#188 identity and owner decisions, #183 architecture proposal, #181 languages, #131 one-use activation, #136 authenticated password change, #167 note limit, #165 Python evidence, #179 uv parity, #170 glibc, #156/#160/#163 license evolution and #139/#158/#153 evidence. Integration does not establish operational acceptance.
+
+## Open owners
+
+| Issue | Scope | Direct assignments |
+|---|---|---|
+| [#140](https://github.com/eXPerience83/shift-manager/issues/140) | Single active service, immediate editable form and required-reason completion | P00, A01, A02, A03, A05, B03, C02 |
+| [#109](https://github.com/eXPerience83/shift-manager/issues/109) | Single agent location and secure staff administration lifecycle | P00, A04, C07 |
+| [#117](https://github.com/eXPerience83/shift-manager/issues/117) | Single categorized ticket creation and authorized immediate service | P00, A06, B02, C05 |
+| [#7](https://github.com/eXPerience83/shift-manager/issues/7) | Responsive operational UI, navigation, accessibility and PWA | P00, W01, B01, B02, B03, B04, B05, B06, B07, C10 |
+| [#110](https://github.com/eXPerience83/shift-manager/issues/110) | Configurable application identity and installation assets | C09, D03 |
+| [#111](https://github.com/eXPerience83/shift-manager/issues/111) | Agenda, pending follow-ups, authorized search and standalone tasks | B04, C04, C06, D01, D02, F08 |
+| [#108](https://github.com/eXPerience83/shift-manager/issues/108) | Personal reporting, history, operational metrics and authorized exports | A06, B04, C03, C08, D05, F03 |
+| [#143](https://github.com/eXPerience83/shift-manager/issues/143) | Configurable professional profiles and historical reporting | F01 |
+| [#177](https://github.com/eXPerience83/shift-manager/issues/177) | Additional complete and reviewed regional language catalogs | F02 |
+| [#8](https://github.com/eXPerience83/shift-manager/issues/8) | Authentication, MFA, session limits and protected recovery | S01, A02, A04, E01 |
+| [#13](https://github.com/eXPerience83/shift-manager/issues/13) | Privacy lifecycle, effective visibility and data subject rights | A03, A05, C01, C05, C06, E03 |
+| [#145](https://github.com/eXPerience83/shift-manager/issues/145) | Verified MFA enrollment, QR lifecycle and safe recovery | E01 |
+| [#146](https://github.com/eXPerience83/shift-manager/issues/146) | Verified professional email and secure password recovery | E02 |
+| [#10](https://github.com/eXPerience83/shift-manager/issues/10) | Opengrep coverage and controlled SARIF reporting | E04 |
+| [#16](https://github.com/eXPerience83/shift-manager/issues/16) | Bounded local diagnostics and physical acceptance | E08 |
+| [#14](https://github.com/eXPerience83/shift-manager/issues/14) | Integrated synthetic pilot, browser and physical acceptance | A04, B07, C11, E08 |
+| [#107](https://github.com/eXPerience83/shift-manager/issues/107) | Definitive server installation, hardening and production acceptance | E10, E11, F09 |
+| [#141](https://github.com/eXPerience83/shift-manager/issues/141) | PostgreSQL growth, maintenance and backup measurements | E06 |
+| [#142](https://github.com/eXPerience83/shift-manager/issues/142) | Version provenance, isolated staging, backups and recovery | B06, C10, D01, D03, E07, E11, F10 |
+| [#148](https://github.com/eXPerience83/shift-manager/issues/148) | Measured performance, simplicity and code quality review | E05 |
+| [#1](https://github.com/eXPerience83/shift-manager/issues/1) | Foundation and governance acceptance | E10 |
+| [#3](https://github.com/eXPerience83/shift-manager/issues/3) | Native Renovate maturity and coherent dependency updates | T01, T02 |
+| [#9](https://github.com/eXPerience83/shift-manager/issues/9) | Artifact admission, first-party rights and third-party obligations | C10, E09 |
+| [#19](https://github.com/eXPerience83/shift-manager/issues/19) | Dependency Dashboard | Renovate only |
+| [#150](https://github.com/eXPerience83/shift-manager/issues/150) | Validate native Renovate Python license-evidence refresh | E09 |
+| [#171](https://github.com/eXPerience83/shift-manager/issues/171) | Debian security update discovery and repository index coverage | E09 |
+| [#144](https://github.com/eXPerience83/shift-manager/issues/144) | Optional SMTP transport, transactional mail and weekly reports | D04, D05 |
+| [#118](https://github.com/eXPerience83/shift-manager/issues/118) | Optional professional contact and review QR shortcuts | F04 |
+| [#112](https://github.com/eXPerience83/shift-manager/issues/112) | External queue displays and customer self-ticketing | F05, F06 |
+| [#12](https://github.com/eXPerience83/shift-manager/issues/12) | Secure external appointment feasibility | F07, F08 |
+
+## Findings and additional risks
+
+Validate against the relevant branch before closing. A risk or regression target requires evidence. #186 findings concern that PR.
+
+| ID | Classification | Finding or check | Owners | Assignment |
+|---|---|---|---|---|
+| AST-01 | Confirmed at baseline | Migration fixture changes schema before cleanup is guaranteed | #140 | A01 |
+| AST-02 | Confirmed at baseline | Recorded category missing from initial selector | #140 | A03 |
+| AST-03 | Confirmed at baseline | Recipient factor requirement independent of effective policy | #140/#8 | A02 |
+| AST-04 | Confirmed at baseline | seed_pilot assigns one agent to multiple locations | #109/#14 | A04 |
+| AST-05 | Confirmed at baseline | Load profile uses a multi-store session and direct completion | #14 | A04/E08 |
+| AST-06 | Regression check | Check tablet category wrapping for one-character lines | #7 | B02 |
+| AST-07 | Confirmed at baseline | Incorrect pending view title | #111 | B04 |
+| AST-08 | Confirmed at baseline | Pending view export targets closures by date | #108 | B04/C03 |
+| AST-09 | Confirmed at baseline | Wait after absence uses original arrival | #117/#108 | A06 |
+| AST-10 | Risk | Unowned follow-ups after reassignment | #109/#111 | A04 |
+| AST-11 | Risk | Last usable category could be disabled | #140 | A03 |
+| AST-12 | Confirmed at baseline | Configured maximum exceeds global cookie lifetime | #8 | E01 |
+| AST-13 | Risk | Password change with optional commercial MFA | #145/#146 | E01/E02 |
+| AST-14 | Risk | Stale follow-up counts outside refreshed fragment | #111 | B04 |
+| AST-15 | Confirmed at baseline | Application name scattered across surfaces | #110 | B06/C09 |
+| AST-16 | Risk | Scripts may assume appearance selectors exist | #7/#110 | B05 |
+| AST-17 | Risk | Frequent reads may lock locations | #148 | E05 |
+| AST-18 | Risk | CSV internal values may diverge from translated labels | #108/#7 | C03 |
+| AST-19 | Confirmed at baseline | Generic MFA message at agent creation | #109 | C07 |
+| AST-20 | Confirmed at baseline | Historical licensing counts differ across evidence revisions | #9 | E09 |
+| AST-21 | Risk | Session loss during active service | #109/#140 | A04/A05 |
+| AST-22 | Risk | Filtered agenda return may lose context | #111 | B04/C04 |
+| AST-23 | Risk | Administrative navigation varies with view context | #7 | B01 |
+| AST-24 | Risk | Scattered lifecycle and access decisions | #13 | C01 |
+| AST-25 | Confirmed at baseline | #186 accepts empty and journal-free direct completion | #140 | A03 |
+
+| Risk | Mitigation |
+|---|---|
+| P00-D1 | Ambiguous out_of_order · A06 explicit origin |
+| P00-D2 | Default category skews metrics · A06 require choice |
+| P00-D3 | Catalog changes during editing · A03/A06 revalidate |
+| P00-D4 | Partial immediate visit · A06 rollback test |
+| P00-D5 | Orphan arrival name · C05 expiry and disposition |
+| P00-D6 | Hidden data inference · C01 restrict before matching |
+| P00-D7 | Stranded tasks · D02 authorized resolution writes |
+
+## Shared sources and admission
+
+Shared source coordination, 2026-12-12. Python 20261208 corresponding-source publication and public verification are recorded. The existing Berkeley DB payload was reused. Sources #29/#30 and Remote Dev Containers #475/#476 are merged. Event-driven recovery has real evidence and the catalog propagation correction is integrated. Preserve outstanding historical Chromium/FFmpeg work, retention review under Sources #25, Debian manual publication review under Sources #20 and cross-project policy consolidation.
+
+Shift Manager uses Debian-based reviewed images. Reuse the shared archive, provenance model and verified procedures where applicable. Validate exact Debian source identities, notices, build relationships and distribution obligations independently. Retain the existing #153 platform evidence and #165 Python candidate-evidence process. Defer broad additional automation until the shared approach stabilizes while preserving existing admission checks, urgent security fixes and actual distribution obligations.
+
+| Reference | State | Context |
+|---|---|---|
+| [Remote Dev #53](https://github.com/eXPerience83/remote-dev-containers/issues/53) | Open | Shared review |
+| [Remote Dev #453](https://github.com/eXPerience83/remote-dev-containers/issues/453) | Open | Observe natural recovery after integration |
+| [Remote Dev #462](https://github.com/eXPerience83/remote-dev-containers/issues/462) | Open | Stabilization |
+| [Remote Dev #269](https://github.com/eXPerience83/remote-dev-containers/issues/269) | Open | Evidence retention |
+| [Remote Dev #475](https://github.com/eXPerience83/remote-dev-containers/pull/475) | Merged | Python/BDB instructions |
+| [Remote Dev #476](https://github.com/eXPerience83/remote-dev-containers/pull/476) | Merged | Updated recovery catalog |
+| [Sources #6](https://github.com/eXPerience83/third-party-sources/issues/6) | Open | Debian profile available |
+| [Sources #20](https://github.com/eXPerience83/third-party-sources/pull/20) | Draft | Manual Debian publication pending |
+| [Sources #25](https://github.com/eXPerience83/third-party-sources/issues/25) | Open | Retention pending |
+| [Sources #29](https://github.com/eXPerience83/third-party-sources/pull/29) | Merged | Python manifests |
+| [Sources #30](https://github.com/eXPerience83/third-party-sources/pull/30) | Merged | Catalog recovery |
+| [eXPerience-DEV #13](https://github.com/eXPerience83/eXPerience-DEV/issues/13) | Open | Shared policy |
+| [eXPerience-DEV #14](https://github.com/eXPerience83/eXPerience-DEV/pull/14) | Open | Documentation baseline pending |
+
+[Container evidence 48879828809](https://github.com/eXPerience83/shift-manager/actions/runs/48879828809/job/150318161059) for the main SHA above recorded 113 deferred vulnerability matches across 19 CVEs including CVE-2026-6653 in database libxml2, 252 deferred license matches and zero blockers under the CI exception. Strict distribution **BLOCKED**. Reassess fixes, exact digests, scanner evidence and owner risk decisions before 2026-12-30 expiry. No automatic extension or carryover to other artifacts or startup. #150 real candidate and #171 repository discovery remain open.
+
+Deduplicate by hash and check reachable tags and digests, shared consumers, actual last distribution, notices, recipient access, build and relinking duties. The proposed three-year period under Sources #25 is conditional. No automatic deletion by age or channel.
+
+## Operations map
+
+- [TEST_DEPLOYMENT.md](TEST_DEPLOYMENT.md) (#14): existing isolated Linux/Ubuntu preflight, SSH/console, Docker/Compose, ingress/TLS, audit/start, recovery and browser measurements. Keep pilot distinct from definitive production (#107).
+- [CONTAINERS.md](CONTAINERS.md): local pinned build, accounts, synthetic role smoke; [ADMIN_GUIDE.md](ADMIN_GUIDE.md) and [USER_GUIDE.md](USER_GUIDE.md): existing operator guides, update changed journeys.
+- [VISIT_PRIVACY.md](VISIT_PRIVACY.md) (#13/#184): retention, restricted rights, external privacy journal, protected startup/recovery; preserve independent key custody.
+- [THIRD_PARTY.md](THIRD_PARTY.md), [IMAGE_AUDIT.md](IMAGE_AUDIT.md), [PYTHON_AUDIT.md](PYTHON_AUDIT.md), [PYTHON_DEPENDENCIES.md](PYTHON_DEPENDENCIES.md): existing exact evidence and admission. No real data or release implied.
+- #107/#141/#142: consolidate definitive fresh-host install/config, firewall/SSH/least privilege, TLS/DNS, secrets external to Git, DB isolation, versioned updates and migrations, OS patch/restart separately, staging, encrypted off-host DB backup plus snapshot, privacy replay, fresh-host restore, tested compatible rollback, resource/capacity and alerting. Agree cadence/retention/RPO/RTO, no assumption or automatic deployment.
+
+## Restart
+
+Read [current order](ROADMAP.md), [contracts and pending gates](ARCHITECTURE.md), the relevant [assignment](EXECUTION_PLAN.md), [layouts](UI_UX.md) and owning issue. Reconcile live main, PR base/head, CI, comments and unresolved threads. Honor latest explicit owner decisions. Resolve conflicting documents in the same assignment. Record detailed evidence on the owning issue or PR and refresh this summary at block boundaries or before handover. Never include private data.
+
+Active work ends at P00 review. Owner chooses the next assignment. S01 is the independent safety priority, W01 must precede A01 integration. Sol owns implementation and tests when authorized, Luna review and controlled integration, Astra complex design review and the owner approvals. Physical acceptance, representative capacity, recovery targets and production remain open.
+
+```markdown
+## Checkpoint — YYYY-MM-DD
+
+### Reference
+- Planning ID:
+- Owning issue:
+- Pull request:
+- Current main SHA:
+- Exact head SHA:
+- Exact base SHA:
+- Active branch:
+- Artifact digest, where applicable:
+
+### Decisions
+- Approved:
+- Superseded:
+- Pending owner decision:
+
+### Completed work
+- Implemented:
+- Integrated:
+- Accepted:
+- Documentation updated:
+
+### Verification
+- Local tests:
+- PostgreSQL tests:
+- Browser and physical tests:
+- Hosted workflow run IDs:
+- Independent reviewer:
+- Review findings:
+- Resolved threads:
+- Remaining limitations:
+
+### Risks and blockers
+- Confirmed defects:
+- Potential risks:
+- Unverified hypotheses:
+- Security and privacy implications:
+- Migration and recovery compatibility:
+- Admission and distribution status:
+
+### Continuity
+- Next authorized assignment:
+- Dependencies:
+- Active owner or agent:
+- Required reference documents:
+- Outstanding authorization:
+```
