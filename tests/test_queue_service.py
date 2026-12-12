@@ -40,6 +40,8 @@ from shift_manager.queue.service import (
 def stores():
     alpha = Organization.objects.create(name="Fictional Stores A")
     beta = Organization.objects.create(name="Fictional Stores B")
+    for organization in (alpha, beta):
+        ServiceCategory.objects.create(organization=organization, name="Synthetic completion")
     first = Location.objects.create(organization=alpha, name="North")
     second = Location.objects.create(organization=alpha, name="South")
     outside = Location.objects.create(organization=beta, name="North")
@@ -53,6 +55,15 @@ def staff(username, store, role=LocationGrant.Role.AGENT, *, usable=False):
         user.save(update_fields=["password"])
     LocationGrant.objects.create(user=user, location=store, role=role)
     return user
+
+
+def finish_synthetic_visit(user, location_id, *, entry_id, interaction_id=None):
+    reason = ServiceCategory.objects.get(
+        organization__location__pk=location_id, name="Synthetic completion"
+    )
+    return complete_service(
+        user, location_id, entry_id=entry_id, category_id=reason.pk, interaction_id=interaction_id
+    )
 
 
 @pytest.mark.django_db
@@ -75,11 +86,14 @@ def test_fifo_manual_immediate_and_completion(stores):
     assert chosen.out_of_order
     assert chosen.started_at >= second.arrived_at
     with pytest.raises(QueueConflict):
-        complete_service(peer, store.pk, entry_id=second.pk)
-    finished = complete_service(agent, store.pk, entry_id=second.pk)
+        finish_synthetic_visit(peer, store.pk, entry_id=second.pk)
+    with pytest.raises(ValidationError):
+        complete_service(agent, store.pk, entry_id=second.pk)
+    assert Interaction.objects.get(pk=chosen.pk).ended_at is None
+    finished = complete_service(agent, store.pk, entry_id=second.pk, category_id=category.pk)
     assert finished.ended_at >= finished.started_at
     with pytest.raises(QueueConflict):
-        complete_service(agent, store.pk, entry_id=second.pk)
+        finish_synthetic_visit(agent, store.pk, entry_id=second.pk)
 
     fifo = start_service(peer, store.pk)
     assert fifo.entry == first
@@ -113,11 +127,11 @@ def test_cross_store_and_cross_organization_operations_are_denied(stores):
         with pytest.raises(PermissionDenied):
             start_service(actor, inaccessible.pk, entry_id=remote_entry.pk)
         with pytest.raises(PermissionDenied):
-            complete_service(actor, inaccessible.pk, entry_id=remote_entry.pk)
+            finish_synthetic_visit(actor, inaccessible.pk, entry_id=remote_entry.pk)
         with pytest.raises(QueueConflict):
             start_service(actor, store.pk, entry_id=remote_entry.pk)
         with pytest.raises(QueueConflict):
-            complete_service(actor, store.pk, entry_id=remote_entry.pk)
+            finish_synthetic_visit(actor, store.pk, entry_id=remote_entry.pk)
         assert not Interaction.objects.filter(entry=remote_entry).exists()
         assert enqueue(remote_agent, inaccessible.pk).number == 2
 
@@ -206,7 +220,7 @@ def test_restored_tickets_keep_number_and_arrival_but_rejoin_at_tail(stores):
         for command in (action.ABSENT, action.CANCEL):
             with pytest.raises(QueueConflict):
                 change_queue_disposition(peer, store.pk, entry_id=entry.pk, action=command)
-        complete_service(agent, store.pk, entry_id=entry.pk)
+        finish_synthetic_visit(agent, store.pk, entry_id=entry.pk)
 
 
 @pytest.mark.django_db
@@ -299,7 +313,7 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores, settings
     assert first.transferred and first.ended_at == second.started_at
     assert (first.agent, second.agent) == (sender, recipient)
     with pytest.raises(QueueConflict):
-        complete_service(sender, store.pk, entry_id=entry.pk)
+        finish_synthetic_visit(sender, store.pk, entry_id=entry.pk)
     with pytest.raises(IntegrityError), transaction.atomic():
         Interaction.objects.create(entry=entry, agent=third)
     final = transfer_service(
@@ -307,7 +321,7 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores, settings
     )
     for stale_id in (None, first.pk):
         with pytest.raises(QueueConflict):
-            complete_service(sender, store.pk, entry_id=entry.pk, interaction_id=stale_id)
+            finish_synthetic_visit(sender, store.pk, entry_id=entry.pk, interaction_id=stale_id)
     with pytest.raises(QueueConflict):
         transfer_service(
             sender,
@@ -316,7 +330,7 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores, settings
             interaction_id=first.pk,
             recipient_id=recipient.pk,
         )
-    complete_service(sender, store.pk, entry_id=entry.pk, interaction_id=final.pk)
+    finish_synthetic_visit(sender, store.pk, entry_id=entry.pk, interaction_id=final.pk)
     second.refresh_from_db()
     final.refresh_from_db()
     entry.refresh_from_db()
@@ -488,7 +502,9 @@ def test_administrative_grant_cannot_change_transfer_eligibility_mid_write(store
         user=recipient, location=other, role=LocationGrant.Role.COORDINATOR
     ).exists()
 
-    complete_service(recipient, store.pk, entry_id=current.entry_id, interaction_id=current.pk)
+    finish_synthetic_visit(
+        recipient, store.pk, entry_id=current.entry_id, interaction_id=current.pk
+    )
     later = start_service(sender, store.pk, immediate=True)
     with pytest.raises(QueueConflict):
         transfer(later)
@@ -571,7 +587,7 @@ def test_postgresql_serializes_transfer_against_closure_and_revocation(
 
     def compete():
         if competitor == "completion":
-            complete_service(sender, store.pk, entry_id=entry.pk, interaction_id=original.pk)
+            finish_synthetic_visit(sender, store.pk, entry_id=entry.pk, interaction_id=original.pk)
             return True
         request = RequestFactory().post("/")
         request.user = manager
@@ -645,7 +661,7 @@ def test_busy_agent_cannot_claim_or_receive_another_visit(stores, settings):
     second.refresh_from_db()
     assert second.ended_at is None and not second.transferred
     assert waiting.interactions.count() == 1
-    complete_service(agent, store.pk, entry_id=first.entry_id)
+    finish_synthetic_visit(agent, store.pk, entry_id=first.entry_id)
     transferred = transfer_service(
         peer, store.pk, entry_id=waiting.pk, interaction_id=second.pk, recipient_id=agent.pk
     )
@@ -748,5 +764,5 @@ def test_database_rejects_second_active_visit_for_same_agent(stores):
     with pytest.raises(IntegrityError), transaction.atomic():
         Interaction.objects.create(entry=other, agent=agent)
     assert not other.interactions.exists()
-    complete_service(agent, store.pk, entry_id=first.entry_id)
+    finish_synthetic_visit(agent, store.pk, entry_id=first.entry_id)
     Interaction.objects.create(entry=other, agent=agent)

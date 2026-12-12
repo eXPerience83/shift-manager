@@ -963,3 +963,36 @@ msgstr "Una organización con tiendas necesita una categoría activa."
 
 msgid "Activate a category before adding a store."
 msgstr "Activa una categoría antes de añadir una tienda."
+
+msgid "Finish"
+msgstr "Finalizar"
+
+msgid "Service details"
+msgstr "Ficha de atención"
+
+msgid "Resume service"
+msgstr "Continuar atención"
+
+msgid "Resume ticket %(number)s"
+msgstr "Continuar turno %(number)s"
+
+msgid "Service reason"
+msgstr "Motivo de atención"
+
+msgid "Service reason after completion"
+msgstr "Motivo de atención después de finalizar"
+
+msgid "Visit field visibility"
+msgstr "Visibilidad de campos de atención"
+
+msgid "Previous reason"
+msgstr "Motivo anterior"
+
+msgid "Select a service reason. Personal details are optional."
+msgstr "Selecciona un motivo de atención. Los datos personales son opcionales."
+
+msgid "Select a service reason. Personal details are optional unless you request follow-up."
+msgstr "Selecciona un motivo de atención. Los datos personales son opcionales salvo si solicitas seguimiento."
+
+msgid "Select a service reason. Visit details are temporarily unavailable."
+msgstr "Selecciona un motivo de atención. Los datos de la atención no están disponibles temporalmente."

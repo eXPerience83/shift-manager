@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 from django import forms
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import DatabaseError, transaction
 from django.db.models import Q
@@ -71,7 +72,7 @@ class VisitNotesField(forms.CharField):
 
 class VisitForm(forms.ModelForm):
     category = VisitCategoryField(
-        queryset=ServiceCategory.objects.none(), label=FIELD_LABELS["category"], required=False
+        queryset=ServiceCategory.objects.none(), label=gettext_lazy("Service reason")
     )
     notes = VisitNotesField(
         max_length=VISIT_NOTES_MAX_LENGTH,
@@ -88,7 +89,7 @@ class VisitForm(forms.ModelForm):
             "next_contact": contact_date_widget(),
         }
 
-    def __init__(self, *args, organization, writing=False, **kwargs):
+    def __init__(self, *args, organization, writing=False, reason_only=False, **kwargs):
         super().__init__(*args, **kwargs)
         # HTML maxlength counts UTF-16 units, unlike Python and PostgreSQL.
         # The notes field also normalizes textarea CRLF back to its visible LF.
@@ -97,9 +98,13 @@ class VisitForm(forms.ModelForm):
         if writing:
             categories = categories.select_for_update(no_key=True)
         self.fields["category"].queryset = categories.order_by("name")
-        self.hidden_visit_fields = organization.hidden_visit_fields
+        self.hidden_visit_fields = (
+            VISIT_PERSONAL_FIELDS if reason_only else organization.hidden_visit_fields
+        )
+        self.reason_only = reason_only
         for name in self.hidden_visit_fields:
-            self.fields.pop(name, None)
+            if name != "category":
+                self.fields.pop(name, None)
         self.follow_up_unavailable = "follow_up" in self.fields and (
             "notes" not in self.fields
             or ("phone" not in self.fields and not document_patterns(self.hidden_visit_fields))
@@ -161,9 +166,12 @@ class ExportDateForm(forms.Form):
 
 class FieldSettingsForm(forms.Form):
     visible = forms.MultipleChoiceField(
-        choices=tuple(FIELD_LABELS.items()),
+        choices=tuple(
+            (name, gettext_lazy("Service reason after completion") if name == "category" else label)
+            for name, label in FIELD_LABELS.items()
+        ),
         widget=forms.CheckboxSelectMultiple,
-        label=gettext_lazy("Fields available when completing a visit"),
+        label=gettext_lazy("Visit field visibility"),
         required=False,
     )
 
@@ -243,7 +251,8 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
         )
 
     details = VisitDetails.objects.filter(entry_id=entry_id).first()
-    if details is not None and details.privacy != VisitDetails.Privacy.ORDINARY:
+    protected = details is not None and details.privacy != VisitDetails.Privacy.ORDINARY
+    if protected and writing and any(name in request.POST for name in VISIT_PERSONAL_FIELDS):
         return render(
             request,
             "queue/visit_detail_form.html",
@@ -257,24 +266,31 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
     organization = organizations.get(pk=store.organization_id)
     form = VisitForm(
         request.POST if writing else None,
-        instance=details,
+        instance=None if protected else details,
+        reason_only=protected,
+        initial={
+            "category": active.entry.service_category_id
+            if active.entry.service_category_id and active.entry.service_category.active
+            else None
+        },
         organization=organization,
         writing=writing,
     )
     if writing and form.is_valid():
         try:
             complete_service(
-                request.user, store.pk, entry_id=entry_id, interaction_id=interaction_id
+                request.user,
+                store.pk,
+                entry_id=entry_id,
+                interaction_id=interaction_id,
+                category_id=form.cleaned_data["category"].pk,
             )
         except QueueConflict:
             form.add_error(None, _("This intervention is no longer active."))
+        except ValidationError as error:
+            form.add_error("category", error)
         else:
-            category = form.cleaned_data.get("category")
             visit = active.entry
-            if category and visit.service_category_id != category.pk:
-                visit.service_category = category
-                visit.category_label = category.name
-                visit.save(update_fields=["service_category", "category_label"])
             if any(value for name, value in form.cleaned_data.items() if name != "category"):
                 form.instance.entry = visit
                 form.save()
@@ -286,7 +302,6 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             "store": store,
             "ticket": active.entry,
             "form": form,
-            "show_category": "category" not in organization.hidden_visit_fields,
             "language_return_url": reverse(
                 "close-visit-details", args=[location_id, entry_id, interaction_id]
             ),

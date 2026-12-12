@@ -59,9 +59,14 @@ def test_queue_reads_and_transitions_are_guarded(signed_agent):
     page = client.get(path, secure=True)
     assert b"In service" in page.content
     ticket = store.queueentry_set.get()
-    assert (
-        client.post(path, {"action": "finish", "entry": ticket.pk}, secure=True).status_code == 302
+    legacy = client.post(path, {"action": "finish", "entry": ticket.pk}, secure=True)
+    assert legacy.status_code == 302
+    assert ticket.interactions.get().ended_at is None
+    assert b'value="finish"' not in page.content
+    category = ServiceCategory.objects.create(
+        organization=store.organization, name="Synthetic reason"
     )
+    assert client.post(legacy.url, {"category": category.pk}, secure=True).status_code == 302
     assert b"No active tickets" in client.get(path, secure=True).content
 
     grant.delete()
@@ -78,11 +83,16 @@ def test_claim_opens_existing_private_details_without_requiring_data(signed_agen
     )
     LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
     path = reverse("location-queue", args=[store.pk])
+    reason = ServiceCategory.objects.create(
+        organization=store.organization, name="Synthetic reason"
+    )
     command = {"action": "immediate" if action == "immediate" else "start"}
+    if action == "immediate":
+        command["category"] = reason.pk
     if action != "immediate":
-        first = enqueue(actor, store.pk)
+        first = enqueue(actor, store.pk, category=str(reason.pk))
         if action == "manual":
-            selected = enqueue(actor, store.pk)
+            selected = enqueue(actor, store.pk, category=str(reason.pk))
             command["entry"] = selected.pk
         else:
             selected = first
@@ -106,7 +116,9 @@ def test_claim_opens_existing_private_details_without_requiring_data(signed_agen
     if action == "manual":
         assert client.post(path, command, secure=True).status_code == 409
         assert Interaction.objects.filter(agent=actor).count() == 1
-    assert client.post(detail_path, {}, secure=True).status_code == 302
+    assert page.context["form"]["category"].value() == reason.pk
+    assert client.post(detail_path, {}, secure=True).status_code == 400
+    assert client.post(detail_path, {"category": reason.pk}, secure=True).status_code == 302
     interaction.refresh_from_db()
     assert interaction.ended_at is not None
     assert not VisitDetails.objects.exists()
@@ -136,6 +148,10 @@ def test_unavailable_details_still_provide_return_to_queue(signed_agent, monkeyp
         ).status_code
         == 302
     )
+    rejected = client.post(started["Location"], {"category": 1}, secure=True)
+    assert rejected.status_code == 503
+    active.refresh_from_db()
+    assert active.ended_at is None
 
 
 @pytest.mark.django_db
@@ -208,7 +224,7 @@ def test_active_visits_remain_visible_beyond_queue_page(signed_agent):
     Interaction.objects.create(entry=owned, agent=actor)
     page = client.get(f"/queue/{store.pk}/", secure=True)
     assert page.status_code == 200
-    assert b"Complete ticket 52" in page.content
+    assert b"Resume ticket 52" in page.content
     assert [ticket.number for ticket in page.context["page"]] == list(range(1, 51))
     assert not page.context["can_manage_staff"]
 
@@ -313,7 +329,7 @@ def test_queue_metrics_across_pages_and_repeated_local_hour(
         assert f'datetime="2026-10-25T02:15:00{offset}"' in response.text
         assert "Wait: 10 minutes" in response.text
         assert "Wait: 3 minutes" in response.text
-        assert "Complete ticket 53" in response.text
+        assert "Resume ticket 53" in response.text
     assert [ticket.number for ticket in fragment.context["page"]] == [51, 52]
 
 

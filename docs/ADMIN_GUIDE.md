@@ -11,7 +11,7 @@ Esta guía se usa en la validación del MVP con cuentas y datos ficticios.
 
 ## Configuración y supervisión
 
-- El superadministrador elige los **Campos de atención** por organización y puede restringir las exportaciones personales por organización, tienda o usuario. Prevalece cualquier restricción aplicable. La consulta en pantalla conserva sus permisos.
+- El superadministrador configura la visibilidad de los campos por organización y puede restringir las exportaciones personales por organización, tienda o usuario. El motivo se registra siempre al finalizar. Si se oculta después del cierre, se excluye del detalle, búsquedas, filtros, agrupaciones y exportaciones. Los totales autorizados se mantienen sin desglose de motivo. Prevalece cualquier restricción aplicable. La consulta en pantalla conserva sus permisos.
 - **Operativa diaria** muestra las cifras para el ámbito autorizado y el día local de la tienda. Cuenta una visita en su cierre definitivo y cada intervención cuando termina. El administrador de tienda puede consultar los recuentos de la agenda de su tienda por comercial y día.
 - En **Diagnóstico de la cola**, cuando está habilitado, puedes registrar cambios de conexión de la pestaña, revisar el contenido y descargarlo manualmente. Remite el archivo únicamente por el canal técnico autorizado.
 

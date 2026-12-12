@@ -21,6 +21,7 @@ from shift_manager.queue import details, exports, privacy_journal, retention
 from shift_manager.queue.models import (
     Interaction,
     QueueEntry,
+    ServiceCategory,
     VisitDetails,
     VisitPrivacyAudit,
     VisitPrivacyCheckpoint,
@@ -297,7 +298,11 @@ def test_restore_before_closure_keeps_hold_and_allows_empty_completion(
 
     client = sign_in(agent)
     close_url = reverse("close-visit-details", args=[store.pk, entry.pk, intervention.pk])
-    assert client.get(close_url, secure=True).status_code == 409
+    reason = ServiceCategory.objects.create(organization=organization, name="Synthetic reason")
+    protected_form = client.get(close_url, secure=True)
+    assert protected_form.status_code == 200
+    assert b'name="category"' in protected_form.content
+    assert b'name="notes"' not in protected_form.content
     assert client.post(close_url, {"notes": "Fictional recapture"}, secure=True).status_code == 409
     intervention.refresh_from_db()
     assert intervention.ended_at is None
@@ -306,7 +311,10 @@ def test_restore_before_closure_keeps_hold_and_allows_empty_completion(
         {"action": "finish", "entry": entry.pk, "interaction": intervention.pk},
         secure=True,
     )
-    assert response.status_code == 302
+    assert response.status_code == 302 and response.url == close_url
+    intervention.refresh_from_db()
+    assert intervention.ended_at is None
+    assert client.post(close_url, {"category": reason.pk}, secure=True).status_code == 302
     intervention.refresh_from_db()
     assert intervention.ended_at is not None
     details.refresh_from_db()

@@ -7,6 +7,7 @@ from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
@@ -38,11 +39,21 @@ def scenario(settings):
     parent = Organization.objects.create(name="Synthetic A")
     outside = Organization.objects.create(name="Synthetic B")
     store = Location.objects.create(organization=parent, name="Synthetic North")
+    ServiceCategory.objects.create(organization=parent, name="Synthetic reason")
     other = Location.objects.create(organization=outside, name="Synthetic West")
     staff = [User.objects.create_user(username=f"synthetic-agent-{i}") for i in range(2)]
     for actor in staff:
         LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
     return store, other, *staff
+
+
+def visit_reason(store):
+    return ServiceCategory.objects.get(organization=store.organization, name="Synthetic reason")
+
+
+def post_completion(client, store, path, data, **request_options):
+    payload = {"category": visit_reason(store).pk, **data}
+    return client.post(path, payload, **request_options)
 
 
 @pytest.mark.django_db
@@ -63,12 +74,20 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
     assert unauthorized.get(path, secure=True).status_code == 404
     assert client.get(path, secure=True).status_code == 200
     invalid = {"customer_type": "residential", "document_type": "cif"}
-    assert client.post(path, invalid, secure=True).status_code == 400
-    assert client.post(path, {"document_type": "cif"}, secure=True).status_code == 400
-    assert client.post(path, {"category": other_category.pk}, secure=True).status_code == 400
+    assert post_completion(client, store, path, invalid, secure=True).status_code == 400
+    assert (
+        post_completion(client, store, path, {"document_type": "cif"}, secure=True).status_code
+        == 400
+    )
+    assert (
+        post_completion(
+            client, store, path, {"category": other_category.pk}, secure=True
+        ).status_code
+        == 400
+    )
     intervention.refresh_from_db()
     assert intervention.ended_at is None
-    assert client.post(path, {}, secure=True).status_code == 302
+    assert post_completion(client, store, path, {}, secure=True).status_code == 302
     assert not VisitDetails.objects.exists()
 
     second = enqueue(actor, store.pk)
@@ -86,8 +105,8 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
         "follow_up": "on",
         "next_contact": "2027-01-02",
     }
-    assert client.post(path, data, secure=True).status_code == 302
-    assert client.post(path, data, secure=True).status_code == 409
+    assert post_completion(client, store, path, data, secure=True).status_code == 302
+    assert post_completion(client, store, path, data, secure=True).status_code == 409
     assert VisitDetails.objects.count() == 1
     second.refresh_from_db()
     assert second.service_category == category
@@ -123,14 +142,14 @@ def test_visit_notes_share_500_character_form_and_browser_limits(scenario):
     assert b'aria-live="polite"' in page.content
 
     oversized = "📞" * 501
-    invalid = client.post(url, {"notes": oversized}, secure=True)
+    invalid = post_completion(client, store, url, {"notes": oversized}, secure=True)
     assert invalid.status_code == 400
     assert invalid.context["form"]["notes"].value() == oversized
     assert not VisitDetails.objects.exists()
     interaction.refresh_from_db()
     assert interaction.ended_at is None
 
-    accepted = client.post(url, {"notes": "📞" * 500}, secure=True)
+    accepted = post_completion(client, store, url, {"notes": "📞" * 500}, secure=True)
     assert accepted.status_code == 302
     saved = VisitDetails.objects.get(entry=empty_visit)
     assert len(saved.notes) == 500
@@ -141,8 +160,8 @@ def test_visit_notes_share_500_character_form_and_browser_limits(scenario):
         "close-visit-details",
         args=[store.pk, trailing_space_visit.pk, trailing_space_interaction.pk],
     )
-    accepted_with_trailing_space = client.post(
-        trailing_space_url, {"notes": "x" * 500 + " "}, secure=True
+    accepted_with_trailing_space = post_completion(
+        client, store, trailing_space_url, {"notes": "x" * 500 + " "}, secure=True
     )
     assert accepted_with_trailing_space.status_code == 302
     saved_with_trailing_space = VisitDetails.objects.get(entry=trailing_space_visit)
@@ -160,7 +179,7 @@ def test_multiline_note_limit_matches_textarea_value_and_preserves_rejected_text
     )
     submitted = "x" * 498 + "\r\n" + "y"
     assert len(submitted) == 501
-    response = client.post(accepted_url, {"notes": submitted}, secure=True)
+    response = post_completion(client, store, accepted_url, {"notes": submitted}, secure=True)
     assert response.status_code == 302
     saved = VisitDetails.objects.get(entry=accepted_visit)
     assert saved.notes == "x" * 498 + "\n" + "y"
@@ -172,7 +191,7 @@ def test_multiline_note_limit_matches_textarea_value_and_preserves_rejected_text
         "close-visit-details", args=[store.pk, rejected_visit.pk, rejected_interaction.pk]
     )
     rejected_text = "x" * 499 + "\r\n" + "y"
-    invalid = client.post(rejected_url, {"notes": rejected_text}, secure=True)
+    invalid = post_completion(client, store, rejected_url, {"notes": rejected_text}, secure=True)
     assert invalid.status_code == 400
     assert invalid.context["form"]["notes"].value() == rejected_text
     assert not VisitDetails.objects.filter(entry=rejected_visit).exists()
@@ -219,13 +238,23 @@ def test_follow_up_accepts_500_unicode_note_characters(scenario):
     valid_note = "Confirmar 📞" + "x" * 489
     assert len(valid_note) == 500
     valid = VisitForm(
-        data={"phone": "+34600000000", "notes": valid_note, "follow_up": "on"},
+        data={
+            "category": visit_reason(store).pk,
+            "phone": "+34600000000",
+            "notes": valid_note,
+            "follow_up": "on",
+        },
         organization=store.organization,
     )
     assert valid.is_valid(), valid.errors
 
     invalid = VisitForm(
-        data={"phone": "+34600000000", "notes": valid_note + "x", "follow_up": "on"},
+        data={
+            "category": visit_reason(store).pk,
+            "phone": "+34600000000",
+            "notes": valid_note + "x",
+            "follow_up": "on",
+        },
         organization=store.organization,
     )
     assert not invalid.is_valid()
@@ -248,7 +277,9 @@ def test_transfer_keeps_old_intervention_without_exposing_closing_details(scenar
     assert first.post(old_close, {"notes": "Stale synthetic notes"}, secure=True).status_code == 409
     close = reverse("close-visit-details", args=[store.pk, visit.pk, current.pk])
     assert (
-        second.post(
+        post_completion(
+            second,
+            store,
             close,
             {"notes": "Private synthetic notes", "follow_up": "on", "phone": "+12025550123"},
             secure=True,
@@ -290,14 +321,18 @@ def test_only_platform_admin_configures_fields_and_capture_obeys_current_configu
     intervention = start_service(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     assert b'name="email"' not in client.get(close, secure=True).content
+    assert b'name="category"' in client.get(close, secure=True).content
     assert (
-        client.post(close, {"email": "fictional@example.invalid"}, secure=True).status_code == 302
+        post_completion(
+            client, store, close, {"email": "fictional@example.invalid"}, secure=True
+        ).status_code
+        == 302
     )
     assert not VisitDetails.objects.exists()
 
 
 @pytest.mark.django_db
-def test_hidden_category_is_not_shown_on_active_or_completed_visit(scenario):
+def test_hidden_reason_is_captured_but_omitted_from_history_and_export(scenario):
     store, _, actor, _ = scenario
     client = sign_in(actor)
     category = ServiceCategory.objects.create(
@@ -315,12 +350,24 @@ def test_hidden_category_is_not_shown_on_active_or_completed_visit(scenario):
     organization.save(update_fields=["hidden_visit_fields"])
     hidden_close = client.get(close, secure=True)
     assert hidden_close.status_code == 200
-    assert label not in hidden_close.content
-    assert b'name="category"' not in hidden_close.content
-    assert client.post(close, {}, secure=True).status_code == 302
+    assert hidden_close.context["form"]["category"].value() == category.pk
+    assert client.post(close, {}, secure=True).status_code == 400
+    assert client.post(close, {"category": category.pk}, secure=True).status_code == 302
     hidden_history = client.get(history, secure=True)
     assert hidden_history.status_code == 200
     assert label not in hidden_history.content
+    result = client.post(
+        reverse("my-visits", args=[store.pk]), {"customer": category.name}, secure=True
+    )
+    assert result.status_code == 200 and label not in result.content
+    assert history.encode() not in result.content
+    export = client.post(
+        reverse("export-my-visits", args=[store.pk]),
+        {"day": timezone.localdate().isoformat()},
+        secure=True,
+    )
+    assert export.status_code == 200 and label not in export.content
+    assert b'"Category"' not in export.content
 
     ticket.refresh_from_db()
     assert ticket.service_category_id == category.pk
@@ -328,6 +375,35 @@ def test_hidden_category_is_not_shown_on_active_or_completed_visit(scenario):
     organization.hidden_visit_fields = []
     organization.save(update_fields=["hidden_visit_fields"])
     assert label in client.get(history, secure=True).content
+
+
+@pytest.mark.django_db
+def test_finish_requires_replacement_for_an_inactive_reason(scenario):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    original = ServiceCategory.objects.create(organization=store.organization, name="Old reason")
+    ticket = enqueue(actor, store.pk, category=str(original.pk))
+    interaction = start_service(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, interaction.pk])
+    assert client.get(close, secure=True).context["form"]["category"].value() == original.pk
+    original.active = False
+    original.save(update_fields=["active"])
+    form_response = client.get(close, secure=True)
+    assert form_response.context["form"]["category"].value() is None
+    assert b"Old reason" in form_response.content
+
+    invalid = client.post(close, {"category": original.pk, "notes": "Synthetic note"}, secure=True)
+    assert invalid.status_code == 400
+    assert invalid.context["form"]["notes"].value() == "Synthetic note"
+    ticket.refresh_from_db()
+    interaction.refresh_from_db()
+    assert ticket.category_label == "Old reason" and interaction.ended_at is None
+
+    assert post_completion(client, store, close, {}).status_code == 302
+    ticket.refresh_from_db()
+    assert ticket.service_category_id == visit_reason(store).pk
+    assert ticket.category_label == visit_reason(store).name
+    assert not VisitDetails.objects.filter(entry=ticket).exists()
 
 
 @pytest.mark.django_db
@@ -342,13 +418,15 @@ def test_database_failure_rolls_back_closure_and_hides_submitted_values(scenario
         raise DatabaseError("Rejected row contained PRIVATE-SYNTHETIC")
 
     monkeypatch.setattr(VisitDetails, "save", fail)
-    response = client.post(url, {"notes": "PRIVATE-SYNTHETIC"}, secure=True)
+    response = post_completion(client, store, url, {"notes": "PRIVATE-SYNTHETIC"}, secure=True)
     assert response.status_code == 503
     assert b"PRIVATE-SYNTHETIC" not in response.content
     assert response.wsgi_request.sensitive_post_parameters == "__ALL__"
     assert not VisitDetails.objects.exists()
     intervention.refresh_from_db()
     assert intervention.ended_at is None
+    ticket.refresh_from_db()
+    assert ticket.service_category_id is None and ticket.category_label == ""
 
 
 @pytest.mark.django_db(transaction=True)
@@ -383,7 +461,7 @@ def test_search_uses_only_visible_customer_details_on_own_closures(scenario):
             "phone": "+000123456",
             "email": "lookup@example.invalid",
         }
-        assert browser.post(close, data, secure=True).status_code == 302
+        assert post_completion(browser, store, close, data, secure=True).status_code == 302
         visits.append(intervention)
     path = reverse("my-visits", args=[store.pk])
     own, other = (reverse("my-visit", args=[store.pk, visit.pk]).encode() for visit in visits)
@@ -419,9 +497,16 @@ def test_contact_date_validation_and_store_local_shortcuts(scenario):
     assert b'data-contact-date-choices="America/Los_Angeles"' in page.content
     for offset in (0, 1, 7, 15):
         assert b'data-contact-date="%d"' % offset in page.content
-    assert client.post(close, {"next_contact": "2028-02-29"}, secure=True).status_code == 400
     assert (
-        client.post(
+        post_completion(
+            client, store, close, {"next_contact": "2028-02-29"}, secure=True
+        ).status_code
+        == 400
+    )
+    assert (
+        post_completion(
+            client,
+            store,
             close,
             {
                 "follow_up": "on",
@@ -434,7 +519,9 @@ def test_contact_date_validation_and_store_local_shortcuts(scenario):
         == 400
     )
     assert (
-        client.post(
+        post_completion(
+            client,
+            store,
             close,
             {
                 "follow_up": "on",
@@ -458,7 +545,9 @@ def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(
     intervention = start_service(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     assert (
-        client.post(
+        post_completion(
+            client,
+            store,
             close,
             {"follow_up": "on", "notes": "Synthetic", "phone": "+12025550123"},
             secure=True,
@@ -515,7 +604,10 @@ def test_follow_up_requires_visible_identifier_and_next_action_but_empty_closure
         {"notes": "Review delivery", "email": "fictional@example.invalid"},
         {"phone": "not-a-phone", "notes": "Review delivery"},
     ):
-        assert client.post(close, {**follow_up, **fields}, secure=True).status_code == 400
+        assert (
+            post_completion(client, store, close, {**follow_up, **fields}, secure=True).status_code
+            == 400
+        )
     organization = store.organization
     organization.hidden_visit_fields = hidden
     organization.save(update_fields=["hidden_visit_fields"])
@@ -524,7 +616,9 @@ def test_follow_up_requires_visible_identifier_and_next_action_but_empty_closure
     assert message in page.content
     assert b'name="follow_up"' not in page.content
     assert b'name="next_contact"' not in page.content
-    rejected = client.post(
+    rejected = post_completion(
+        client,
+        store,
         close,
         {
             **follow_up,
@@ -538,7 +632,7 @@ def test_follow_up_requires_visible_identifier_and_next_action_but_empty_closure
     assert message in rejected.content
     intervention.refresh_from_db()
     assert intervention.ended_at is None
-    assert client.post(close, {}, secure=True).status_code == 302
+    assert post_completion(client, store, close, {}, secure=True).status_code == 302
     assert not VisitDetails.objects.filter(entry=ticket).exists()
 
 
@@ -556,7 +650,9 @@ def test_hidden_follow_up_does_not_offer_or_capture_a_contact_date(scenario):
     assert b'name="follow_up"' not in page.content
     assert b'name="next_contact"' not in page.content
     assert (
-        client.post(
+        post_completion(
+            client,
+            store,
             close,
             {"follow_up": "on", "next_contact": "2028-02-29", "notes": "Ordinary visit"},
             secure=True,
