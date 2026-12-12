@@ -107,7 +107,8 @@ def has_unresolved_assignment_work(user_id, store):
         expired = closure_expired_through(timezone.localdate(timezone=zone), months)
         if expired:
             follow_ups = follow_ups.alias(closure_day=TruncDate("ended_at", tzinfo=zone)).filter(
-                closure_day__gt=expired
+                Q(closure_day__gt=expired)
+                | ~Q(entry__details__privacy=VisitDetails.Privacy.ORDINARY)
             )
     return follow_ups.exists()
 
