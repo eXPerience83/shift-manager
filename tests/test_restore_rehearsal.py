@@ -282,6 +282,16 @@ def apply_reference(path, digest):
 
 
 def verify_restore(state):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT indisunique AND indisvalid AND indisready
+            FROM pg_index
+            WHERE indexrelid = to_regclass('one_active_interaction_per_agent')
+              AND indrelid = 'queue_interaction'::regclass
+            """
+        )
+        assert cursor.fetchone() == (True,)
     client = Client()
     session = state["session"]
     assert Session.objects.filter(session_key=session).exists()
