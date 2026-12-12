@@ -939,3 +939,6 @@ msgstr "Usa el mismo nombre de usuario para reemplazar un enlace de activación 
 
 msgid "The agent already has an active visit."
 msgstr "El comercial ya tiene una atención activa."
+
+msgid "This account is being updated. Try again."
+msgstr "Esta cuenta se está actualizando. Inténtalo de nuevo."

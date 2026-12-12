@@ -475,7 +475,9 @@ def test_administrative_grant_cannot_change_transfer_eligibility_mid_write(store
         future = pool.submit(concurrent_transfer)
         try:
             assert after_check.wait(timeout=10)
-            assert assign().status_code == 409
+            response = assign()
+            assert response.status_code == 409
+            assert b"This account is being updated. Try again." in response.content
             assert not LocationGrant.objects.filter(user=recipient, location=other).exists()
         finally:
             proceed.set()
