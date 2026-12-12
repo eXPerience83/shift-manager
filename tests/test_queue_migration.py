@@ -116,15 +116,20 @@ def test_single_active_agent_migration_preserves_conflicting_visits():
     previous = ("queue", "0007_visit_notes_500")
     latest = ("queue", "0008_single_active_agent")
     executor = MigrationExecutor(connection)
-    executor.migrate([previous])
-    apps = executor.loader.project_state([previous]).apps
-    org = apps.get_model("accounts", "Organization").objects.create(name="Synthetic")
-    store = apps.get_model("accounts", "Location").objects.create(organization=org, name="North")
-    user = apps.get_model("accounts", "User").objects.create(username="synthetic-agent")
-    entries = apps.get_model("queue", "QueueEntry")
-    interactions = apps.get_model("queue", "Interaction")
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    # Keep the historical model state aligned with unrelated apps still at their leaves.
+    old_targets = [previous, *(target for target in leaf_targets if target[0] != "queue")]
     ids = []
     try:
+        executor.migrate(old_targets)
+        apps = executor.loader.project_state(old_targets).apps
+        org = apps.get_model("accounts", "Organization").objects.create(name="Synthetic")
+        store = apps.get_model("accounts", "Location").objects.create(
+            organization=org, name="North"
+        )
+        user = apps.get_model("accounts", "User").objects.create(username="synthetic-agent")
+        entries = apps.get_model("queue", "QueueEntry")
+        interactions = apps.get_model("queue", "Interaction")
         for number in (1, 2):
             entry = entries.objects.create(location=store, number=number, created_by=user)
             ids.append(interactions.objects.create(entry=entry, agent=user).pk)
@@ -132,10 +137,11 @@ def test_single_active_agent_migration_preserves_conflicting_visits():
             MigrationExecutor(connection).migrate([latest])
         assert interactions.filter(pk__in=ids, ended_at__isnull=True).count() == 2
     finally:
-        # Explicitly finish only a synthetic fixture so the test schema can be restored.
-        if len(ids) == 2:
-            interactions.filter(pk=ids[1]).update(ended_at=timezone.now())
-        restore = MigrationExecutor(connection)
-        restore.migrate(restore.loader.graph.leaf_nodes())
+        try:
+            # Explicitly finish only a synthetic fixture so the test schema can be restored.
+            if len(ids) == 2:
+                interactions.filter(pk=ids[1]).update(ended_at=timezone.now())
+        finally:
+            MigrationExecutor(connection).migrate(leaf_targets)
     assert interactions.filter(pk__in=ids).count() == 2
     assert interactions.filter(pk__in=ids, ended_at__isnull=True).count() == 1
