@@ -73,19 +73,20 @@ Create staff users through `python -m django create_staff <username>` and run `p
 
 ### Prepare fictional operator roles
 
-After the approved candidate has migrated the dedicated `shift_test` database, create separate synthetic accounts for the agent, coordinator and local administrator. Use the private operator terminal and the staff provisioning and MFA commands above. Keep the enrollment and recovery material out of this repository and its CI artifacts.
+After the approved candidate has migrated the dedicated `shift_test` database, create a distinct synthetic agent for each store, a coordinator and a local administrator. Use the private operator terminal and the staff provisioning and MFA commands above. Keep the enrollment and recovery material out of this repository and its CI artifacts.
 
 With a fresh organization inventory, seed the browser smoke profile.
 
 ```bash
 docker compose run --rm --no-deps app python -m django seed_pilot \
   --confirm-synthetic --locations 2 --agent synthetic-agent \
+  --additional-agent synthetic-second \
   --coordinator synthetic-coordinator --location-admin synthetic-location-admin
 ```
 
 Use `--timezone Europe/Madrid` to test a specific IANA time zone in the fictional operating stores. Existing locations and seeds without this option default to UTC. The queue displays the store zone and calculates waiting time from the server timestamps.
 
-The agent receives explicit access to each fictional operating location. The coordinator can view those same locations and the local administrator is restricted to the first location. A separate control organization is created without grants. Use a second dedicated database and project for the 34-location capacity profile so the measurements and fixture history remain distinguishable.
+Each agent receives explicit access to one fictional operating location. The coordinator can view those same locations and the local administrator is restricted to the first location. A separate control organization is created without grants. Use a second dedicated database and project for the 34-location capacity profile so the measurements and fixture history remain distinguishable.
 
 ### Synthetic browser smoke and load
 

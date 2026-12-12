@@ -92,11 +92,12 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
     ]
     category = ServiceCategory.objects.create(organization=parent, name="Repairs")
     outside = ServiceCategory.objects.create(organization=other, name="Other")
-    agent = User.objects.create_user(username="synthetic-agent")
+    clients = []
     for store in stores:
+        agent = User.objects.create_user(username=f"synthetic-agent-{store.pk}")
         LocationGrant.objects.create(user=agent, location=store, role=LocationGrant.Role.AGENT)
-    agent_client = sign_in(agent)
-    for store in stores:
+        clients.append(sign_in(agent))
+    for store, agent_client in zip(stores, clients, strict=True):
         url = f"/queue/{store.pk}/"
         assert b"Repairs" in agent_client.get(url, secure=True).content
         assert b"Other" not in agent_client.get(url, secure=True).content
@@ -119,6 +120,7 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
     ServiceCategory.objects.create(organization=parent, name="Returns")
     assert root_client.post(url, {"name": "Maintenance"}, secure=True).status_code == 302
     queue = f"/queue/{stores[0].pk}/"
+    agent_client = clients[0]
     page = agent_client.get(queue, secure=True).content
     assert b"Repairs" in page and b"Maintenance" not in page
     assert (
@@ -442,8 +444,11 @@ def test_only_recent_mfa_platform_admin_can_set_scoped_palette(organizations):
     elsewhere = Location.objects.create(organization=other, name="Synthetic South")
     root = User.objects.create_user(username="synthetic-root", is_superuser=True)
     agent = User.objects.create_user(username="synthetic-agent")
-    for location in (store, elsewhere):
-        LocationGrant.objects.create(user=agent, location=location, role=LocationGrant.Role.AGENT)
+    outside_agent = User.objects.create_user(username="synthetic-outside")
+    LocationGrant.objects.create(user=agent, location=store, role=LocationGrant.Role.AGENT)
+    LocationGrant.objects.create(
+        user=outside_agent, location=elsewhere, role=LocationGrant.Role.AGENT
+    )
     route = f"/organizations/{parent.pk}/appearance/"
     agent_client = sign_in(agent)
     assert agent_client.post(route, {"appearance_palette": "blue"}, secure=True).status_code == 404
@@ -460,7 +465,7 @@ def test_only_recent_mfa_platform_admin_can_set_scoped_palette(organizations):
     assert b'data-default-palette="blue"' in roles.content
 
     first = agent_client.get(f"/queue/{store.pk}/", secure=True)
-    second = agent_client.get(f"/queue/{elsewhere.pk}/", secure=True)
+    second = sign_in(outside_agent).get(f"/queue/{elsewhere.pk}/", secure=True)
     assert b'data-default-palette="blue"' in first.content
     assert b'data-default-palette="green"' in second.content
     assert b'data-default-palette="green"' in Client().get("/", secure=True).content

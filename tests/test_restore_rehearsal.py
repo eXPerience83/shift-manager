@@ -163,6 +163,12 @@ def prepare():
                 state["codes"] = codes[:3]
             if label in ("revoked", "factor"):
                 state[f"{label}_code"] = codes[0]
+        branch_agent = User.objects.create_user(username="synthetic-branch", password=PASSWORD)
+        _, codes = enroll(branch_agent)
+        state["branch_code"] = codes[0]
+        LocationGrant.objects.create(
+            user=branch_agent, location=other, role=LocationGrant.Role.AGENT
+        )
         current_agent = user("current")
         assert new_device(current_agent, current_agent.factor.generation) is not None
         inviter = User.objects.create_user(username="synthetic-inviter", password=PASSWORD)
@@ -217,7 +223,7 @@ def advance(state):
         )
         LocationGrant.objects.filter(user=user("revoked")).delete()
         LocationGrant.objects.create(
-            user=user("current"), location=other, role=LocationGrant.Role.AGENT
+            user=user("current"), location=other, role=LocationGrant.Role.COORDINATOR
         )
         enroll(user("factor"))
         changed = user("changed-password")
@@ -510,7 +516,10 @@ def verify_restore(state):
             headers={"host": "localhost"},
         )
         assert report.status_code == 403
-        allowed = client.post(
+        branch = Client()
+        assert sign_in(branch, "branch").status_code == 302
+        assert verify(branch, state["branch_code"], recovery=True).status_code == 302
+        allowed = branch.post(
             reverse("export-my-visits", args=[state["other"]]),
             {"day": timezone.localdate().isoformat()},
             secure=True,
