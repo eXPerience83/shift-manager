@@ -8,13 +8,14 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
+from queue_support import enqueue_synthetic, start_synthetic
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.details import FIELD_LABELS, VisitForm
 from shift_manager.queue.models import ServiceCategory, VisitDetails
-from shift_manager.queue.service import enqueue, start_service, transfer_service
+from shift_manager.queue.service import transfer_service
 
 
 def sign_in(actor, *, age=0):
@@ -67,8 +68,8 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
     category = ServiceCategory.objects.create(
         organization=store.organization, name="Synthetic sale"
     )
-    visit = enqueue(actor, store.pk)
-    intervention = start_service(actor, store.pk)
+    visit = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
     path = reverse("close-visit-details", args=[store.pk, visit.pk, intervention.pk])
 
     assert unauthorized.get(path, secure=True).status_code == 404
@@ -90,8 +91,8 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
     assert post_completion(client, store, path, {}, secure=True).status_code == 302
     assert not VisitDetails.objects.exists()
 
-    second = enqueue(actor, store.pk)
-    intervention = start_service(actor, store.pk)
+    second = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
     path = reverse("close-visit-details", args=[store.pk, second.pk, intervention.pk])
     data = {
         "customer_type": "business",
@@ -130,8 +131,8 @@ def test_empty_closure_and_business_validation_keep_visit_history(scenario):
 def test_visit_notes_share_500_character_form_and_browser_limits(scenario):
     store, _, actor, _ = scenario
     client = sign_in(actor)
-    empty_visit = enqueue(actor, store.pk)
-    interaction = start_service(actor, store.pk)
+    empty_visit = enqueue_synthetic(actor, store.pk)
+    interaction = start_synthetic(actor, store.pk)
     url = reverse("close-visit-details", args=[store.pk, empty_visit.pk, interaction.pk])
 
     page = client.get(url, secure=True)
@@ -154,8 +155,8 @@ def test_visit_notes_share_500_character_form_and_browser_limits(scenario):
     saved = VisitDetails.objects.get(entry=empty_visit)
     assert len(saved.notes) == 500
 
-    trailing_space_visit = enqueue(actor, store.pk)
-    trailing_space_interaction = start_service(actor, store.pk)
+    trailing_space_visit = enqueue_synthetic(actor, store.pk)
+    trailing_space_interaction = start_synthetic(actor, store.pk)
     trailing_space_url = reverse(
         "close-visit-details",
         args=[store.pk, trailing_space_visit.pk, trailing_space_interaction.pk],
@@ -172,8 +173,8 @@ def test_visit_notes_share_500_character_form_and_browser_limits(scenario):
 def test_multiline_note_limit_matches_textarea_value_and_preserves_rejected_text(scenario):
     store, _, actor, _ = scenario
     client = sign_in(actor)
-    accepted_visit = enqueue(actor, store.pk)
-    accepted_interaction = start_service(actor, store.pk)
+    accepted_visit = enqueue_synthetic(actor, store.pk)
+    accepted_interaction = start_synthetic(actor, store.pk)
     accepted_url = reverse(
         "close-visit-details", args=[store.pk, accepted_visit.pk, accepted_interaction.pk]
     )
@@ -185,8 +186,8 @@ def test_multiline_note_limit_matches_textarea_value_and_preserves_rejected_text
     assert saved.notes == "x" * 498 + "\n" + "y"
     assert len(saved.notes) == 500
 
-    rejected_visit = enqueue(actor, store.pk)
-    rejected_interaction = start_service(actor, store.pk)
+    rejected_visit = enqueue_synthetic(actor, store.pk)
+    rejected_interaction = start_synthetic(actor, store.pk)
     rejected_url = reverse(
         "close-visit-details", args=[store.pk, rejected_visit.pk, rejected_interaction.pk]
     )
@@ -202,7 +203,7 @@ def test_multiline_note_limit_matches_textarea_value_and_preserves_rejected_text
 @pytest.mark.django_db(transaction=True)
 def test_database_rejects_direct_visit_notes_over_500_characters(scenario):
     store, _, actor, _ = scenario
-    entry = enqueue(actor, store.pk)
+    entry = enqueue_synthetic(actor, store.pk)
 
     with pytest.raises(IntegrityError):
         VisitDetails.objects.create(entry=entry, notes="x" * 501)
@@ -211,7 +212,7 @@ def test_database_rejects_direct_visit_notes_over_500_characters(scenario):
 @pytest.mark.django_db(transaction=True)
 def test_notes_migration_refuses_overlong_existing_rows_without_truncating(scenario):
     store, _, actor, _ = scenario
-    entry = enqueue(actor, store.pk)
+    entry = enqueue_synthetic(actor, store.pk)
     previous = ("queue", "0006_visit_privacy")
     latest = ("queue", "0007_visit_notes_500")
     executor = MigrationExecutor(connection)
@@ -268,8 +269,8 @@ def test_transfer_keeps_old_intervention_without_exposing_closing_details(scenar
     colleague.save(update_fields=["password"])
     first = sign_in(actor)
     second = sign_in(colleague)
-    visit = enqueue(actor, store.pk)
-    old = start_service(actor, store.pk)
+    visit = enqueue_synthetic(actor, store.pk)
+    old = start_synthetic(actor, store.pk)
     current = transfer_service(
         actor, store.pk, entry_id=visit.pk, interaction_id=old.pk, recipient_id=colleague.pk
     )
@@ -311,14 +312,14 @@ def test_only_platform_admin_configures_fields_and_capture_obeys_current_configu
     assert client_admin.post(path, visible, secure=True).status_code == 302
     assert not other.organization.hidden_visit_fields
     queue = f"/queue/{store.pk}/"
-    assert b'name="category"' not in client.get(queue, secure=True).content
+    assert b'name="category"' in client.get(queue, secure=True).content
     category = ServiceCategory.objects.create(organization=store.organization, name="Synthetic")
     assert (
         client.post(queue, {"action": "enqueue", "category": category.pk}, secure=True).status_code
-        == 400
+        == 302
     )
-    ticket = enqueue(actor, store.pk)
-    intervention = start_service(actor, store.pk)
+    ticket = store.queueentry_set.get(service_category=category)
+    intervention = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     assert b'name="email"' not in client.get(close, secure=True).content
     assert b'name="category"' in client.get(close, secure=True).content
@@ -338,8 +339,8 @@ def test_hidden_reason_is_captured_but_omitted_from_history_and_export(scenario)
     category = ServiceCategory.objects.create(
         organization=store.organization, name="Synthetic category to hide"
     )
-    ticket = enqueue(actor, store.pk, category=str(category.pk))
-    intervention = start_service(actor, store.pk)
+    ticket = enqueue_synthetic(actor, store.pk, category=str(category.pk))
+    intervention = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     history = reverse("my-visit", args=[store.pk, intervention.pk])
     label = category.name.encode()
@@ -383,8 +384,8 @@ def test_finish_requires_replacement_for_an_inactive_reason(scenario):
     store, _, actor, _ = scenario
     client = sign_in(actor)
     original = ServiceCategory.objects.create(organization=store.organization, name="Old reason")
-    ticket = enqueue(actor, store.pk, category=str(original.pk))
-    interaction = start_service(actor, store.pk)
+    ticket = enqueue_synthetic(actor, store.pk, category=str(original.pk))
+    interaction = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, interaction.pk])
     assert client.get(close, secure=True).context["form"]["category"].value() == original.pk
     original.active = False
@@ -415,8 +416,9 @@ def test_finish_requires_replacement_for_an_inactive_reason(scenario):
 def test_database_failure_rolls_back_closure_and_hides_submitted_values(scenario, monkeypatch):
     store, _, actor, _ = scenario
     client = sign_in(actor)
-    ticket = enqueue(actor, store.pk)
-    intervention = start_service(actor, store.pk)
+    ticket = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
+    original_category = (ticket.service_category_id, ticket.category_label)
     url = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
 
     def fail(*args, **kwargs):
@@ -431,7 +433,7 @@ def test_database_failure_rolls_back_closure_and_hides_submitted_values(scenario
     intervention.refresh_from_db()
     assert intervention.ended_at is None
     ticket.refresh_from_db()
-    assert ticket.service_category_id is None and ticket.category_label == ""
+    assert (ticket.service_category_id, ticket.category_label) == original_category
 
 
 @pytest.mark.django_db(transaction=True)
@@ -457,8 +459,8 @@ def test_search_uses_only_visible_customer_details_on_own_closures(scenario):
     other_client = sign_in(colleague)
     visits = []
     for user, browser in [(actor, client), (colleague, other_client)]:
-        visit = enqueue(user, store.pk)
-        intervention = start_service(user, store.pk)
+        visit = enqueue_synthetic(user, store.pk)
+        intervention = start_synthetic(user, store.pk)
         close = reverse("close-visit-details", args=[store.pk, visit.pk, intervention.pk])
         data = {
             "customer_name": "Synthetic Example",
@@ -495,8 +497,8 @@ def test_contact_date_validation_and_store_local_shortcuts(scenario):
     store.timezone_name = "America/Los_Angeles"
     store.save(update_fields=["timezone_name"])
     client = sign_in(actor)
-    ticket = enqueue(actor, store.pk)
-    intervention = start_service(actor, store.pk)
+    ticket = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     page = client.get(close, secure=True)
     assert b'type="date" name="next_contact"' in page.content
@@ -547,8 +549,8 @@ def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(
     store, _, actor, colleague = scenario
     client = sign_in(actor)
     unauthorized = sign_in(colleague)
-    ticket = enqueue(actor, store.pk)
-    intervention = start_service(actor, store.pk)
+    ticket = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     assert (
         post_completion(
@@ -600,8 +602,8 @@ def test_follow_up_requires_visible_identifier_and_next_action_but_empty_closure
 ):
     store, _, actor, _ = scenario
     client = sign_in(actor)
-    ticket = enqueue(actor, store.pk)
-    intervention = start_service(actor, store.pk)
+    ticket = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     follow_up = {"follow_up": "on"}
     for fields in (
@@ -649,8 +651,8 @@ def test_hidden_follow_up_does_not_offer_or_capture_a_contact_date(scenario):
     organization.hidden_visit_fields = ["follow_up"]
     organization.save(update_fields=["hidden_visit_fields"])
     client = sign_in(actor)
-    ticket = enqueue(actor, store.pk)
-    intervention = start_service(actor, store.pk)
+    ticket = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     page = client.get(close, secure=True)
     assert b'name="follow_up"' not in page.content
@@ -674,8 +676,8 @@ def test_hidden_follow_up_does_not_offer_or_capture_a_contact_date(scenario):
 def test_finish_validates_each_supplied_identifier_and_keeps_invalid_values(scenario):
     store, _, actor, _ = scenario
     client = sign_in(actor)
-    visit = enqueue(actor, store.pk)
-    current = start_service(actor, store.pk)
+    visit = enqueue_synthetic(actor, store.pk)
+    current = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, visit.pk, current.pk])
     data = {
         "document_type": "passport",

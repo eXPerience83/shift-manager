@@ -105,12 +105,21 @@ class QueueEvent(models.Model):
 
 
 class Interaction(models.Model):
+    class Origin(models.TextChoices):
+        FIFO = "fifo", _("FIFO call")
+        MANUAL_FIRST = "manual_first", _("Manual call of first waiting ticket")
+        MANUAL_LATER = "manual_later", _("Manual call of a later ticket")
+        WALK_IN_EMPTY = "walk_in_empty", _("Walk-in with an empty queue")
+        WALK_IN_WAITING = "walk_in_waiting", _("Walk-in with tickets waiting")
+        TRANSFER = "transfer", _("Transfer")
+
     entry = models.ForeignKey(QueueEntry, on_delete=models.PROTECT, related_name="interactions")
     agent = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     started_at = models.DateTimeField(default=timezone.now, editable=False)
     ended_at = models.DateTimeField(null=True, editable=False)
     transferred = models.BooleanField(default=False, editable=False)
     out_of_order = models.BooleanField(default=False)
+    origin = models.CharField(max_length=15, choices=Origin.choices, blank=True)
 
     class Meta:
         constraints = [

@@ -20,6 +20,7 @@
         <div><dt>{% translate "Completed visits" %}</dt><dd>{{ visits.completed }}</dd></div>
         <div><dt>{% translate "Average initial wait" %}</dt><dd>{{ visits.initial_wait|elapsed_time }}</dd></div>
         <div><dt>{% translate "Average wait after rejoining" %}</dt><dd>{{ visits.rejoin_wait|elapsed_time }}</dd></div>
+        <div><dt>{% translate "Completed walk-ins started with tickets waiting" %}</dt><dd>{{ visits.walk_ins_with_wait }}</dd></div>
       {% endif %}
       <div><dt>{% translate "Completed interventions" %}</dt><dd>{{ timings.count }}</dd></div>
       <div><dt>{% translate "Average intervention time" %}</dt><dd>{{ timings.duration|elapsed_time }}</dd></div>

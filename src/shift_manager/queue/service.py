@@ -50,6 +50,7 @@ def entries_for(user, location_id):
     location = _location(user, location_id, roles=QUEUE_READ_ROLES)
     interactions = Interaction.objects.filter(entry=OuterRef("pk"))
     active = interactions.filter(ended_at__isnull=True)
+    absences = QueueEvent.objects.filter(entry_id=OuterRef("pk"), action=QueueEvent.Action.ABSENT)
     return (
         QueueEntry.objects.filter(location=location)
         .select_related("service_category")
@@ -57,34 +58,33 @@ def entries_for(user, location_id):
             first_service_at=Subquery(interactions.order_by("pk").values("started_at")[:1]),
             active_agent_id=Subquery(active.values("agent_id")[:1]),
             active_interaction_id=Subquery(active.values("pk")[:1]),
+            active_started_at=Subquery(active.values("started_at")[:1]),
+            first_absence_at=Subquery(absences.order_by("at", "pk").values("at")[:1]),
         )
         .order_by(QUEUE_ORDER, "number")
     )
 
 
 def _new_entry(user, location, category):
+    if not category:
+        raise ValidationError(_("Select a valid category."))
+    Organization.objects.select_for_update(no_key=True).get(pk=location.organization_id)
+    categories = ServiceCategory.objects.select_for_update(no_key=True).filter(
+        organization_id=location.organization_id, active=True
+    )
     selected = None
-    if category:
-        organization = Organization.objects.select_for_update(no_key=True).get(
-            pk=location.organization_id
-        )
-        if "category" in organization.hidden_visit_fields:
-            raise ValidationError(_("Select a valid category."))
-        categories = ServiceCategory.objects.select_for_update(no_key=True).filter(
-            organization_id=location.organization_id, active=True
-        )
-        if category in BUILT_IN_CATEGORY_NAMES:
-            # Pages open before the migration can still submit a built-in code.
-            selected = categories.filter(legacy_code=category).first()
-        elif (
-            len(category) <= 19
-            and category.isascii()
-            and category.isdecimal()
-            and int(category) <= 2**63 - 1
-        ):
-            selected = categories.filter(pk=int(category)).first()
-        if selected is None:
-            raise ValidationError(_("Select a valid category."))
+    if category in BUILT_IN_CATEGORY_NAMES:
+        # Keep valid categorized submissions from pages opened before this update.
+        selected = categories.filter(legacy_code=category).first()
+    elif (
+        len(category) <= 19
+        and category.isascii()
+        and category.isdecimal()
+        and int(category) <= 2**63 - 1
+    ):
+        selected = categories.filter(pk=int(category)).first()
+    if selected is None:
+        raise ValidationError(_("Select a valid category."))
     latest = QueueEntry.objects.filter(location=location).aggregate(
         latest_number=Max("number"), position=Max(QUEUE_ORDER)
     )
@@ -93,7 +93,7 @@ def _new_entry(user, location, category):
         number=(latest["latest_number"] or 0) + 1,
         queue_order=(latest["position"] or 0) + 1,
         service_category=selected,
-        category_label=selected.name if selected else "",
+        category_label=selected.name,
         created_by=user,
     )
 
@@ -154,18 +154,25 @@ def start_service(user, location_id, *, entry_id=None, immediate=False, category
         location=location, inactive_reason="", interactions__isnull=True
     ).order_by(QUEUE_ORDER, "number")
     first = waiting.first()
+    origin = Interaction.Origin
     if immediate:
-        if first is not None or entry_id is not None:
-            raise QueueConflict(_("Serve a waiting ticket first."))
+        if entry_id is not None:
+            raise ValidationError(_("Select a valid category."))
         entry = _new_entry(user, location, category)
+        source = origin.WALK_IN_WAITING if first else origin.WALK_IN_EMPTY
     elif entry_id is not None:
         entry = waiting.filter(pk=entry_id).first()
+        source = origin.MANUAL_FIRST if entry == first else origin.MANUAL_LATER
     else:
         entry = first
+        source = origin.FIFO
     if entry is None:
         raise QueueConflict(_("That ticket is no longer waiting."))
     return _create_interaction(
-        entry=entry, agent=user, out_of_order=first is not None and first.pk != entry.pk
+        entry=entry,
+        agent=user,
+        origin=source,
+        out_of_order=first is not None and first.pk != entry.pk,
     )
 
 
@@ -279,4 +286,6 @@ def transfer_service(user, location_id, *, entry_id, interaction_id, recipient_i
     interaction.ended_at = at
     interaction.transferred = True
     interaction.save(update_fields=["ended_at", "transferred"])
-    return _create_interaction(entry_id=entry_id, agent_id=recipient_id, started_at=at)
+    return _create_interaction(
+        entry_id=entry_id, agent_id=recipient_id, started_at=at, origin=Interaction.Origin.TRANSFER
+    )
