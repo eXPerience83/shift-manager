@@ -20,3 +20,16 @@ Esta guía se usa en la validación del MVP con cuentas y datos ficticios.
 - Remite las solicitudes de derechos al responsable designado. El operador autorizado tramita el acceso, la rectificación, la restricción o la supresión mediante el flujo restringido en una terminal privada. [Operaciones de privacidad](VISIT_PRIVACY.md#restricted-rights-operations).
 - La retención de datos de atención se configura por organización y se calcula desde el cierre definitivo en el calendario local. La fecha de seguimiento no prolonga ese periodo. El trabajo diario de caducidad queda desactivado durante esta validación.
 - Los ensayos de copia cifrada, restauración aislada, aplicación del diario de privacidad y vuelta a la versión anterior siguen los procedimientos operativos. [Recuperación y diario de privacidad](VISIT_PRIVACY.md#journal-and-isolated-restore) · [Prueba del piloto](TEST_DEPLOYMENT.md).
+
+
+### Reassign a commercial account
+
+In the source store's Administrative roles page, select the commercial account
+to reassign. A platform administrator needs a recent MFA sign-in. Resolve
+active visits and pending follow-ups before confirming the destination. If the
+protected records are unavailable, retry after restoring their availability.
+
+The move replaces the commercial grant, records both grant changes and revokes
+the user's current sessions and trusted devices. Explicit administrative
+grants and existing visit records are preserved. The commercial grant no longer
+gives access to the former queue, agenda, history or exports.
