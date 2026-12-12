@@ -688,6 +688,7 @@ def test_finish_validates_each_supplied_identifier_and_keeps_invalid_values(scen
     for field, invalid in (
         ("phone", "alphabetic"),
         ("document_number", "??"),
+        ("document_number", "AB²3"),
         ("email", "invalid address"),
     ):
         rejected = post_completion(client, store, close, {**data, field: invalid}, secure=True)

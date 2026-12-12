@@ -60,13 +60,21 @@ def _spanish_company_identifier(value):
     return supplied in (str(control), COMPANY_LETTERS[control])
 
 
+def _document_alphanumeric(char):
+    # Match the alphabetic and decimal characters used by the agenda SQL filter.
+    return char.isalpha() or char.isdecimal()
+
+
 def normalize_document(kind, value):
     if kind in FOREIGN_DOCUMENT_TYPES:
         if (
             2 <= len(value) <= 40
-            and value[0].isalnum()
-            and value[-1].isalnum()
-            and all(char.isalnum() or char in DOCUMENT_SEPARATOR_CHARACTERS for char in value)
+            and _document_alphanumeric(value[0])
+            and _document_alphanumeric(value[-1])
+            and all(
+                _document_alphanumeric(char) or char in DOCUMENT_SEPARATOR_CHARACTERS
+                for char in value
+            )
         ):
             return value
     elif value.isascii():
