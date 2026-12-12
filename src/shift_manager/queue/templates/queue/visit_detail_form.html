@@ -28,8 +28,9 @@
     {% if ticket.service_category_id and not ticket.service_category.active and ticket.category_label %}
       <p>{% translate "Previous reason" %} · {{ ticket.get_category_display }}</p>
     {% endif %}
-    <form method="post" class="stack" autocomplete="off" data-visit-form>
+    <form method="post" class="stack" autocomplete="off" data-visit-form{% if form.is_bound %} data-returned-draft{% endif %}>
       {% csrf_token %}
+      <input type="hidden" name="revision" value="{{ revision }}">
       {{ form.non_field_errors }}
       {% for field in form.hidden_fields %}{{ field }}{% endfor %}
       <div class="visit-fields">

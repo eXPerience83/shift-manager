@@ -53,7 +53,9 @@ def visit_reason(store):
 
 
 def post_completion(client, store, path, data, **request_options):
-    payload = {"category": visit_reason(store).pk, **data}
+    page = client.get(path, **request_options)
+    revision = page.context.get("revision", "") if page.context else ""
+    payload = {"category": visit_reason(store).pk, "revision": revision, **data}
     return client.post(path, payload, **request_options)
 
 
@@ -352,8 +354,11 @@ def test_hidden_reason_is_captured_but_omitted_from_history_and_export(scenario)
     hidden_close = client.get(close, secure=True)
     assert hidden_close.status_code == 200
     assert hidden_close.context["form"]["category"].value() == category.pk
-    assert client.post(close, {}, secure=True).status_code == 400
-    assert client.post(close, {"category": category.pk}, secure=True).status_code == 302
+    assert post_completion(client, store, close, {"category": ""}, secure=True).status_code == 400
+    assert (
+        post_completion(client, store, close, {"category": category.pk}, secure=True).status_code
+        == 302
+    )
     hidden_history = client.get(history, secure=True)
     assert hidden_history.status_code == 200
     assert label not in hidden_history.content
@@ -394,7 +399,9 @@ def test_finish_requires_replacement_for_an_inactive_reason(scenario):
     assert form_response.context["form"]["category"].value() is None
     assert b"Old reason" in form_response.content
 
-    invalid = client.post(close, {"category": original.pk, "notes": "Synthetic note"}, secure=True)
+    invalid = post_completion(
+        client, store, close, {"category": original.pk, "notes": "Synthetic note"}, secure=True
+    )
     assert invalid.status_code == 400
     assert invalid.context["form"]["notes"].value() == "Synthetic note"
     ticket.refresh_from_db()
@@ -718,3 +725,57 @@ def test_finish_validates_each_supplied_identifier_and_keeps_invalid_values(scen
     organization.save(update_fields=["hidden_visit_fields"])
     hidden = client.post(history, {"customer": "00 44 7700 900123"}, secure=True)
     assert list(hidden.context["page"]) == []
+
+
+@pytest.mark.django_db
+def test_finish_draft_revision_is_session_bound_and_single_use(scenario):
+    store, _, actor, _ = scenario
+    first = sign_in(actor)
+    second = Client()
+    second.force_login(actor)
+    session = second.session
+    session[VERIFIED] = first.session[VERIFIED]
+    session.save()
+    ticket = enqueue_synthetic(actor, store.pk)
+    visit = start_synthetic(actor, store.pk)
+    url = reverse("close-visit-details", args=[store.pk, ticket.pk, visit.pk])
+    revision = first.get(url, secure=True).context["revision"]
+    form = {"category": visit_reason(store).pk, "notes": "Synthetic original note"}
+    assert first.post(url, form, secure=True).status_code == 409
+    assert second.post(url, {**form, "revision": revision}, secure=True).status_code == 409
+    assert first.post(url, {**form, "revision": revision}, secure=True).status_code == 302
+    assert (
+        first.post(
+            url, {**form, "notes": "Synthetic second submission", "revision": revision}, secure=True
+        ).status_code
+        == 409
+    )
+    assert VisitDetails.objects.get(entry=ticket).notes == "Synthetic original note"
+
+
+@pytest.mark.django_db
+def test_finish_draft_revision_rejects_changed_visibility_without_echoing_details(scenario):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    ticket = enqueue_synthetic(actor, store.pk)
+    visit = start_synthetic(actor, store.pk)
+    url = reverse("close-visit-details", args=[store.pk, ticket.pk, visit.pk])
+    revision = client.get(url, secure=True).context["revision"]
+    organization = store.organization
+    organization.hidden_visit_fields = ["notes"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    response = client.post(
+        url,
+        {
+            "category": visit_reason(store).pk,
+            "notes": "Fictional former field",
+            "revision": revision,
+        },
+        secure=True,
+    )
+    assert response.status_code == 409
+    assert b"Fictional former field" not in response.content
+    assert not VisitDetails.objects.filter(entry=ticket).exists()
+    visit.refresh_from_db()
+    assert visit.ended_at is None
+    assert post_completion(client, store, url, {}, secure=True).status_code == 302
