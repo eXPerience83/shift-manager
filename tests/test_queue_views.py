@@ -394,7 +394,8 @@ def test_transferred_visit_moves_to_recipient_snapshot_without_duplicate_counts(
     legacy = client.get(f"{path}snapshot/?lifecycle=1", secure=True)
     updated = client.get(f"{path}snapshot/?lifecycle=1&transfer=1", secure=True)
     assert 'value="transfer"' not in legacy.text
-    assert f'name="interaction" value="{first.pk}"' in legacy.text
+    resume = reverse("close-visit-details", args=[store.pk, selected.pk, first.pk])
+    assert f'href="{resume}"' in legacy.text
     assert 'value="transfer"' in updated.text
     assert "eligible-agent" in updated.text
     assert "read-only-coordinator" not in updated.text

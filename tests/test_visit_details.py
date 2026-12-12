@@ -359,7 +359,8 @@ def test_hidden_reason_is_captured_but_omitted_from_history_and_export(scenario)
     result = client.post(
         reverse("my-visits", args=[store.pk]), {"customer": category.name}, secure=True
     )
-    assert result.status_code == 200 and label not in result.content
+    assert result.status_code == 200
+    assert list(result.context["page"]) == []
     assert history.encode() not in result.content
     export = client.post(
         reverse("export-my-visits", args=[store.pk]),
@@ -399,7 +400,11 @@ def test_finish_requires_replacement_for_an_inactive_reason(scenario):
     interaction.refresh_from_db()
     assert ticket.category_label == "Old reason" and interaction.ended_at is None
 
-    assert post_completion(client, store, close, {}).status_code == 302
+    finished = post_completion(client, store, close, {}, secure=True)
+    assert finished.status_code == 302
+    assert finished.url == reverse("location-queue", args=[store.pk])
+    interaction.refresh_from_db()
+    assert interaction.ended_at is not None
     ticket.refresh_from_db()
     assert ticket.service_category_id == visit_reason(store).pk
     assert ticket.category_label == visit_reason(store).name
