@@ -390,6 +390,29 @@ def verify_restore(state):
             assert request(client, "ready").status_code == 503
             assert Session.objects.filter(session_key=session).exists()
             invalid_path.unlink()
+        incompatible = json.loads(REFERENCE.read_bytes())
+        current_id = user("current").pk
+        incompatible["grants"].append(
+            {"user_id": current_id, "location_id": state["other"], "role": LocationGrant.Role.AGENT}
+        )
+        incompatible_path = DIRECTORY / "incompatible-commercial-grants.json"
+        incompatible_data = json.dumps(incompatible).encode()
+        incompatible_path.write_bytes(incompatible_data)
+        rejected = require_error(
+            "recover_access",
+            "apply",
+            input=incompatible_path,
+            expected_sha256=sha256(incompatible_data).hexdigest(),
+            isolated=True,
+        )
+        assert "incompatible commercial assignments" in rejected
+        assert request(client, "ready").status_code == 503
+        assert Session.objects.filter(session_key=session).exists()
+        assert (
+            LocationGrant.objects.filter(user_id=current_id, role=LocationGrant.Role.AGENT).count()
+            == 1
+        )
+        incompatible_path.unlink()
         # Exercise a physically incompatible schema after reconciliation has started.
         with transaction.atomic():
             with connection.cursor() as cursor:
