@@ -19,7 +19,7 @@ from shift_manager.accounts.models import (
 )
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
-from shift_manager.queue.models import Interaction
+from shift_manager.queue.follow_up import has_unresolved_assignment_work
 
 
 class ReassignmentForm(forms.Form):
@@ -67,16 +67,7 @@ def _move(request, grant, destination):
         ).exists()
     ):
         raise ReassignmentConflict(_("The selected assignment has changed."))
-    visits = Interaction.objects.filter(agent=subject)
-    if (
-        visits.filter(ended_at__isnull=True).exists()
-        or visits.filter(
-            entry__location_id=grant.location_id,
-            ended_at__isnull=False,
-            transferred=False,
-            entry__details__follow_up=True,
-        ).exists()
-    ):
+    if has_unresolved_assignment_work(subject.pk, grant.location):
         raise ReassignmentConflict(_("Resolve the agent's active work and follow-ups first."))
 
     grant.delete()

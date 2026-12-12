@@ -30,6 +30,7 @@ from shift_manager.accounts.models import (
     VisitExportRestriction,
 )
 from shift_manager.queue import privacy_journal
+from shift_manager.queue.follow_up import has_unresolved_assignment_work
 
 
 class RecoveryError(Exception):
@@ -353,6 +354,16 @@ def _reconcile_grants(reference, active, locations):
         for row in reference["grants"]
         if row["user_id"] in active and row["location_id"] in locations
     }
+    destinations = {
+        user: store for user, store, role in approved if role == LocationGrant.Role.AGENT
+    }
+    for grant in LocationGrant.objects.filter(
+        user_id__in=destinations, role=LocationGrant.Role.AGENT
+    ).select_related("location__organization"):
+        if grant.location_id != destinations[grant.user_id] and has_unresolved_assignment_work(
+            grant.user_id, grant.location
+        ):
+            raise RecoveryError("The backup has unresolved work for a commercial reassignment.")
     for grant in LocationGrant.objects.all():
         key = (grant.user_id, grant.location_id, grant.role)
         if key in approved:
