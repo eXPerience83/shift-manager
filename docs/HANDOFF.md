@@ -1,5 +1,29 @@
 # Development handoff — 2026-12-12
 
+## Immediate roadmap checkpoint
+
+The integrated starting point is `9b6cfc8cd057f5ccd5c426de4d3a48bbf6457fb9`
+([A01 #186](https://github.com/eXPerience83/shift-manager/pull/186)).
+P00 #189, S01 #184 and W01 #174 were already integrated. A01's reviewed
+candidate was `a0024eb62aefea324a55dd8d3e9d2a7fa6325111`. Its four technical
+workflows passed, including 245 tests, 62 subtests and two synthetic restores.
+[CodeRabbit approved it](https://github.com/eXPerience83/shift-manager/pull/186#pullrequestreview-6311789357).
+The [independent AI-assisted review](https://github.com/eXPerience83/shift-manager/pull/186#issuecomment-7647743958)
+and [isolated PostgreSQL run](https://github.com/eXPerience83/shift-manager/actions/runs/48950017702)
+record migration preflight, rollback, index validation and races in both
+orders and repeated independent connections. Historical conflict resolution,
+operational upgrade timing and authenticated HTTPS and physical acceptance
+remain separate from source integration.
+
+[A02 #192](https://github.com/eXPerience83/shift-manager/pull/192) owns transfer
+authentication and concurrency evidence. [B06 #191](https://github.com/eXPerience83/shift-manager/pull/191)
+owns installed build identity. Check the live PRs for current heads, gates,
+reviews and merge commits. P03 and P04 remain unresolved. Keep the remaining
+A work gated according to [EXECUTION_PLAN.md](EXECUTION_PLAN.md). No release,
+deployment or distribution acceptance is recorded here.
+
+## Historical P00 input
+
 P00 documentary checkpoint. Main cf866f22f99a049bebfb0be4163bb0b18cf8bbd3 passed CI, Container validation and Python audit. The table records the input to this revision. Use the live #189 head, checks and review record for the resulting commit. Branch docs/ordered-execution-handoff-20261211. Owner approved planning and documentary application only.
 
 | PR | Input head | Base | Hosted status and next gate |
