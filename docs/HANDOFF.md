@@ -156,7 +156,7 @@ Deduplicate by hash and check reachable tags and digests, shared consumers, actu
 
 Read [current order](ROADMAP.md), [contracts and pending gates](ARCHITECTURE.md), the relevant [assignment](EXECUTION_PLAN.md), [layouts](UI_UX.md) and owning issue. Reconcile live main, PR base/head, CI, comments and unresolved threads. Honor latest explicit owner decisions. Resolve conflicting documents in the same assignment. Record detailed evidence on the owning issue or PR and refresh this summary at block boundaries or before handover. Never include private data.
 
-Active work ends at P00 review. Owner chooses the next assignment. S01 is the independent safety priority, W01 must precede A01 integration. Sol owns implementation and tests when authorized, Luna review and controlled integration, Astra complex design review and the owner approvals. Physical acceptance, representative capacity, recovery targets and production remain open.
+Use the latest owner authorization and the live dependency gates to select the next assignment. Sol owns implementation and tests when authorized, Luna review and controlled integration, Astra complex design review and the owner approvals. Physical acceptance, representative capacity, recovery targets and production remain open.
 
 ```markdown
 ## Checkpoint — YYYY-MM-DD
