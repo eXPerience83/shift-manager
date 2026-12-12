@@ -2,6 +2,14 @@
 
 Use these controls with synthetic data until the controller's decisions and the real-data acceptance in [#13](https://github.com/eXPerience83/shift-manager/issues/13) are complete. No period is set by default. Automatic expiry is disabled and no scheduler entry is installed.
 
+New visit identifiers are optional except that follow-up needs a valid phone
+or a supported document and a next-action note. Select the document type to
+apply the appropriate syntax checks. No external identity service is queried.
+The international document schema widens the type field and leaves historical
+rows as stored. Downgrade refuses to narrow the field while new document types
+exist. Restore a compatible snapshot if rollback is required, following the
+privacy replay and recovery procedures below.
+
 ## Retention and daily operation
 
 A superadministrator with recent MFA can set or clear one period in **Organization stores → Visit retention**. The period applies to every store. Expiry starts from the definitive closing intervention's date in the store's time zone. Adding calendar months clamps to the last day of a shorter month. A visit expires at the start of the resulting local date, including visits with pending follow-up.

@@ -166,3 +166,46 @@ def test_single_active_agent_migration_preserves_conflicting_visits():
     assert active_index() == installed
     assert interactions.objects.filter(pk__in=ids).count() == 2
     assert interactions.objects.filter(pk__in=ids, ended_at__isnull=True).count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_international_document_upgrade_preserves_history_and_guards_downgrade():
+    from shift_manager.accounts.models import Location, Organization, User
+    from shift_manager.queue.models import QueueEntry, VisitDetails
+
+    previous = ("queue", "0008_single_active_agent")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    created = None
+    try:
+        executor.migrate([previous])
+        organization = Organization.objects.create(name="Synthetic")
+        store = Location.objects.create(organization=organization, name="Synthetic North")
+        agent = User.objects.create(username="synthetic-document-migration")
+        old_visit = QueueEntry.objects.create(location=store, number=1, created_by=agent)
+        new_visit = QueueEntry.objects.create(location=store, number=2, created_by=agent)
+        historical = VisitDetails.objects.create(
+            entry=old_visit, document_type="dni", document_number="00000000A"
+        )
+
+        MigrationExecutor(connection).migrate(leaf_targets)
+        historical.refresh_from_db()
+        assert historical.document_number == "00000000A"
+        created = VisitDetails.objects.create(
+            entry=new_visit, document_type="foreign_id", document_number="識別 ０１"
+        )
+        with pytest.raises(RuntimeError, match="visits use international document types"):
+            MigrationExecutor(connection).migrate([previous])
+        created.refresh_from_db()
+        assert created.document_type == "foreign_id" and created.document_number == "識別 ０１"
+
+        # Remove only the new synthetic fixture so the reversible path can be checked.
+        created.delete()
+        created = None
+        MigrationExecutor(connection).migrate([previous])
+        historical.refresh_from_db()
+        assert historical.document_type == "dni" and historical.document_number == "00000000A"
+    finally:
+        if created is not None:
+            created.delete()
+        MigrationExecutor(connection).migrate(leaf_targets)
