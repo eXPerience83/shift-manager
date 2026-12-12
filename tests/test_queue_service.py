@@ -400,3 +400,136 @@ def test_postgresql_serializes_transfer_against_closure_and_revocation(
     assert entry.interactions.count() == (2 if transferred else 1)
     if competitor != "completion":
         assert LocationGrantEvent.objects.filter(subject=subject).exists() == competed
+
+
+@pytest.mark.django_db
+def test_busy_agent_cannot_claim_or_receive_another_visit(stores, settings):
+    store, _, _ = stores
+    agent = staff("synthetic-busy", store)
+    peer = staff("synthetic-peer", store)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    enroll(agent)
+    first = start_service(agent, store.pk, immediate=True)
+    waiting = enqueue(agent, store.pk)
+    for command in ({}, {"entry_id": waiting.pk}, {"immediate": True}):
+        with pytest.raises(QueueConflict, match="already has an active visit"):
+            start_service(agent, store.pk, **command)
+    assert QueueEntry.objects.filter(location=store).count() == 2
+    assert not waiting.interactions.exists()
+    second = start_service(peer, store.pk)
+    with pytest.raises(QueueConflict):
+        transfer_service(
+            peer,
+            store.pk,
+            entry_id=waiting.pk,
+            interaction_id=second.pk,
+            recipient_id=agent.pk,
+        )
+    second.refresh_from_db()
+    assert second.ended_at is None and not second.transferred
+    assert waiting.interactions.count() == 1
+    complete_service(agent, store.pk, entry_id=first.entry_id)
+    transferred = transfer_service(
+        peer, store.pk, entry_id=waiting.pk, interaction_id=second.pk, recipient_id=agent.pk
+    )
+    assert transferred.agent == agent
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("separate_stores", [False, True])
+def test_postgresql_prevents_same_agent_claiming_distinct_tickets(stores, separate_stores):
+    assert connection.vendor == "postgresql"
+    store, sibling, _ = stores
+    agent = staff("synthetic-competitor", store)
+    if separate_stores:
+        # Legacy multi-store grants remain possible until the separate #109 migration.
+        LocationGrant.objects.create(user=agent, location=sibling, role=LocationGrant.Role.AGENT)
+    other = sibling if separate_stores else store
+    entries = [enqueue(agent, store.pk), enqueue(agent, other.pk)]
+    ready = Barrier(2, timeout=10)
+
+    def claim(entry):
+        close_old_connections()
+        try:
+            ready.wait()
+            return start_service(agent, entry.location_id, entry_id=entry.pk).pk
+        except QueueConflict:
+            return None
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(claim, entries))
+    assert results.count(None) == 1
+    assert Interaction.objects.get(agent=agent, ended_at__isnull=True).pk in results
+    assert QueueEntry.objects.filter(pk__in=[entry.pk for entry in entries]).count() == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_postgresql_serializes_transfer_against_cross_store_claim(stores, settings):
+    from shift_manager.queue import service
+
+    store, sibling, _ = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store)
+    LocationGrant.objects.create(user=recipient, location=sibling, role=LocationGrant.Role.AGENT)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    enroll(recipient)
+    original = start_service(sender, store.pk, immediate=True)
+    waiting = enqueue(recipient, sibling.pk)
+    ready = Barrier(2, timeout=10)
+    create = service._create_interaction
+
+    def synchronized_create(**fields):
+        ready.wait()
+        return create(**fields)
+
+    def transfer():
+        return transfer_service(
+            sender,
+            store.pk,
+            entry_id=original.entry_id,
+            interaction_id=original.pk,
+            recipient_id=recipient.pk,
+        )
+
+    def claim():
+        return start_service(recipient, sibling.pk, entry_id=waiting.pk)
+
+    def attempt(operation):
+        close_old_connections()
+        try:
+            return operation()
+        except QueueConflict:
+            return None
+        finally:
+            connections.close_all()
+
+    with (
+        patch.object(service, "_create_interaction", side_effect=synchronized_create),
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        transferred, claimed = pool.map(attempt, (transfer, claim))
+
+    assert (transferred is None) != (claimed is None)
+    assert Interaction.objects.get(agent=recipient, ended_at__isnull=True) == (
+        transferred or claimed
+    )
+    original.refresh_from_db()
+    assert original.transferred == (transferred is not None)
+    assert (original.ended_at is not None) == original.transferred
+    assert original.entry.interactions.count() == (2 if transferred else 1)
+    assert waiting.interactions.count() == (1 if claimed else 0)
+
+
+@pytest.mark.django_db
+def test_database_rejects_second_active_visit_for_same_agent(stores):
+    store, sibling, _ = stores
+    agent = staff("synthetic-busy", store)
+    first = start_service(agent, store.pk, immediate=True)
+    other = QueueEntry.objects.create(location=sibling, number=1, created_by=agent)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Interaction.objects.create(entry=other, agent=agent)
+    assert not other.interactions.exists()
+    complete_service(agent, store.pk, entry_id=first.entry_id)
+    Interaction.objects.create(entry=other, agent=agent)

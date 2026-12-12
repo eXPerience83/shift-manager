@@ -64,3 +64,50 @@ def test_seed_requires_confirmation_and_preserves_a_negative_control():
         locations_for(admin, roles=[LocationGrant.Role.LOCATION_ADMIN]).get().name
         == "Synthetic Store 01"
     )
+
+
+@pytest.mark.django_db
+def test_capacity_seed_requires_and_assigns_distinct_store_agents():
+    first = User.objects.create_user(username="synthetic-first")
+    second = User.objects.create_user(username="synthetic-second")
+    pilot_settings = SimpleNamespace(DATABASES={"default": {"NAME": "shift_test"}})
+    with patch("shift_manager.queue.management.commands.seed_pilot.settings", pilot_settings):
+        with pytest.raises(CommandError, match="distinct synthetic identity"):
+            call_command(
+                "seed_pilot",
+                "--agent",
+                first.username,
+                "--additional-agent",
+                first.username,
+                "--locations",
+                "2",
+                "--confirm-synthetic",
+            )
+        with pytest.raises(CommandError, match="one agent per store"):
+            call_command(
+                "seed_pilot",
+                "--agent",
+                first.username,
+                "--additional-agent",
+                second.username,
+                "--locations",
+                "3",
+                "--confirm-synthetic",
+            )
+        assert not Organization.objects.exists()
+        call_command(
+            "seed_pilot",
+            "--agent",
+            first.username,
+            "--additional-agent",
+            second.username,
+            "--locations",
+            "2",
+            "--confirm-synthetic",
+            stdout=StringIO(),
+        )
+
+    assert locations_for(first, roles=[LocationGrant.Role.AGENT]).get().name == "Synthetic Store 01"
+    assert (
+        locations_for(second, roles=[LocationGrant.Role.AGENT]).get().name == "Synthetic Store 02"
+    )

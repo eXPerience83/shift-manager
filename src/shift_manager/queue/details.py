@@ -221,7 +221,12 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
     writing = request.method == "POST"
     store = _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=writing)
     if not privacy_journal.current():
-        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+        return render(
+            request,
+            "queue/visit_detail_form.html",
+            {"store": store, "problem": _("Visit details are temporarily unavailable.")},
+            status=503,
+        )
     active = (
         Interaction.objects.select_related("entry")
         .filter(pk=interaction_id, entry_id=entry_id, entry__location=store, agent=request.user)

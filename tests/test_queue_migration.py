@@ -109,3 +109,60 @@ def test_category_migration_retains_optional_labels_and_organization_identity():
     finally:
         restore = MigrationExecutor(connection)
         restore.migrate(restore.loader.graph.leaf_nodes())
+
+
+@pytest.mark.django_db(transaction=True)
+def test_single_active_agent_migration_preserves_conflicting_visits():
+    def active_index():
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT indisunique AND indisvalid AND indisready,
+                       pg_get_indexdef(indexrelid, 1, true),
+                       pg_get_expr(indpred, indrelid, true)
+                FROM pg_index
+                WHERE indexrelid = to_regclass('one_active_interaction_per_agent')
+                  AND indrelid = 'queue_interaction'::regclass
+                """
+            )
+            return cursor.fetchone()
+
+    installed = active_index()
+    assert installed is not None
+    valid, column, predicate = installed
+    assert valid and column == "agent_id" and predicate.strip("()") == "ended_at IS NULL"
+    previous = ("queue", "0007_visit_notes_500")
+    latest = ("queue", "0008_single_active_agent")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    # Keep the historical model state aligned with unrelated apps still at their leaves.
+    old_targets = [previous, *(target for target in leaf_targets if target[0] != "queue")]
+    ids = []
+    try:
+        executor.migrate(old_targets)
+        assert active_index() is None
+        apps = executor.loader.project_state(old_targets).apps
+        org = apps.get_model("accounts", "Organization").objects.create(name="Synthetic")
+        store = apps.get_model("accounts", "Location").objects.create(
+            organization=org, name="North"
+        )
+        user = apps.get_model("accounts", "User").objects.create(username="synthetic-agent")
+        entries = apps.get_model("queue", "QueueEntry")
+        interactions = apps.get_model("queue", "Interaction")
+        for number in (1, 2):
+            entry = entries.objects.create(location=store, number=number, created_by=user)
+            ids.append(interactions.objects.create(entry=entry, agent=user).pk)
+        with pytest.raises(RuntimeError, match="1 conflicting agent identities"):
+            MigrationExecutor(connection).migrate([latest])
+        assert active_index() is None
+        assert interactions.objects.filter(pk__in=ids, ended_at__isnull=True).count() == 2
+    finally:
+        try:
+            # Explicitly finish only a synthetic fixture so the test schema can be restored.
+            if len(ids) == 2:
+                interactions.objects.filter(pk=ids[1]).update(ended_at=timezone.now())
+        finally:
+            MigrationExecutor(connection).migrate(leaf_targets)
+    assert active_index() == installed
+    assert interactions.objects.filter(pk__in=ids).count() == 2
+    assert interactions.objects.filter(pk__in=ids, ended_at__isnull=True).count() == 1

@@ -24,6 +24,7 @@ from shift_manager.queue.service import (
     QUEUE_READ_ROLES,
     QueueConflict,
     Role,
+    agent_is_busy,
     change_queue_disposition,
     complete_service,
     enqueue,
@@ -81,12 +82,16 @@ def location_queue(request, location_id):
     if request.method == "POST":
         if form.is_valid():
             try:
-                _run_command(request.user, store.pk, form.cleaned_data)
+                started = _run_command(request.user, store.pk, form.cleaned_data)
             except QueueConflict as error:
                 status, problem = 409, str(error)
             except ValidationError:
                 status, problem = 400, gettext("Check the ticket and category, then try again.")
             else:
+                if started is not None:
+                    return redirect(
+                        "close-visit-details", location_id, started.entry_id, started.pk
+                    )
                 path = reverse("location-queue", args=[location_id])
                 return redirect(
                     f"{path}?view=absent" if request.GET.get("view") == "absent" else path
@@ -165,6 +170,7 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         "can_create": not roles.isdisjoint(QUEUE_CREATE_ROLES),
         "can_manage_staff": Role.LOCATION_ADMIN in roles,
         "can_serve": can_serve,
+        "can_start": can_serve and not agent_is_busy(user.pk),
         "show_category": show_category,
         "categories": (
             ServiceCategory.objects.filter(
@@ -183,9 +189,11 @@ def _run_command(user, location_id, command):
         case "enqueue":
             enqueue(user, location_id, category=category)
         case "start":
-            start_service(user, location_id, entry_id=entry)
+            return start_service(user, location_id, entry_id=entry)
         case "immediate":
-            start_service(user, location_id, immediate=True, entry_id=entry, category=category)
+            return start_service(
+                user, location_id, immediate=True, entry_id=entry, category=category
+            )
         case "finish":
             if entry is None:
                 raise ValidationError("Select an active ticket.")

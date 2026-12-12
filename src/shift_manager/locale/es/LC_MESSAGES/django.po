@@ -936,3 +936,6 @@ msgstr "Añade esta clave de configuración a tu aplicación de autenticación y
 
 msgid "Use the same username to replace a pending activation link."
 msgstr "Usa el mismo nombre de usuario para reemplazar un enlace de activación pendiente."
+
+msgid "The agent already has an active visit."
+msgstr "El comercial ya tiene una atención activa."

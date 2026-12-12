@@ -83,7 +83,7 @@
       {% else %}
         <p>{% translate "No tickets are waiting." %}</p>
       {% endif %}
-      {% if can_serve %}
+      {% if can_start %}
         <form method="post" data-queue-write>
           {% csrf_token %}
           {% if next_ticket %}
@@ -92,6 +92,8 @@
             <button type="submit" name="action" value="immediate" data-queue-focus="immediate">{% translate "Serve walk-in" %}</button>
           {% endif %}
         </form>
+      {% elif can_serve %}
+        <p class="muted">{% translate "The agent already has an active visit." %}</p>
       {% endif %}
     </section>
   </div>
@@ -142,7 +144,7 @@
                 {% if show_absent %}
                   <button type="submit" name="action" value="restore" data-queue-focus="restore-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Restore ticket {{ number }}{% endblocktranslate %}">{% translate "Restore" %}</button>
                 {% else %}
-                  <button type="submit" name="action" value="start" data-queue-focus="start-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Call ticket {{ number }}{% endblocktranslate %}">{% translate "Call" %}</button>
+                  {% if can_start %}<button type="submit" name="action" value="start" data-queue-focus="start-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Call ticket {{ number }}{% endblocktranslate %}">{% translate "Call" %}</button>{% endif %}
                   {% if lifecycle_controls %}
                     <button type="submit" name="action" value="absent" data-queue-focus="absent-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Mark ticket {{ number }} absent{% endblocktranslate %}">{% translate "Mark absent" %}</button>
                     <button type="submit" name="action" value="cancel" data-queue-focus="cancel-{{ ticket.pk|unlocalize }}" aria-label="{% blocktranslate with number=ticket.number %}Cancel ticket {{ number }}{% endblocktranslate %}" data-confirm="{% blocktranslate with number=ticket.number %}Cancel ticket {{ number }} permanently?{% endblocktranslate %}">{% translate "Cancel ticket" %}</button>
