@@ -70,6 +70,7 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
     response = decoded.get(url, {"day": "2026-12-04"}, secure=True)
     assert response.context["visits"] == {
         "completed": 1,
+        "walk_ins_with_wait": 0,
         "initial_wait": timedelta(minutes=5),
         "rejoin_wait": timedelta(minutes=3),
     }
