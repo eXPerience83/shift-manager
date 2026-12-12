@@ -209,3 +209,44 @@ def test_international_document_upgrade_preserves_history_and_guards_downgrade()
         if created is not None:
             created.delete()
         MigrationExecutor(connection).migrate(leaf_targets)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_origin_migration_keeps_unknown_history_and_guards_recorded_provenance():
+    from shift_manager.accounts.models import Location, Organization, User
+    from shift_manager.queue.models import Interaction, QueueEntry
+
+    previous = ("queue", "0009_international_identifiers")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    created = None
+    try:
+        executor.migrate([previous])
+        old_interaction = executor.loader.project_state([previous]).apps.get_model(
+            "queue", "Interaction"
+        )
+        organization = Organization.objects.create(name="Synthetic")
+        store = Location.objects.create(organization=organization, name="Synthetic store")
+        agent = User.objects.create(username="synthetic-origin")
+        entry = QueueEntry.objects.create(location=store, number=1, created_by=agent)
+        historical = old_interaction.objects.create(entry_id=entry.pk, agent_id=agent.pk)
+        MigrationExecutor(connection).migrate(leaf_targets)
+        assert Interaction.objects.get(pk=historical.pk).origin == ""
+
+        second = QueueEntry.objects.create(location=store, number=2, created_by=agent)
+        closed_at = timezone.now()
+        created = Interaction.objects.create(
+            entry=second,
+            agent=agent,
+            started_at=closed_at,
+            ended_at=closed_at,
+            origin=Interaction.Origin.WALK_IN_WAITING,
+        )
+        with pytest.raises(RuntimeError, match="recorded interaction origins"):
+            MigrationExecutor(connection).migrate([previous])
+        created.refresh_from_db()
+        assert created.origin == Interaction.Origin.WALK_IN_WAITING
+    finally:
+        if created is not None:
+            created.delete()
+        MigrationExecutor(connection).migrate(leaf_targets)

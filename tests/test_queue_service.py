@@ -10,6 +10,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, close_old_connections, connection, connections, transaction
 from django.test import RequestFactory
 from django.utils import timezone, translation
+from queue_support import enqueue_synthetic, start_synthetic
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.grants import manage as assign_administrative_grant
@@ -24,6 +25,7 @@ from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.accounts.staff import revoke_agent
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent, ServiceCategory
+from shift_manager.queue.reports import store_report
 from shift_manager.queue.service import (
     QueueConflict,
     change_queue_disposition,
@@ -72,18 +74,21 @@ def test_fifo_manual_immediate_and_completion(stores):
     agent = staff("synthetic-agent", store)
     peer = staff("synthetic-peer", store)
     desk = staff("synthetic-desk", store, LocationGrant.Role.LOCATION_ADMIN)
-    first = enqueue(desk, store.pk)
+    first = enqueue_synthetic(desk, store.pk)
     category = ServiceCategory.objects.create(organization=store.organization, name="General")
-    second = enqueue(agent, store.pk, category=str(category.pk))
+    second = enqueue_synthetic(agent, store.pk, category=str(category.pk))
     assert [first.number, second.number] == [1, 2]
 
     with pytest.raises(ValidationError):
-        enqueue(agent, store.pk, category="unsupported")
-    with pytest.raises(QueueConflict):
+        enqueue_synthetic(agent, store.pk, category="unsupported")
+    with pytest.raises(ValidationError):
+        enqueue(agent, store.pk)
+    with pytest.raises(ValidationError):
         start_service(agent, store.pk, immediate=True)
 
-    chosen = start_service(agent, store.pk, entry_id=second.pk)
+    chosen = start_synthetic(agent, store.pk, entry_id=second.pk)
     assert chosen.out_of_order
+    assert chosen.origin == Interaction.Origin.MANUAL_LATER
     assert chosen.started_at >= second.arrived_at
     with pytest.raises(QueueConflict):
         finish_synthetic_visit(peer, store.pk, entry_id=second.pk)
@@ -95,16 +100,146 @@ def test_fifo_manual_immediate_and_completion(stores):
     with pytest.raises(QueueConflict):
         finish_synthetic_visit(agent, store.pk, entry_id=second.pk)
 
-    fifo = start_service(peer, store.pk)
+    fifo = start_synthetic(peer, store.pk)
     assert fifo.entry == first
     assert not fifo.out_of_order
+    assert fifo.origin == Interaction.Origin.FIFO
 
-    walk_in = start_service(agent, store.pk, immediate=True)
+    walk_in = start_synthetic(agent, store.pk, immediate=True)
     assert walk_in.entry.number == 3
-    assert walk_in.entry.service_category_id is None
-    assert walk_in.entry.category_label == ""
+    assert walk_in.entry.service_category_id is not None
+    assert walk_in.origin == Interaction.Origin.WALK_IN_EMPTY
     assert not walk_in.out_of_order
     assert list(entries_for(desk, store.pk)) == [first, second, walk_in.entry]
+
+
+@pytest.mark.django_db
+def test_walk_in_while_waiting_preserves_the_queue_and_reports_provenance(stores):
+    store, _, other = stores
+    agent = staff("synthetic-walk-in", store)
+    peer = staff("synthetic-fifo", store)
+    foreign = ServiceCategory.objects.create(organization=other.organization, name="Outside")
+    waiting = [enqueue_synthetic(peer, store.pk) for _ in range(3)]
+    before = list(
+        QueueEntry.objects.order_by("number").values_list(
+            "pk",
+            "number",
+            "queue_order",
+            "arrived_at",
+            "rejoined_at",
+            "service_category_id",
+        )
+    )
+    with pytest.raises(ValidationError):
+        start_service(agent, store.pk, immediate=True, category=str(foreign.pk))
+    assert QueueEntry.objects.count() == 3
+    reason = waiting[0].service_category_id
+    visit = start_service(agent, store.pk, immediate=True, category=str(reason))
+    assert visit.origin == Interaction.Origin.WALK_IN_WAITING
+    assert visit.out_of_order and visit.entry.number == 4
+    with pytest.raises(QueueConflict):
+        start_service(agent, store.pk)
+    assert (
+        list(
+            QueueEntry.objects.filter(pk__in=[ticket.pk for ticket in waiting])
+            .order_by("number")
+            .values_list(
+                "pk", "number", "queue_order", "arrived_at", "rejoined_at", "service_category_id"
+            )
+        )
+        == before
+    )
+    assert start_service(peer, store.pk).entry_id == waiting[0].pk
+
+    complete_service(
+        agent, store.pk, entry_id=visit.entry_id, category_id=reason, interaction_id=visit.pk
+    )
+    stats = store_report(Interaction.objects.filter(ended_at__isnull=False))
+    assert stats["completed"] == stats["walk_ins_with_wait"] == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_postgresql_walk_in_and_fifo_keep_waiting_order(stores):
+    store, _, _ = stores
+    agent = staff("synthetic-walk-in-race", store)
+    peer = staff("synthetic-fifo-race", store)
+    waiting = [enqueue_synthetic(peer, store.pk) for _ in range(3)]
+    gate = Barrier(2, timeout=10)
+    category = str(waiting[0].service_category_id)
+
+    def start(actor):
+        close_old_connections()
+        try:
+            gate.wait()
+            return start_service(actor, store.pk, immediate=actor == agent, category=category)
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        walk_in, fifo = pool.map(start, (agent, peer))
+    assert walk_in.origin == Interaction.Origin.WALK_IN_WAITING
+    assert walk_in.entry.number == 4
+    assert fifo.origin == Interaction.Origin.FIFO
+    assert fifo.entry_id == waiting[0].pk
+    remaining = QueueEntry.objects.filter(location=store, interactions__isnull=True)
+    assert list(remaining.order_by("queue_order")) == waiting[1:]
+    for original in waiting:
+        persisted = QueueEntry.objects.get(pk=original.pk)
+        assert (persisted.number, persisted.queue_order, persisted.arrived_at) == (
+            original.number,
+            original.queue_order,
+            original.arrived_at,
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_postgresql_withdrawn_category_rejects_waiting_walk_in(stores):
+    from shift_manager.queue import service
+
+    store, _, _ = stores
+    agent = staff("synthetic-withdrawal", store)
+    waiting = enqueue_synthetic(agent, store.pk)
+    reason = waiting.service_category
+    reached_entry = Event()
+    new_entry = service._new_entry
+
+    def observed_new_entry(*args):
+        reached_entry.set()
+        return new_entry(*args)
+
+    def walk_in():
+        close_old_connections()
+        try:
+            return start_service(agent, store.pk, immediate=True, category=str(reason.pk))
+        finally:
+            connections.close_all()
+
+    with patch.object(service, "_new_entry", side_effect=observed_new_entry):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                # This is the same organization lock used by catalog withdrawal.
+                Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
+                attempted = pool.submit(walk_in)
+                assert reached_entry.wait(10)
+                ServiceCategory.objects.filter(pk=reason.pk).update(active=False)
+            with pytest.raises(ValidationError):
+                attempted.result(timeout=10)
+    assert list(QueueEntry.objects.filter(location=store)) == [waiting]
+    assert not Interaction.objects.exists()
+
+
+@pytest.mark.django_db
+def test_walk_in_rolls_back_entry_when_service_write_fails(stores):
+    store, _, _ = stores
+    agent = staff("synthetic-walk-in", store)
+    waiting = enqueue_synthetic(agent, store.pk)
+    with (
+        patch("shift_manager.queue.service._create_interaction", side_effect=QueueConflict),
+        pytest.raises(QueueConflict),
+    ):
+        start_service(agent, store.pk, immediate=True, category=str(waiting.service_category_id))
+    assert list(QueueEntry.objects.filter(location=store)) == [waiting]
+    assert not Interaction.objects.exists()
 
 
 @pytest.mark.django_db
@@ -114,26 +249,26 @@ def test_cross_store_and_cross_organization_operations_are_denied(stores):
     coordinator = staff("synthetic-coordinator", store, LocationGrant.Role.COORDINATOR)
     assert list(entries_for(coordinator, store.pk)) == []
     with pytest.raises(PermissionDenied):
-        enqueue(coordinator, store.pk)
+        enqueue_synthetic(coordinator, store.pk)
     with pytest.raises(PermissionDenied):
-        start_service(coordinator, store.pk)
+        start_synthetic(coordinator, store.pk)
     for inaccessible in (sibling, outside):
         remote_agent = staff(f"synthetic-agent-{inaccessible.pk}", inaccessible)
-        remote_entry = enqueue(remote_agent, inaccessible.pk)
+        remote_entry = enqueue_synthetic(remote_agent, inaccessible.pk)
         with pytest.raises(PermissionDenied):
             entries_for(actor, inaccessible.pk)
         with pytest.raises(PermissionDenied):
-            enqueue(actor, inaccessible.pk)
+            enqueue_synthetic(actor, inaccessible.pk)
         with pytest.raises(PermissionDenied):
-            start_service(actor, inaccessible.pk, entry_id=remote_entry.pk)
+            start_synthetic(actor, inaccessible.pk, entry_id=remote_entry.pk)
         with pytest.raises(PermissionDenied):
             finish_synthetic_visit(actor, inaccessible.pk, entry_id=remote_entry.pk)
         with pytest.raises(QueueConflict):
-            start_service(actor, store.pk, entry_id=remote_entry.pk)
+            start_synthetic(actor, store.pk, entry_id=remote_entry.pk)
         with pytest.raises(QueueConflict):
             finish_synthetic_visit(actor, store.pk, entry_id=remote_entry.pk)
         assert not Interaction.objects.filter(entry=remote_entry).exists()
-        assert enqueue(remote_agent, inaccessible.pk).number == 2
+        assert enqueue_synthetic(remote_agent, inaccessible.pk).number == 2
 
 
 @pytest.mark.django_db(transaction=True)
@@ -141,14 +276,14 @@ def test_two_postgresql_connections_cannot_claim_the_same_ticket(stores):
     assert connection.vendor == "postgresql"
     store, _, _ = stores
     agents = [staff(f"synthetic-competitor-{number}", store) for number in range(2)]
-    entry = enqueue(agents[0], store.pk)
+    entry = enqueue_synthetic(agents[0], store.pk)
     ready = Barrier(2, timeout=10)
 
     def claim(agent):
         close_old_connections()
         try:
             ready.wait()
-            return start_service(agent, store.pk, entry_id=entry.pk).pk
+            return start_synthetic(agent, store.pk, entry_id=entry.pk).pk
         except QueueConflict:
             return None
         finally:
@@ -164,7 +299,7 @@ def test_two_postgresql_connections_cannot_claim_the_same_ticket(stores):
 def test_queue_write_rechecks_grant_after_location_lock(stores):
     store, _, _ = stores
     actor = staff("synthetic-agent", store)
-    entry = enqueue(actor, store.pk)
+    entry = enqueue_synthetic(actor, store.pk)
     allowed_before_lock = locations_for(actor, roles=[LocationGrant.Role.AGENT])
     with (
         patch(
@@ -173,7 +308,7 @@ def test_queue_write_rechecks_grant_after_location_lock(stores):
         ),
         pytest.raises(PermissionDenied),
     ):
-        start_service(actor, store.pk, entry_id=entry.pk)
+        start_synthetic(actor, store.pk, entry_id=entry.pk)
     assert not Interaction.objects.filter(entry=entry).exists()
 
 
@@ -182,14 +317,14 @@ def test_restored_tickets_keep_number_and_arrival_but_rejoin_at_tail(stores):
     store, _, _ = stores
     agent = staff("synthetic-agent", store)
     peer = staff("synthetic-peer", store)
-    first, second, cancelled = [enqueue(agent, store.pk) for _ in range(3)]
+    first, second, cancelled = [enqueue_synthetic(agent, store.pk) for _ in range(3)]
     arrived_at = first.arrived_at
     action = QueueEvent.Action
     change_queue_disposition(agent, store.pk, entry_id=first.pk, action=action.ABSENT)
     change_queue_disposition(peer, store.pk, entry_id=cancelled.pk, action=action.CANCEL)
     for entry in (first, cancelled):
         with pytest.raises(QueueConflict):
-            start_service(agent, store.pk, entry_id=entry.pk)
+            start_synthetic(agent, store.pk, entry_id=entry.pk)
     with pytest.raises(QueueConflict):
         change_queue_disposition(agent, store.pk, entry_id=cancelled.pk, action=action.RESTORE)
     assert not Interaction.objects.exists()
@@ -199,7 +334,7 @@ def test_restored_tickets_keep_number_and_arrival_but_rejoin_at_tail(stores):
         change_queue_disposition(peer, store.pk, entry_id=first.pk, action=action.RESTORE)
     with pytest.raises(QueueConflict):
         change_queue_disposition(peer, store.pk, entry_id=first.pk, action=action.RESTORE)
-    fourth = enqueue(agent, store.pk)
+    fourth = enqueue_synthetic(agent, store.pk)
     first.refresh_from_db()
     cancelled.refresh_from_db()
     assert first.number == 1
@@ -215,7 +350,7 @@ def test_restored_tickets_keep_number_and_arrival_but_rejoin_at_tail(stores):
     assert cancelled.events.get().actor == peer
 
     for entry in (second, first, fourth):
-        service = start_service(agent, store.pk)
+        service = start_synthetic(agent, store.pk)
         assert service.entry == entry
         for command in (action.ABSENT, action.CANCEL):
             with pytest.raises(QueueConflict):
@@ -229,8 +364,8 @@ def test_disposition_checks_agent_grant_and_ticket_store(stores):
     agent = staff("synthetic-agent", store)
     coordinator = staff("synthetic-coordinator", store, LocationGrant.Role.COORDINATOR)
     remote = staff("synthetic-remote", other)
-    local_entry = enqueue(agent, store.pk)
-    remote_entry = enqueue(remote, other.pk)
+    local_entry = enqueue_synthetic(agent, store.pk)
+    remote_entry = enqueue_synthetic(remote, other.pk)
     for action in QueueEvent.Action.values:
         with pytest.raises(PermissionDenied):
             change_queue_disposition(coordinator, store.pk, entry_id=local_entry.pk, action=action)
@@ -248,7 +383,7 @@ def test_postgresql_serializes_claim_against_disposition(stores, action):
     store, _, _ = stores
     agent = staff("synthetic-agent", store)
     peer = staff("synthetic-peer", store)
-    entry = enqueue(agent, store.pk)
+    entry = enqueue_synthetic(agent, store.pk)
     ready = Barrier(2, timeout=10)
 
     def attempt(operation, user, **kwargs):
@@ -263,7 +398,7 @@ def test_postgresql_serializes_claim_against_disposition(stores, action):
             connections.close_all()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        claim = pool.submit(attempt, start_service, agent)
+        claim = pool.submit(attempt, start_synthetic, agent)
         disposition = pool.submit(attempt, change_queue_disposition, peer, action=action)
         assert claim.result() != disposition.result()
     assert Interaction.objects.filter(entry=entry).exists() != entry.events.exists()
@@ -284,9 +419,9 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores, settings
         enroll(actor)
     disabled.is_active = False
     disabled.save(update_fields=["is_active"])
-    entry = enqueue(sender, store.pk)
+    entry = enqueue_synthetic(sender, store.pk)
     original_number, original_arrival = entry.number, entry.arrived_at
-    first = start_service(sender, store.pk)
+    first = start_synthetic(sender, store.pk)
 
     for ineligible in (sender, foreign, viewer, disabled, unenrolled):
         with pytest.raises(QueueConflict):
@@ -311,6 +446,7 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores, settings
     )
     first.refresh_from_db()
     assert first.transferred and first.ended_at == second.started_at
+    assert second.origin == Interaction.Origin.TRANSFER
     assert (first.agent, second.agent) == (sender, recipient)
     with pytest.raises(QueueConflict):
         finish_synthetic_visit(sender, store.pk, entry_id=entry.pk)
@@ -341,7 +477,7 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores, settings
     assert entry.interactions.filter(ended_at__isnull=False, transferred=False).count() == 1
     assert not entry.interactions.filter(ended_at__isnull=True).exists()
     with pytest.raises(QueueConflict):
-        start_service(third, store.pk, entry_id=entry.pk)
+        start_synthetic(third, store.pk, entry_id=entry.pk)
 
 
 @pytest.mark.django_db
@@ -354,7 +490,7 @@ def test_transfer_recipient_uses_effective_sign_in_policy(stores, settings):
     LocationGrant.objects.create(user=mixed, location=other, role=LocationGrant.Role.COORDINATOR)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(no_password)
-    original = start_service(sender, store.pk, immediate=True)
+    original = start_synthetic(sender, store.pk, immediate=True)
 
     def transfer():
         return transfer_service(
@@ -391,7 +527,7 @@ def test_transfer_rejects_concurrent_recipient_policy_change(stores, settings, c
     recipient = staff("synthetic-recipient", store, usable=True)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
-    original = start_service(sender, store.pk, immediate=True)
+    original = start_synthetic(sender, store.pk, immediate=True)
     assert list(transfer_recipients(sender, store)) == [recipient]
     updated = Event()
     finish = Event()
@@ -446,7 +582,7 @@ def test_administrative_grant_cannot_change_transfer_eligibility_mid_write(store
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(platform)
     Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
-    original = start_service(sender, store.pk, immediate=True)
+    original = start_synthetic(sender, store.pk, immediate=True)
     after_check = Event()
     proceed = Event()
     create = service._create_interaction
@@ -505,7 +641,7 @@ def test_administrative_grant_cannot_change_transfer_eligibility_mid_write(store
     finish_synthetic_visit(
         recipient, store.pk, entry_id=current.entry_id, interaction_id=current.pk
     )
-    later = start_service(sender, store.pk, immediate=True)
+    later = start_synthetic(sender, store.pk, immediate=True)
     with pytest.raises(QueueConflict):
         transfer(later)
     later.refresh_from_db()
@@ -524,7 +660,7 @@ def test_independent_transfers_share_the_same_organization_policy_lock(stores, s
         sender = staff(f"synthetic-sender-{location.pk}", location)
         recipient = staff(f"synthetic-recipient-{location.pk}", location, usable=True)
         visits.append(
-            (sender, location, start_service(sender, location.pk, immediate=True), recipient)
+            (sender, location, start_synthetic(sender, location.pk, immediate=True), recipient)
         )
     ready = Barrier(2, timeout=10)
     create = service._create_interaction
@@ -571,8 +707,8 @@ def test_postgresql_serializes_transfer_against_closure_and_revocation(
     manager_factor_generation = str(manager.factor.generation)
     subject = sender if competitor == "sender_revocation" else recipient
     grant = LocationGrant.objects.get(user=subject, location=store)
-    entry = enqueue(sender, store.pk)
-    original = start_service(sender, store.pk)
+    entry = enqueue_synthetic(sender, store.pk)
+    original = start_synthetic(sender, store.pk)
     ready = Barrier(2, timeout=10)
 
     def transfer():
@@ -639,17 +775,17 @@ def test_busy_agent_cannot_claim_or_receive_another_visit(stores, settings):
     peer = staff("synthetic-peer", store)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(agent)
-    first = start_service(agent, store.pk, immediate=True)
-    waiting = enqueue(agent, store.pk)
+    first = start_synthetic(agent, store.pk, immediate=True)
+    waiting = enqueue_synthetic(agent, store.pk)
     for command in ({}, {"entry_id": waiting.pk}, {"immediate": True}):
         with (
             translation.override("en"),
             pytest.raises(QueueConflict, match="already has an active visit"),
         ):
-            start_service(agent, store.pk, **command)
+            start_synthetic(agent, store.pk, **command)
     assert QueueEntry.objects.filter(location=store).count() == 2
     assert not waiting.interactions.exists()
-    second = start_service(peer, store.pk)
+    second = start_synthetic(peer, store.pk)
     with pytest.raises(QueueConflict):
         transfer_service(
             peer,
@@ -678,14 +814,14 @@ def test_postgresql_prevents_same_agent_claiming_distinct_tickets(stores, separa
         # Legacy multi-store grants remain possible until the separate #109 migration.
         LocationGrant.objects.create(user=agent, location=sibling, role=LocationGrant.Role.AGENT)
     other = sibling if separate_stores else store
-    entries = [enqueue(agent, store.pk), enqueue(agent, other.pk)]
+    entries = [enqueue_synthetic(agent, store.pk), enqueue_synthetic(agent, other.pk)]
     ready = Barrier(2, timeout=10)
 
     def claim(entry):
         close_old_connections()
         try:
             ready.wait()
-            return start_service(agent, entry.location_id, entry_id=entry.pk).pk
+            return start_synthetic(agent, entry.location_id, entry_id=entry.pk).pk
         except QueueConflict:
             return None
         finally:
@@ -708,8 +844,8 @@ def test_postgresql_serializes_transfer_against_cross_store_claim(stores, settin
     LocationGrant.objects.create(user=recipient, location=sibling, role=LocationGrant.Role.AGENT)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(recipient)
-    original = start_service(sender, store.pk, immediate=True)
-    waiting = enqueue(recipient, sibling.pk)
+    original = start_synthetic(sender, store.pk, immediate=True)
+    waiting = enqueue_synthetic(recipient, sibling.pk)
     ready = Barrier(2, timeout=10)
     create = service._create_interaction
 
@@ -727,7 +863,7 @@ def test_postgresql_serializes_transfer_against_cross_store_claim(stores, settin
         )
 
     def claim():
-        return start_service(recipient, sibling.pk, entry_id=waiting.pk)
+        return start_synthetic(recipient, sibling.pk, entry_id=waiting.pk)
 
     def attempt(operation):
         close_old_connections()
@@ -759,7 +895,7 @@ def test_postgresql_serializes_transfer_against_cross_store_claim(stores, settin
 def test_database_rejects_second_active_visit_for_same_agent(stores):
     store, sibling, _ = stores
     agent = staff("synthetic-busy", store)
-    first = start_service(agent, store.pk, immediate=True)
+    first = start_synthetic(agent, store.pk, immediate=True)
     other = QueueEntry.objects.create(location=sibling, number=1, created_by=agent)
     with pytest.raises(IntegrityError), transaction.atomic():
         Interaction.objects.create(entry=other, agent=agent)
