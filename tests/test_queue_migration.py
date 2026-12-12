@@ -234,10 +234,12 @@ def test_origin_migration_keeps_unknown_history_and_guards_recorded_provenance()
         assert Interaction.objects.get(pk=historical.pk).origin == ""
 
         second = QueueEntry.objects.create(location=store, number=2, created_by=agent)
+        closed_at = timezone.now()
         created = Interaction.objects.create(
             entry=second,
             agent=agent,
-            ended_at=timezone.now(),
+            started_at=closed_at,
+            ended_at=closed_at,
             origin=Interaction.Origin.WALK_IN_WAITING,
         )
         with pytest.raises(RuntimeError, match="recorded interaction origins"):
