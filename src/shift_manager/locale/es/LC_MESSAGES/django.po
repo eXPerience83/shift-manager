@@ -1008,3 +1008,45 @@ msgstr "Introduce el número de documento."
 
 msgid "Select the document type."
 msgstr "Selecciona el tipo de documento."
+
+msgid "FIFO call"
+msgstr "Llamada FIFO"
+
+msgid "Manual call of first waiting ticket"
+msgstr "Llamada manual del primer turno"
+
+msgid "Manual call of a later ticket"
+msgstr "Llamada manual de un turno posterior"
+
+msgid "Walk-in with an empty queue"
+msgstr "Atención sin turno con cola vacía"
+
+msgid "Walk-in with tickets waiting"
+msgstr "Atención sin turno con clientes esperando"
+
+msgid "Reason for the visit"
+msgstr "Motivo de la visita"
+
+msgid "Choose a reason"
+msgstr "Selecciona un motivo"
+
+msgid "Create ticket"
+msgstr "Crear turno"
+
+msgid "Ask an administrator to activate a service category."
+msgstr "Pide a un administrador que active una categoría de atención."
+
+msgid "Current service:"
+msgstr "Atención actual:"
+
+msgid "Initial wait:"
+msgstr "Espera inicial:"
+
+msgid "Long wait after rejoining:"
+msgstr "Espera larga desde el regreso:"
+
+msgid "Wait after rejoining:"
+msgstr "Espera desde el regreso:"
+
+msgid "Completed walk-ins started with tickets waiting"
+msgstr "Atenciones sin turno finalizadas que empezaron con clientes esperando"

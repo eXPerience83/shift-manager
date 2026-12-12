@@ -6,6 +6,7 @@ import pytest
 from cryptography.fernet import Fernet
 from django.test import Client
 from django.views.debug import ExceptionReporter
+from queue_support import enqueue_synthetic, start_synthetic
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
@@ -17,7 +18,7 @@ from shift_manager.accounts.models import (
 )
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.models import ServiceCategory
-from shift_manager.queue.service import complete_service, enqueue, start_service
+from shift_manager.queue.service import complete_service
 
 
 @pytest.fixture
@@ -103,8 +104,8 @@ def test_admin_creates_and_revokes_only_local_agent_roles(local_admin):
 
     for blocked in (admin_role, external_grant):
         assert client.post(f"{path}{blocked.pk}/revoke/", secure=True).status_code == 404
-    entry = enqueue(agent, own.pk)
-    start_service(agent, own.pk, entry_id=entry.pk)
+    entry = enqueue_synthetic(agent, own.pk)
+    start_synthetic(agent, own.pk, entry_id=entry.pk)
     conflict = client.post(
         f"{path}{grant.pk}/revoke/", secure=True, headers={"Accept-Language": "es"}
     )

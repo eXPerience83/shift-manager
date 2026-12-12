@@ -156,7 +156,6 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         serving=Count("pk", filter=Q(active_agent_id__isnull=False)),
     )
     captured_at = timezone.now()
-    show_category = "category" not in store.organization.hidden_visit_fields
     return {
         "store": store,
         "page": page,
@@ -172,12 +171,12 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         "can_manage_staff": Role.LOCATION_ADMIN in roles,
         "can_serve": can_serve,
         "can_start": can_serve and not agent_is_busy(user.pk),
-        "show_category": show_category,
+        "show_category": "category" not in store.organization.hidden_visit_fields,
         "categories": (
             ServiceCategory.objects.filter(
                 organization_id=store.organization_id, active=True
             ).order_by("name", "pk")
-            if show_category and not roles.isdisjoint(QUEUE_CREATE_ROLES)
+            if not roles.isdisjoint(QUEUE_CREATE_ROLES)
             else ()
         ),
     }

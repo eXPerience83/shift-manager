@@ -10,6 +10,7 @@ from django.db import close_old_connections, connection, connections
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, RequestFactory
+from queue_support import enqueue_synthetic, start_synthetic
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.grants import manage
@@ -23,7 +24,6 @@ from shift_manager.accounts.models import (
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.catalog import catalog
 from shift_manager.queue.models import Interaction, QueueEntry, ServiceCategory
-from shift_manager.queue.service import enqueue, start_service
 
 
 @pytest.fixture
@@ -127,7 +127,7 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
         ).status_code
         == 400
     )
-    assert agent_client.post(queue, {"action": "enqueue"}, secure=True).status_code == 302
+    assert agent_client.post(queue, {"action": "enqueue"}, secure=True).status_code == 400
     assert (
         root_client.post(url, {"name": "Maintenance", "active": "on"}, secure=True).status_code
         == 302
@@ -143,7 +143,6 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
     ) == [
         (category.pk, "Repairs"),
         (category.pk, "Repairs"),
-        (None, ""),
         (category.pk, "Maintenance"),
     ]
 
@@ -328,7 +327,7 @@ def test_only_platform_admin_can_manage_roles_for_existing_identities(organizati
     assert staff_client.get(f"/queue/{south.pk}/", secure=True).status_code == 200
     assert staff_client.get(f"/queue/{outside.pk}/", secure=True).status_code == 403
 
-    entry = enqueue(staff, north.pk)
+    entry = enqueue_synthetic(staff, north.pk)
     assert (
         staff_client.post(
             f"/queue/{north.pk}/", {"action": "start", "entry": entry.pk}, secure=True
@@ -354,7 +353,7 @@ def test_only_platform_admin_can_manage_roles_for_existing_identities(organizati
     admin = LocationGrant.objects.get(
         user=staff, location=north, role=LocationGrant.Role.LOCATION_ADMIN
     )
-    start_service(staff, north.pk, entry_id=entry.pk)
+    start_synthetic(staff, north.pk, entry_id=entry.pk)
     intervention = Interaction.objects.get(entry=entry)
     assert client.post(f"{_role_url(north)}{agent.pk}/revoke/", secure=True).status_code == 404
     assert client.post(f"{_role_url(north)}{admin.pk}/revoke/", secure=True).status_code == 302
