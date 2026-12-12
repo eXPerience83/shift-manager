@@ -2,7 +2,7 @@
 
 from django import forms
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -40,6 +40,24 @@ def _store(request, organization_id, location_id, *, writing):
     return store
 
 
+@transaction.atomic
+def _assign_grant(store, actor, subject_id, role):
+    # Transfer holds this same row lock while it relies on the grant set.
+    # Fail fast after locking the target store to avoid a reversed lock wait.
+    subject = User.objects.select_for_update(no_key=True, nowait=True).get(
+        pk=subject_id, is_active=True
+    )
+    _, created = LocationGrant.objects.get_or_create(location=store, user=subject, role=role)
+    if created:
+        LocationGrantEvent.objects.create(
+            location=store,
+            actor=actor,
+            subject=subject,
+            role=role,
+            action=LocationGrantEvent.Action.ASSIGNED,
+        )
+
+
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 @login_required
@@ -48,19 +66,21 @@ def manage(request, organization_id, location_id):
     writing = request.method == "POST"
     store = _store(request, organization_id, location_id, writing=writing)
     form = GrantForm(request.POST if writing else None)
+    status = 400 if writing else 200
     if writing and form.is_valid():
-        role = form.cleaned_data["role"]
-        subject = form.cleaned_data["username"]
-        _, created = LocationGrant.objects.get_or_create(location=store, user=subject, role=role)
-        if created:
-            LocationGrantEvent.objects.create(
-                location=store,
-                actor=request.user,
-                subject=subject,
-                role=role,
-                action=LocationGrantEvent.Action.ASSIGNED,
+        try:
+            _assign_grant(
+                store, request.user, form.cleaned_data["username"].pk, form.cleaned_data["role"]
             )
-        return redirect("platform-roles", organization_id, location_id)
+        except User.DoesNotExist:
+            form.add_error("username", _("No active account matches this username."))
+        except OperationalError as error:
+            if getattr(error.__cause__, "sqlstate", None) != "55P03":
+                raise
+            form.add_error(None, _("This account is being updated. Try again."))
+            status = 409
+        else:
+            return redirect("platform-roles", organization_id, location_id)
     return render(
         request,
         "accounts/administrative_grants.html",
@@ -72,7 +92,7 @@ def manage(request, organization_id, location_id):
             .order_by("user__username", "role"),
             "language_return_url": reverse("platform-roles", args=[organization_id, location_id]),
         },
-        status=400 if writing else 200,
+        status=status,
     )
 
 

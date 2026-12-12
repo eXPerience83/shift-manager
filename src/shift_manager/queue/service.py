@@ -1,14 +1,17 @@
 """Authorized queue operations. Serialize writes per store, never across stores."""
 
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, transaction
-from django.db.models import Max, OuterRef, Subquery
+from django.db import IntegrityError, OperationalError, connection, transaction
+from django.db.models import Max, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
+from shift_manager.accounts.factors import mfa_configured
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.permissions import locations_for
+from shift_manager.accounts.sessions import password_only_accounts
 from shift_manager.queue.models import (
     BUILT_IN_CATEGORY_NAMES,
     Interaction,
@@ -194,14 +197,18 @@ def complete_service(user, location_id, *, entry_id, interaction_id=None):
 
 
 def transfer_recipients(user, location):
+    if not mfa_configured():
+        return User.objects.none()
     return (
         User.objects.filter(
+            Q(factor__isnull=False) | Q(pk__in=password_only_accounts()),
             is_active=True,
-            factor__isnull=False,
             locationgrant__location=location,
             locationgrant__role=Role.AGENT,
         )
         .exclude(pk=user.pk)
+        .exclude(password__startswith=UNUSABLE_PASSWORD_PREFIX)
+        .exclude(password="")
         .exclude(pk__in=Interaction.objects.filter(ended_at__isnull=True).values("agent_id"))
         .order_by("username")
     )
@@ -213,6 +220,47 @@ def transfer_service(user, location_id, *, entry_id, interaction_id, recipient_i
     if interaction_id is None:
         raise ValidationError("Select an active intervention.")
     interaction = _owned_interaction(user, location, entry_id, interaction_id)
+    try:
+        # Match invitation writes: location, recipient, then organization policy.
+        # Fail fast on a concurrent account update. A no-key lock leaves
+        # cross-store claims free to reach the unique interaction index.
+        recipient = (
+            User.objects.select_for_update(no_key=True, nowait=True, of=("self",))
+            .filter(
+                pk=recipient_id,
+                is_active=True,
+                locationgrant__location=location,
+                locationgrant__role=Role.AGENT,
+            )
+            .exclude(pk=user.pk)
+            .first()
+        )
+        if recipient is None:
+            raise QueueConflict(_("That agent is no longer available for transfer."))
+        # Before A04, password-only sign-in can depend on several organizations.
+        if not hasattr(recipient, "factor"):
+            # Shared row locks prevent policy edits without serializing transfers
+            # in separate stores in the same organization.
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT org.id
+                    FROM accounts_organization AS org
+                    WHERE org.id IN (
+                        SELECT location.organization_id
+                        FROM accounts_locationgrant AS assignment
+                        JOIN accounts_location AS location ON location.id = assignment.location_id
+                        WHERE assignment.user_id = %s
+                    )
+                    ORDER BY org.id
+                    FOR SHARE OF org NOWAIT
+                    """,
+                    [recipient.pk],
+                )
+    except OperationalError as error:
+        if getattr(error.__cause__, "sqlstate", None) != "55P03":
+            raise
+        raise QueueConflict(_("That agent is no longer available for transfer.")) from error
     if not transfer_recipients(user, location).filter(pk=recipient_id).exists():
         raise QueueConflict(_("That agent is no longer available for transfer."))
     at = max(timezone.now(), interaction.started_at)

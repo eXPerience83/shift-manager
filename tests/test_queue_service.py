@@ -1,7 +1,7 @@
 """Authorization, ordering and concurrency checks against PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import patch
 
 import pytest
@@ -9,9 +9,10 @@ from cryptography.fernet import Fernet
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, close_old_connections, connection, connections, transaction
 from django.test import RequestFactory
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.grants import manage as assign_administrative_grant
 from shift_manager.accounts.models import (
     Location,
     LocationGrant,
@@ -30,6 +31,7 @@ from shift_manager.queue.service import (
     enqueue,
     entries_for,
     start_service,
+    transfer_recipients,
     transfer_service,
 )
 
@@ -44,8 +46,11 @@ def stores():
     return first, second, outside
 
 
-def staff(username, store, role=LocationGrant.Role.AGENT):
+def staff(username, store, role=LocationGrant.Role.AGENT, *, usable=False):
     user = User.objects.create_user(username=username)
+    if usable:
+        user.set_password("Synthetic-sign-in-only-for-transfer-tests")
+        user.save(update_fields=["password"])
     LocationGrant.objects.create(user=user, location=store, role=role)
     return user
 
@@ -253,8 +258,8 @@ def test_postgresql_serializes_claim_against_disposition(stores, action):
 @pytest.mark.django_db
 def test_transfers_keep_one_visit_with_successive_interventions(stores, settings):
     store, _, other = stores
-    sender = staff("synthetic-sender", store)
-    recipient = staff("synthetic-recipient", store)
+    sender = staff("synthetic-sender", store, usable=True)
+    recipient = staff("synthetic-recipient", store, usable=True)
     third = staff("synthetic-third", store)
     foreign = staff("synthetic-foreign", other)
     viewer = staff("synthetic-viewer", store, LocationGrant.Role.COORDINATOR)
@@ -325,6 +330,215 @@ def test_transfers_keep_one_visit_with_successive_interventions(stores, settings
         start_service(third, store.pk, entry_id=entry.pk)
 
 
+@pytest.mark.django_db
+def test_transfer_recipient_uses_effective_sign_in_policy(stores, settings):
+    store, _, other = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
+    no_password = staff("synthetic-no-password", store)
+    mixed = staff("synthetic-mixed", store, usable=True)
+    LocationGrant.objects.create(user=mixed, location=other, role=LocationGrant.Role.COORDINATOR)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    enroll(no_password)
+    original = start_service(sender, store.pk, immediate=True)
+
+    def transfer():
+        return transfer_service(
+            sender,
+            store.pk,
+            entry_id=original.entry_id,
+            interaction_id=original.pk,
+            recipient_id=recipient.pk,
+        )
+
+    assert not transfer_recipients(sender, store).exists()
+    store.organization.agent_mfa_required = False
+    store.organization.save(update_fields=["agent_mfa_required"])
+    assert list(transfer_recipients(sender, store)) == [recipient]
+
+    # Recheck the live policy after an earlier snapshot has offered the recipient.
+    store.organization.agent_mfa_required = True
+    store.organization.save(update_fields=["agent_mfa_required"])
+    with pytest.raises(QueueConflict):
+        transfer()
+    original.refresh_from_db()
+    assert original.ended_at is None and not original.transferred
+
+    store.organization.agent_mfa_required = False
+    store.organization.save(update_fields=["agent_mfa_required"])
+    assert transfer().agent == recipient
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("change", ["account", "policy"])
+def test_transfer_rejects_concurrent_recipient_policy_change(stores, settings, change):
+    store, _, _ = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    original = start_service(sender, store.pk, immediate=True)
+    assert list(transfer_recipients(sender, store)) == [recipient]
+    updated = Event()
+    finish = Event()
+
+    def change_eligibility():
+        close_old_connections()
+        try:
+            with transaction.atomic():
+                if change == "account":
+                    User.objects.filter(pk=recipient.pk).update(is_active=False)
+                else:
+                    Organization.objects.filter(pk=store.organization_id).update(
+                        agent_mfa_required=True
+                    )
+                updated.set()
+                assert finish.wait(timeout=10)
+        finally:
+            connections.close_all()
+
+    def transfer():
+        return transfer_service(
+            sender,
+            store.pk,
+            entry_id=original.entry_id,
+            interaction_id=original.pk,
+            recipient_id=recipient.pk,
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(change_eligibility)
+        try:
+            assert updated.wait(timeout=10)
+            with pytest.raises(QueueConflict):
+                transfer()
+        finally:
+            finish.set()
+        future.result()
+    assert not transfer_recipients(sender, store).exists()
+    original.refresh_from_db()
+    assert original.ended_at is None and not original.transferred
+    assert original.entry.interactions.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_administrative_grant_cannot_change_transfer_eligibility_mid_write(stores, settings):
+    from shift_manager.queue import service
+
+    store, _, other = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
+    platform = User.objects.create_user(username="synthetic-platform", is_superuser=True)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    enroll(platform)
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    original = start_service(sender, store.pk, immediate=True)
+    after_check = Event()
+    proceed = Event()
+    create = service._create_interaction
+
+    def paused_create(**fields):
+        after_check.set()
+        assert proceed.wait(timeout=10)
+        return create(**fields)
+
+    def transfer(active):
+        return transfer_service(
+            sender,
+            store.pk,
+            entry_id=active.entry_id,
+            interaction_id=active.pk,
+            recipient_id=recipient.pk,
+        )
+
+    def concurrent_transfer():
+        close_old_connections()
+        try:
+            return transfer(original)
+        finally:
+            connections.close_all()
+
+    def assign():
+        request = RequestFactory().post(
+            "/", {"username": recipient.username, "role": LocationGrant.Role.COORDINATOR}
+        )
+        request.user = platform
+        request.session = {
+            VERIFIED: {"start": session_time(), "generation": str(platform.factor.generation)}
+        }
+        return assign_administrative_grant(request, other.organization_id, other.pk)
+
+    with (
+        patch.object(service, "_create_interaction", side_effect=paused_create),
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        future = pool.submit(concurrent_transfer)
+        try:
+            assert after_check.wait(timeout=10)
+            response = assign()
+            assert response.status_code == 409
+            assert b"This account is being updated. Try again." in response.content
+            assert not LocationGrant.objects.filter(user=recipient, location=other).exists()
+        finally:
+            proceed.set()
+        current = future.result()
+    assert current.agent_id == recipient.pk
+    assert assign().status_code == 302
+    assert LocationGrant.objects.filter(
+        user=recipient, location=other, role=LocationGrant.Role.COORDINATOR
+    ).exists()
+
+    complete_service(recipient, store.pk, entry_id=current.entry_id, interaction_id=current.pk)
+    later = start_service(sender, store.pk, immediate=True)
+    with pytest.raises(QueueConflict):
+        transfer(later)
+    later.refresh_from_db()
+    assert later.ended_at is None and not later.transferred
+
+
+@pytest.mark.django_db(transaction=True)
+def test_independent_transfers_share_the_same_organization_policy_lock(stores, settings):
+    from shift_manager.queue import service
+
+    first, second, _ = stores
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    Organization.objects.filter(pk=first.organization_id).update(agent_mfa_required=False)
+    visits = []
+    for location in (first, second):
+        sender = staff(f"synthetic-sender-{location.pk}", location)
+        recipient = staff(f"synthetic-recipient-{location.pk}", location, usable=True)
+        visits.append(
+            (sender, location, start_service(sender, location.pk, immediate=True), recipient)
+        )
+    ready = Barrier(2, timeout=10)
+    create = service._create_interaction
+
+    def synchronized_create(**fields):
+        ready.wait()
+        return create(**fields)
+
+    def transfer(visit):
+        sender, location, original, recipient = visit
+        close_old_connections()
+        try:
+            current = transfer_service(
+                sender,
+                location.pk,
+                entry_id=original.entry_id,
+                interaction_id=original.pk,
+                recipient_id=recipient.pk,
+            )
+            assert current.agent_id == recipient.pk
+        finally:
+            connections.close_all()
+
+    with (
+        patch.object(service, "_create_interaction", side_effect=synchronized_create),
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        list(pool.map(transfer, visits))
+
+
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("competitor", ["completion", "recipient_revocation", "sender_revocation"])
 def test_postgresql_serializes_transfer_against_closure_and_revocation(
@@ -333,7 +547,7 @@ def test_postgresql_serializes_transfer_against_closure_and_revocation(
     assert connection.vendor == "postgresql"
     store, _, _ = stores
     sender = staff("synthetic-sender", store)
-    recipient = staff("synthetic-recipient", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(recipient)
     manager = staff("synthetic-manager", store, LocationGrant.Role.LOCATION_ADMIN)
@@ -405,14 +619,17 @@ def test_postgresql_serializes_transfer_against_closure_and_revocation(
 @pytest.mark.django_db
 def test_busy_agent_cannot_claim_or_receive_another_visit(stores, settings):
     store, _, _ = stores
-    agent = staff("synthetic-busy", store)
+    agent = staff("synthetic-busy", store, usable=True)
     peer = staff("synthetic-peer", store)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(agent)
     first = start_service(agent, store.pk, immediate=True)
     waiting = enqueue(agent, store.pk)
     for command in ({}, {"entry_id": waiting.pk}, {"immediate": True}):
-        with pytest.raises(QueueConflict, match="already has an active visit"):
+        with (
+            translation.override("en"),
+            pytest.raises(QueueConflict, match="already has an active visit"),
+        ):
             start_service(agent, store.pk, **command)
     assert QueueEntry.objects.filter(location=store).count() == 2
     assert not waiting.interactions.exists()
@@ -471,7 +688,7 @@ def test_postgresql_serializes_transfer_against_cross_store_claim(stores, settin
 
     store, sibling, _ = stores
     sender = staff("synthetic-sender", store)
-    recipient = staff("synthetic-recipient", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
     LocationGrant.objects.create(user=recipient, location=sibling, role=LocationGrant.Role.AGENT)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(recipient)

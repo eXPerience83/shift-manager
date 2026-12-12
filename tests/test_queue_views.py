@@ -364,6 +364,8 @@ def test_transferred_visit_moves_to_recipient_snapshot_without_duplicate_counts(
     )
     LocationGrant.objects.create(user=sender, location=store, role=LocationGrant.Role.AGENT)
     recipient = User.objects.create_user(username="eligible-agent")
+    recipient.set_password("Synthetic-sign-in-only-for-transfer-tests")
+    recipient.save(update_fields=["password"])
     enroll(recipient)
     observer = User.objects.create_user(username="read-only-coordinator")
     LocationGrant.objects.create(user=recipient, location=store, role=LocationGrant.Role.AGENT)

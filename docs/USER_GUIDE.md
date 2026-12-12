@@ -12,7 +12,7 @@ Esta guía se usa en la validación del MVP con datos ficticios.
 
 - Usa **Añadir turno** para incorporar una visita a la cola. **Llamar siguiente** toma el primer turno disponible. Puedes llamar a un turno concreto. Si no hay nadie esperando, usa **Atender ahora**.
 - Si un turno en espera no responde, puedes marcarlo como ausente y recuperarlo al final de la cola con el mismo número. Usa la cancelación definitiva para un turno en espera que ya no se atenderá.
-- Si otro comercial de la misma tienda debe continuar una atención activa, selecciónalo, pulsa **Traspasar** y confirma la operación. El turno conserva su número y cada comercial tiene su propia intervención.
+- Si otro comercial de la misma tienda debe continuar una atención activa, selecciona un comercial libre con acceso activo a la tienda, pulsa **Traspasar** y confirma la operación. Se aplica la misma política MFA que al iniciar sesión. Si el destinatario deja de estar disponible, la atención sigue con el comercial original. El turno conserva su número y cada comercial tiene su propia intervención.
 - Pulsa **Finalizar** para cerrar sin datos. Usa **Finalizar con datos** para registrar solo los campos necesarios y visibles. Si se pierde la conexión, espera a que se actualice la cola antes de volver a operar.
 
 ## Seguimientos e historial
