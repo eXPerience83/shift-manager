@@ -26,3 +26,14 @@ Esta guía se usa en la validación del MVP con datos ficticios.
 El informe de tienda cuenta por separado las visitas completadas que empezaron
 sin turno mientras había clientes esperando. La espera media mantiene el
 conjunto de visitas completadas, incluidas las atenciones inmediatas.
+
+### Datos de atención sin guardar
+
+Mantén abierta la ficha mientras editas. Si hay cambios sin guardar, el
+navegador puede avisarte antes de salir o recargar. Los cambios se mantienen
+en la ficha abierta y se muestran de nuevo si hay errores de validación.
+La aplicación no recupera cambios sin guardar tras cerrar la pestaña o
+recargar la página.
+
+Si se cerró la atención desde otra pestaña o cambiaron tus permisos de acceso
+o de campos, vuelve a la cola y abre la atención activa.

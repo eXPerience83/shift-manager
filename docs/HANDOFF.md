@@ -51,14 +51,21 @@ PostgreSQL covers FIFO and categorized walk-in concurrency, category withdrawal
 and preservation of origin on migration. Authenticated HTTPS browser smoke and
 physical device acceptance remain tracked in #14.
 
-A04.1 fixture evidence is in [#197](https://github.com/eXPerience83/shift-manager/pull/197).
-The candidate in [#198](https://github.com/eXPerience83/shift-manager/pull/198)
-combines both A04 slices under #109, with compatible synthetic fixtures,
-exclusive grants and audited reassignment. Review its final head, checks and
-restore results before integration. Keep A05
-[#199](https://github.com/eXPerience83/shift-manager/pull/199) stacked until
-A04 integrates. Rebase to current main, rerun the gates and review A05
-before integration.
+A04.1 and A04.2 integrated through
+[#198](https://github.com/eXPerience83/shift-manager/pull/198) at
+`86a1d30cf121dd78ee1a2d1a16f8ff9280bb5fbb` against `7ec675a312481b2033b1d9c9e618db814224d4de`.
+Candidate `80d8cf35b867bcd307baedb8ddf78cee1c53f560` passed Bootstrap (322 tests,
+62 subtests), Container validation, SAST, Python audit and
+[CodeRabbit](https://github.com/eXPerience83/shift-manager/pull/198#pullrequestreview-6315181394).
+Independent review verified that current MFA and the journal are checked under
+the reassignment locks. The four equivalent fixture patches and their original
+evidence remain in [#197](https://github.com/eXPerience83/shift-manager/pull/197),
+closed as superseded. #109 remains open for its remaining work and acceptance.
+
+[A05 #199](https://github.com/eXPerience83/shift-manager/pull/199) is rebased
+onto the integrated A04. Verify exact technical checks and review before
+integration. Authenticated HTTPS browser smoke and physical acceptance remain
+pending in #14.
 
 ## Historical P00 input
 

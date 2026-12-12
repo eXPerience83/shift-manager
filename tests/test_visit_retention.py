@@ -318,7 +318,14 @@ def test_restore_before_closure_keeps_hold_and_allows_empty_completion(
     assert response.status_code == 302 and response.url == close_url
     intervention.refresh_from_db()
     assert intervention.ended_at is None
-    assert client.post(close_url, {"category": reason.pk}, secure=True).status_code == 302
+    assert (
+        client.post(
+            close_url,
+            {"category": reason.pk, "revision": protected_form.context["revision"]},
+            secure=True,
+        ).status_code
+        == 302
+    )
     intervention.refresh_from_db()
     assert intervention.ended_at is not None
     details.refresh_from_db()
