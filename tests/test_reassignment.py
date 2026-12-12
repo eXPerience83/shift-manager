@@ -233,3 +233,27 @@ def test_move_uses_live_retention_and_preserves_held_pending_work(assignments, m
     response = sign_in(root).post(move_url(grant), {"destination": target.pk}, secure=True)
     assert response.status_code == (302 if policy == "short" else 409)
     assert VisitDetails.objects.get(entry=ticket).follow_up
+
+
+@pytest.mark.parametrize(("check", "status"), [("factor", 403), ("journal", 503)])
+def test_move_rechecks_security_after_entering_transaction(assignments, monkeypatch, check, status):
+    from shift_manager.accounts import platform, reassignment
+    from shift_manager.accounts.sessions import VERIFIED
+
+    _, target, _, grant, root = assignments
+    operator = sign_in(root)
+    factor_start = operator.session[VERIFIED]["start"]
+    move = reassignment._move
+
+    def change_state_before_locked_move(*args):
+        if check == "factor":
+            monkeypatch.setattr(platform, "session_time", lambda: factor_start + 300)
+        else:
+            monkeypatch.setattr(reassignment.privacy_journal, "current", lambda: False)
+        return move(*args)
+
+    monkeypatch.setattr(reassignment, "_move", change_state_before_locked_move)
+    response = operator.post(move_url(grant), {"destination": target.pk}, secure=True)
+    assert response.status_code == status
+    assert LocationGrant.objects.filter(pk=grant.pk, location_id=grant.location_id).exists()
+    assert not LocationGrantEvent.objects.filter(subject_id=grant.user_id).exists()

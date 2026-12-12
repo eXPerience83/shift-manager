@@ -44,6 +44,10 @@ class ReassignmentConflict(Exception):
     """The source assignment or its work needs attention before it can move."""
 
 
+class ReassignmentUnavailable(Exception):
+    """Protected records are unavailable for a safe move."""
+
+
 @transaction.atomic
 def _move(request, grant, destination):
     # Queue transitions serialize on the store. A concurrent transfer may
@@ -74,6 +78,12 @@ def _move(request, grant, destination):
         ).exists()
     ):
         raise ReassignmentConflict(_("The selected assignment has changed."))
+    # Lock waits can expire MFA or leave a protected journal intent ahead of PostgreSQL.
+    require_recent_platform_factor(request)
+    if not privacy_journal.current():
+        raise ReassignmentUnavailable(
+            _("Protected visit records are unavailable. Try again later.")
+        )
     if has_unresolved_assignment_work(subject.pk, source):
         raise ReassignmentConflict(_("Resolve the agent's active work and follow-ups first."))
 
@@ -123,24 +133,23 @@ def reassign(request, organization_id, location_id, grant_id):
     status = 400 if writing else 200
     if writing:
         require_recent_platform_factor(request)
-        if form.is_valid():
-            destination = form.cleaned_data["destination"]
-            if not privacy_journal.current():
-                form.add_error(None, _("Protected visit records are unavailable. Try again later."))
-                status = 503
-            else:
-                try:
-                    _move(request, grant, destination)
-                except ReassignmentConflict as error:
-                    form.add_error(None, str(error))
-                    status = 409
-                except OperationalError as error:
-                    if getattr(error.__cause__, "sqlstate", None) != "55P03":
-                        raise
-                    form.add_error(None, _("This account is being updated. Try again."))
-                    status = 409
-                else:
-                    return redirect("platform-roles", destination.organization_id, destination.pk)
+    if writing and form.is_valid():
+        destination = form.cleaned_data["destination"]
+        try:
+            _move(request, grant, destination)
+        except ReassignmentUnavailable as error:
+            form.add_error(None, str(error))
+            status = 503
+        except ReassignmentConflict as error:
+            form.add_error(None, str(error))
+            status = 409
+        except OperationalError as error:
+            if getattr(error.__cause__, "sqlstate", None) != "55P03":
+                raise
+            form.add_error(None, _("This account is being updated. Try again."))
+            status = 409
+        else:
+            return redirect("platform-roles", destination.organization_id, destination.pk)
     return render(
         request, "accounts/reassignment.html", {"grant": grant, "form": form}, status=status
     )
