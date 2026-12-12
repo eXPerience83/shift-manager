@@ -26,3 +26,13 @@ Esta guía se usa en la validación del MVP con datos ficticios.
 El informe de tienda cuenta por separado las visitas completadas que empezaron
 sin turno mientras había clientes esperando. La espera media mantiene el
 conjunto de visitas completadas, incluidas las atenciones inmediatas.
+
+### Unsaved visit details
+
+Keep the active visit form open while editing. If you have unsaved changes,
+the browser can warn before navigation or reload. Changes remain in the open
+form and are returned after correctable validation errors. The application
+cannot recover unsaved input after the tab is closed or the page is reloaded.
+
+If another tab completed the intervention or your access or field permissions
+changed, return to the queue and reopen the current intervention.

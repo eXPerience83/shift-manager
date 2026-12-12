@@ -341,6 +341,35 @@ if (connection) {
 
 const visitForm = document.querySelector("[data-visit-form]");
 if (visitForm) {
+  let dirty = visitForm.hasAttribute("data-returned-draft");
+  let submitting = false;
+  const warnBeforeLeaving = (event) => {
+    event.preventDefault();
+    event.returnValue = "";
+  };
+  const draftChanged = () => {
+    if (submitting) return;
+    dirty = true;
+    window.addEventListener("beforeunload", warnBeforeLeaving);
+  };
+  visitForm.addEventListener("input", draftChanged);
+  visitForm.addEventListener("change", draftChanged);
+  if (dirty) draftChanged();
+  visitForm.addEventListener("submit", (event) => {
+    if (submitting) {
+      event.preventDefault();
+      return;
+    }
+    submitting = true;
+    window.removeEventListener("beforeunload", warnBeforeLeaving);
+  });
+  window.addEventListener("pagehide", (event) => {
+    if (event.persisted) document.body.hidden = true;
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) window.location.reload();
+  });
+
   const noteCounter = visitForm.querySelector("[data-character-counter]");
   const notes = noteCounter && document.getElementById(noteCounter.dataset.target);
   if (noteCounter && notes) {
