@@ -30,6 +30,7 @@ from shift_manager.accounts.models import (
     VisitExportRestriction,
 )
 from shift_manager.queue import privacy_journal
+from shift_manager.queue.follow_up import has_unresolved_assignment_work
 
 
 class RecoveryError(Exception):
@@ -353,6 +354,16 @@ def _reconcile_grants(reference, active, locations):
         for row in reference["grants"]
         if row["user_id"] in active and row["location_id"] in locations
     }
+    destinations = {
+        user: store for user, store, role in approved if role == LocationGrant.Role.AGENT
+    }
+    for grant in LocationGrant.objects.filter(
+        user_id__in=destinations, role=LocationGrant.Role.AGENT
+    ).select_related("location__organization"):
+        if grant.location_id != destinations[grant.user_id] and has_unresolved_assignment_work(
+            grant.user_id, grant.location
+        ):
+            raise RecoveryError("The backup has unresolved work for a commercial reassignment.")
     for grant in LocationGrant.objects.all():
         key = (grant.user_id, grant.location_id, grant.role)
         if key in approved:
@@ -446,6 +457,12 @@ def reconcile(reference, digest):
         raise RecoveryError("Capture a new version 2 reference with current session policies.")
     if reference["initialize"] and not _uninitialized():
         raise RecoveryError("The initialization reference requires a fresh, empty database.")
+    agents = set()
+    for grant in reference["grants"]:
+        if grant["role"] == LocationGrant.Role.AGENT:
+            if grant["user_id"] in agents:
+                raise RecoveryError("Resolve incompatible commercial assignments before recovery.")
+            agents.add(grant["user_id"])
     _reconcile_scopes(reference)
     identities, active, passwords, factors = _reconcile_users(reference)
     locations = set(Location.objects.values_list("pk", flat=True))

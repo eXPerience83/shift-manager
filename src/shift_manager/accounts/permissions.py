@@ -6,7 +6,10 @@ from shift_manager.accounts.models import Location, LocationGrant
 def grants_for(user):
     if not user.is_authenticated or not user.is_active:
         return LocationGrant.objects.none()
-    grants = LocationGrant.objects.filter(user=user)
+    # A request authenticated before reassignment must not inherit the new grant.
+    grants = LocationGrant.objects.filter(
+        user=user, user__assignment_revision=user.assignment_revision
+    )
     allowed = getattr(user, "_session_agent_grants", None)
     if allowed is not None:
         grants = grants.filter(pk__in=allowed, role=LocationGrant.Role.AGENT)

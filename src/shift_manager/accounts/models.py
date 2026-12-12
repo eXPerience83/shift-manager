@@ -18,6 +18,8 @@ MAX_TRUSTED_DEVICE_DAYS = 30
 class User(AbstractUser):
     """Authentication identity, independent of operational permissions."""
 
+    assignment_revision = models.PositiveBigIntegerField(default=0)
+
 
 class Palette(models.TextChoices):
     GREEN = "green", _("Green")
@@ -126,6 +128,11 @@ class LocationGrant(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["user", "location", "role"], name="unique_location_role"
+            ),
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=models.Q(role="agent"),
+                name="one_commercial_store_per_user",
             ),
             models.CheckConstraint(
                 condition=models.Q(role__in=["coordinator", "location_admin", "agent"]),

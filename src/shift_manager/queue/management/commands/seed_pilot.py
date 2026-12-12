@@ -69,7 +69,7 @@ class Command(BaseCommand):
             raise CommandError("Choose between 1 and 34 locations.")
         if Organization.objects.exists():
             raise CommandError("The pilot command requires an empty organization inventory.")
-        if len(agent_names) not in (1, count):
+        if len(agent_names) != count:
             raise CommandError("Supply one agent per store for the capacity fixture.")
         names = [name for name in (*agent_names, coordinator_name, admin_name) if name is not None]
         if len(set(names)) != len(names):
@@ -103,8 +103,6 @@ class Command(BaseCommand):
             for number in range(1, count + 1)
         )
         role = LocationGrant.Role
-        if len(agent_names) == 1:
-            agent_names = agent_names * count
         grants = [
             LocationGrant(user=accounts[name], location=location, role=role.AGENT)
             for name, location in zip(agent_names, locations, strict=True)

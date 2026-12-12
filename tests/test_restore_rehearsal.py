@@ -163,6 +163,12 @@ def prepare():
                 state["codes"] = codes[:3]
             if label in ("revoked", "factor"):
                 state[f"{label}_code"] = codes[0]
+        branch_agent = User.objects.create_user(username="synthetic-branch", password=PASSWORD)
+        _, codes = enroll(branch_agent)
+        state["branch_code"] = codes[0]
+        LocationGrant.objects.create(
+            user=branch_agent, location=other, role=LocationGrant.Role.AGENT
+        )
         current_agent = user("current")
         assert new_device(current_agent, current_agent.factor.generation) is not None
         inviter = User.objects.create_user(username="synthetic-inviter", password=PASSWORD)
@@ -217,7 +223,7 @@ def advance(state):
         )
         LocationGrant.objects.filter(user=user("revoked")).delete()
         LocationGrant.objects.create(
-            user=user("current"), location=other, role=LocationGrant.Role.AGENT
+            user=user("current"), location=other, role=LocationGrant.Role.COORDINATOR
         )
         enroll(user("factor"))
         changed = user("changed-password")
@@ -384,6 +390,61 @@ def verify_restore(state):
             assert request(client, "ready").status_code == 503
             assert Session.objects.filter(session_key=session).exists()
             invalid_path.unlink()
+        incompatible = json.loads(REFERENCE.read_bytes())
+        current_id = user("current").pk
+        incompatible["grants"].append(
+            {"user_id": current_id, "location_id": state["other"], "role": LocationGrant.Role.AGENT}
+        )
+        incompatible_path = DIRECTORY / "incompatible-commercial-grants.json"
+        incompatible_data = json.dumps(incompatible).encode()
+        incompatible_path.write_bytes(incompatible_data)
+        rejected = require_error(
+            "recover_access",
+            "apply",
+            input=incompatible_path,
+            expected_sha256=sha256(incompatible_data).hexdigest(),
+            isolated=True,
+        )
+        assert "incompatible commercial assignments" in rejected
+        assert request(client, "ready").status_code == 503
+        assert Session.objects.filter(session_key=session).exists()
+        assert (
+            LocationGrant.objects.filter(user_id=current_id, role=LocationGrant.Role.AGENT).count()
+            == 1
+        )
+        incompatible_path.unlink()
+        moved = json.loads(REFERENCE.read_bytes())
+        moved_grant = next(
+            row
+            for row in moved["grants"]
+            if row["user_id"] == current_id and row["role"] == LocationGrant.Role.AGENT
+        )
+        moved_grant["location_id"] = state["other"]
+        moved_path = DIRECTORY / "unresolved-commercial-move.json"
+        moved_data = json.dumps(moved).encode()
+        moved_path.write_bytes(moved_data)
+        with transaction.atomic():
+            Interaction.objects.filter(entry_id=state["visits"][0], agent_id=current_id).update(
+                ended_at=None
+            )
+            rejected = require_error(
+                "recover_access",
+                "apply",
+                input=moved_path,
+                expected_sha256=sha256(moved_data).hexdigest(),
+                isolated=True,
+            )
+            assert "unresolved work for a commercial reassignment" in rejected
+            assert (
+                LocationGrant.objects.get(
+                    user_id=current_id, role=LocationGrant.Role.AGENT
+                ).location_id
+                == state["store"]
+            )
+            assert RecoveryCheckpoint.objects.get(pk=1).recovery_id == state["baseline"]
+            assert request(client, "ready").status_code == 503
+            transaction.set_rollback(True)
+        moved_path.unlink()
         # Exercise a physically incompatible schema after reconciliation has started.
         with transaction.atomic():
             with connection.cursor() as cursor:
@@ -510,7 +571,10 @@ def verify_restore(state):
             headers={"host": "localhost"},
         )
         assert report.status_code == 403
-        allowed = client.post(
+        branch = Client()
+        assert sign_in(branch, "branch").status_code == 302
+        assert verify(branch, state["branch_code"], recovery=True).status_code == 302
+        allowed = branch.post(
             reverse("export-my-visits", args=[state["other"]]),
             {"day": timezone.localdate().isoformat()},
             secure=True,

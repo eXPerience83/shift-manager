@@ -38,10 +38,11 @@ def device_policy(user):
     ):
         return None
     days = min(days for _, _, days, _ in grants)
+    proof = [user.get_session_auth_hash(), grants]
+    if user.assignment_revision:
+        proof.append(user.assignment_revision)
     binding = salted_hmac(
-        "shift-manager.trusted-device",
-        json.dumps([user.get_session_auth_hash(), grants]),
-        algorithm="sha256",
+        "shift-manager.trusted-device", json.dumps(proof), algorithm="sha256"
     ).hexdigest()
     return days, binding, tuple(grant_id for grant_id, _, _, _ in grants)
 

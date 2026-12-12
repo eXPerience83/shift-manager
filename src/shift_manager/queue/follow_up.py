@@ -91,6 +91,28 @@ def closure_expired_through(today, months):
     return date(year, month + 1, min(today.day, last_closure_day))
 
 
+def has_unresolved_assignment_work(user_id, store):
+    """Check assignment blockers without exposing records or relying on UI visibility."""
+    visits = Interaction.objects.filter(agent_id=user_id)
+    if visits.filter(ended_at__isnull=True).exists():
+        return True
+    follow_ups = visits.filter(
+        entry__location=store,
+        ended_at__isnull=False,
+        transferred=False,
+        entry__details__follow_up=True,
+    )
+    if months := store.organization.visit_retention_months:
+        zone = ZoneInfo(store.timezone_name)
+        expired = closure_expired_through(timezone.localdate(timezone=zone), months)
+        if expired:
+            follow_ups = follow_ups.alias(closure_day=TruncDate("ended_at", tzinfo=zone)).filter(
+                Q(closure_day__gt=expired)
+                | ~Q(entry__details__privacy=VisitDetails.Privacy.ORDINARY)
+            )
+    return follow_ups.exists()
+
+
 def ordinary_interventions(interventions, store, organization, now):
     """Apply the same local closure boundary as expiry before the job has run."""
     active = Interaction.objects.filter(entry_id=OuterRef("entry_id"), ended_at__isnull=True)

@@ -15,6 +15,7 @@ from shift_manager.accounts.permissions import locations_for
 @pytest.mark.django_db
 def test_seed_requires_confirmation_and_preserves_a_negative_control():
     staff = User.objects.create_user(username="synthetic-operator")
+    second = User.objects.create_user(username="synthetic-second-store")
     coordinator = User.objects.create_user(username="synthetic-coordinator")
     admin = User.objects.create_user(username="synthetic-admin")
     with pytest.raises(CommandError, match="confirm synthetic seeding"):
@@ -35,6 +36,7 @@ def test_seed_requires_confirmation_and_preserves_a_negative_control():
         call_command(
             "seed_pilot",
             agent=staff.username,
+            additional_agent=[second.username],
             coordinator=coordinator.username,
             location_admin=admin.username,
             locations=2,
@@ -57,8 +59,10 @@ def test_seed_requires_confirmation_and_preserves_a_negative_control():
         .values_list("name", "timezone_name")
     ) == [
         ("Synthetic Store 01", "Europe/Madrid"),
-        ("Synthetic Store 02", "Europe/Madrid"),
     ]
+    assert (
+        locations_for(second, roles=[LocationGrant.Role.AGENT]).get().name == "Synthetic Store 02"
+    )
     assert locations_for(coordinator, roles=[LocationGrant.Role.COORDINATOR]).count() == 2
     assert (
         locations_for(admin, roles=[LocationGrant.Role.LOCATION_ADMIN]).get().name
@@ -72,6 +76,8 @@ def test_capacity_seed_requires_and_assigns_distinct_store_agents():
     second = User.objects.create_user(username="synthetic-second")
     pilot_settings = SimpleNamespace(DATABASES={"default": {"NAME": "shift_test"}})
     with patch("shift_manager.queue.management.commands.seed_pilot.settings", pilot_settings):
+        with pytest.raises(CommandError, match="one agent per store"):
+            call_command("seed_pilot", agent=first.username, locations=2, confirm_synthetic=True)
         with pytest.raises(CommandError, match="distinct synthetic identity"):
             call_command(
                 "seed_pilot",

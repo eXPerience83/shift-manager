@@ -38,7 +38,27 @@ A03.1 and A03.2 integrated through
 checks, independent AI-assisted technical review and CodeRabbit on their
 integration candidates. The category safeguard and unified required-reason
 completion preserve the P03 visibility contract. The P04 validation slice is
-tracked in [#195](https://github.com/eXPerience83/shift-manager/pull/195).
+integrated through [#195](https://github.com/eXPerience83/shift-manager/pull/195)
+at `91f58ed406c4652731d5d7922a125ff7778e3fde`. Candidate
+`1b2799e82facbe7d41494e70efd9bb343582cce1` passed the four technical checks
+and [incremental CodeRabbit review](https://github.com/eXPerience83/shift-manager/pull/195#pullrequestreview-6313701037).
+
+[A06 #196](https://github.com/eXPerience83/shift-manager/pull/196) integrated at
+`7ec675a312481b2033b1d9c9e618db814224d4de`. Candidate
+`ee9898eadbe2e99cd79d4f13ed45cec5a3d21d1c` passed the four technical checks
+and [incremental CodeRabbit review](https://github.com/eXPerience83/shift-manager/pull/196#pullrequestreview-6314439254).
+PostgreSQL covers FIFO and categorized walk-in concurrency, category withdrawal
+and preservation of origin on migration. Authenticated HTTPS browser smoke and
+physical device acceptance remain tracked in #14.
+
+A04.1 fixture evidence is in [#197](https://github.com/eXPerience83/shift-manager/pull/197).
+The candidate in [#198](https://github.com/eXPerience83/shift-manager/pull/198)
+combines both A04 slices under #109, with compatible synthetic fixtures,
+exclusive grants and audited reassignment. Review its final head, checks and
+restore results before integration. Keep A05
+[#199](https://github.com/eXPerience83/shift-manager/pull/199) stacked until
+A04 integrates. Rebase to current main, rerun the gates and review A05
+before integration.
 
 ## Historical P00 input
 
