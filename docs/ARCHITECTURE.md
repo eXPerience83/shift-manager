@@ -131,16 +131,30 @@ Keep the database on a private network; never expose it publicly. Persist data i
 
 Use synthetic data for development and test deployments. Establish capacity with representative workloads rather than claiming a fixed installation size. No production data or deployment before security, privacy, ownership and operator acceptance.
 
+## Reason visibility and supported identification
+
+P03 requires a service reason for completion. Subsequent reads apply the
+organization's field policy and the reader's existing permissions. A hidden
+reason is excluded from detail, search, filters, groupings and exports.
+Authorized totals remain available without a reason breakdown.
+
+P04 accepts Spanish DNI, NIE and company NIF/CIF, passports from any country,
+foreign national identity documents and other identification documents. Check
+the format and control character of newly submitted Spanish identifiers.
+Validate length and content flexibly for foreign and other documents and allow
+letters. Format checks do not verify authenticity. Accept international
+telephone numbering. Both identifiers are optional for ordinary completion.
+Follow-up needs either a valid phone or an accepted document plus a meaningful
+next-action note. Validate both if supplied and retain existing records.
+
 ## Pending owner decisions
 
-P05 and P06 are resolved by the reassignment and aggregate rules above. The following gates remain open.
+P03–P06 are resolved by the visibility, identification, reassignment and aggregate rules above. The following gates remain open.
 
 | ID | Decision | Before |
 |---|---|---|
 | P01 | Visual direction | B01 |
 | P02 | Original palette | B02 |
-| P03 | Subsequent reason visibility | A03 |
-| P04 | Supported identifier structure and check rules | A03.3 |
 | P07 | Arrival name purpose, expiry, absence and cancellation | C05 |
 | P08 | Standalone task model | C06 |
 | P09 | Product name | C09 |

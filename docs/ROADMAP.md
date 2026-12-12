@@ -24,11 +24,10 @@ Read left to right within each lane when one implementer is available. The depen
 | Release readiness | E01–E04 → E05–E09 → E10–E11 | Security, quality, admission, operations and candidate decision #8 #13 #9 #107 #142 |
 | Conditional evolution | D05 and F01–F10 | Separately approved needs and feasibility |
 
-P00, S01, W01 and A01 are integrated through #189, #184, #174 and #186.
-A02 is tracked in #192. A03 requires the pending P03 decision, and the
-identifier check rules in A03.3 also depend on P04. B06 can proceed
-independently through #191. See the latest [handoff](HANDOFF.md) for evidence
-and remaining acceptance.
+P00, S01, W01, A01, A02 and B06 are integrated through #189, #184, #174,
+#186, #192 and #191. The owner resolved P03 (reason visibility) and P04
+(international identification) for A03.
+See the latest [handoff](HANDOFF.md) for evidence and remaining acceptance.
 
 ## Owner-approved operational contract
 

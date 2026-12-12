@@ -47,10 +47,18 @@ def catalog(request, organization_id, category_id=None):
         if category_id is not None
         else ServiceCategory(organization=organization)
     )
+    was_active = category.pk is not None and category.active
     form = CategoryForm(request.POST if editing else None, instance=category)
     if editing and form.is_valid():
         if categories.filter(name=form.cleaned_data["name"]).exclude(pk=category_id).exists():
             form.add_error("name", _("This organization already has a category with this name."))
+        elif (
+            was_active
+            and not form.cleaned_data["active"]
+            and organization.location_set.exists()
+            and not categories.filter(active=True).exclude(pk=category_id).exists()
+        ):
+            form.add_error("active", _("An organization with stores needs an active category."))
         else:
             form.save()
             return redirect("organization-catalog", organization_id=organization_id)

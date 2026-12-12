@@ -1,9 +1,12 @@
 """Verify catalog administration, activation and the immutable ticket label."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 from cryptography.fernet import Fernet
 from django.core.exceptions import PermissionDenied
-from django.db import connection
+from django.db import close_old_connections, connection, connections
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, RequestFactory
@@ -74,9 +77,10 @@ def test_only_recent_mfa_platform_admin_can_change_catalog(organizations):
     assert client.post(f"{url}{outside.pk}/", {"name": "Wrong"}, secure=True).status_code == 404
     outside.refresh_from_db()
     assert outside.name == "Other"
-    assert client.post(f"{url}{category.pk}/", {"name": "Repairs"}, secure=True).status_code == 302
+    deactivation = client.post(f"{url}{category.pk}/", {"name": "Repairs"}, secure=True)
+    assert deactivation.status_code == 400
     category.refresh_from_db()
-    assert not category.active
+    assert category.active
     assert client.get(f"/queue/{store.pk}/", secure=True).status_code == 403
 
 
@@ -112,6 +116,7 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
     root = User.objects.create_user(username="synthetic-root", is_superuser=True)
     root_client = sign_in(root)
     url = f"/catalogs/{parent.pk}/{category.pk}/"
+    ServiceCategory.objects.create(organization=parent, name="Returns")
     assert root_client.post(url, {"name": "Maintenance"}, secure=True).status_code == 302
     queue = f"/queue/{stores[0].pk}/"
     page = agent_client.get(queue, secure=True).content
@@ -141,6 +146,37 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
         (None, ""),
         (category.pk, "Maintenance"),
     ]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_deactivation_keeps_one_usable_category(organizations):
+    parent, _ = organizations
+    Location.objects.create(organization=parent, name="North")
+    categories = [
+        ServiceCategory.objects.create(organization=parent, name=name)
+        for name in ("Repairs", "Returns")
+    ]
+    clients = [
+        sign_in(User.objects.create_user(username=f"synthetic-root-{i}", is_superuser=True))
+        for i in range(2)
+    ]
+    ready = Barrier(2, timeout=10)
+
+    def deactivate(pair):
+        client, category = pair
+        close_old_connections()
+        try:
+            ready.wait()
+            return client.post(
+                f"/catalogs/{parent.pk}/{category.pk}/", {"name": category.name}, secure=True
+            ).status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(deactivate, zip(clients, categories, strict=True)))
+    assert sorted(statuses) == [302, 400]
+    assert ServiceCategory.objects.filter(organization=parent, active=True).count() == 1
 
 
 @pytest.mark.django_db
@@ -200,6 +236,17 @@ def test_only_platform_admin_can_create_organizations_and_stores(organizations):
         client.post(path, {"name": "North", "timezone_name": "Invalid"}, secure=True).status_code
         == 400
     )
+    assert (
+        client.post(path, {"name": "North", "timezone_name": "UTC"}, secure=True).status_code == 400
+    )
+    assert not Location.objects.filter(organization=parent).exists()
+    for organization in (parent, other):
+        assert (
+            client.post(
+                f"/catalogs/{organization.pk}/", {"name": "General", "active": "on"}, secure=True
+            ).status_code
+            == 302
+        )
     assert (
         client.post(
             path,
