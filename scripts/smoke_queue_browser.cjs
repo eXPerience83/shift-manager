@@ -599,9 +599,9 @@ async function verifyVisitDraft(page, context) {
   const other = await context.newPage();
   try {
     await other.goto(closeUrl);
-    const stale = await other.locator("[data-visit-form]").evaluate((form) => [
-      ...new FormData(form),
-    ]);
+    const stale = await other
+      .locator("[data-visit-form]")
+      .evaluate((form) => [...new FormData(form)]);
     await finishVisit(page);
     const result = await other.evaluate(async (fields) => {
       const response = await fetch(window.location.href, {
@@ -665,9 +665,16 @@ async function smoke() {
     const location = required("SHIFT_SMOKE_LOCATION");
     const regression = process.env.SHIFT_SMOKE_QUEUE_REGRESSION || "";
     assert(
-      ["", "focus", "csrf", "lifecycle", "transfer", "diagnostics", "contact-date", "draft"].includes(
-        regression,
-      ),
+      [
+        "",
+        "focus",
+        "csrf",
+        "lifecycle",
+        "transfer",
+        "diagnostics",
+        "contact-date",
+        "draft",
+      ].includes(regression),
       "Invalid queue regression mode.",
     );
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
