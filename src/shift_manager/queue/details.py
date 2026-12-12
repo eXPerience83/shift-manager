@@ -24,12 +24,15 @@ from shift_manager.accounts.platform import require_platform_admin, require_rece
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
-    document_patterns,
     has_action_note,
-    has_identifier,
     ordinary_interventions,
     pending_interventions,
     resolvable_interventions,
+)
+from shift_manager.queue.identifiers import (
+    normalize_document,
+    normalize_phone,
+    phone_search_fragments,
 )
 from shift_manager.queue.models import (
     VISIT_NOTES_MAX_LENGTH,
@@ -105,13 +108,25 @@ class VisitForm(forms.ModelForm):
         for name in self.hidden_visit_fields:
             if name != "category":
                 self.fields.pop(name, None)
+        if not {"document_type", "document_number"}.issubset(self.fields):
+            self.fields.pop("document_type", None)
+            self.fields.pop("document_number", None)
+        elif "customer_type" not in self.fields:
+            document_type = self.fields["document_type"]
+            document_type.choices = [
+                (value, label)
+                for value, label in document_type.choices
+                if value != VisitDetails.DocumentType.CIF
+            ]
         self.follow_up_unavailable = "follow_up" in self.fields and (
-            "notes" not in self.fields
-            or ("phone" not in self.fields and not document_patterns(self.hidden_visit_fields))
+            "notes" not in self.fields or not {"phone", "document_number"}.intersection(self.fields)
         )
         if "follow_up" not in self.fields or self.follow_up_unavailable:
             self.fields.pop("next_contact", None)
         self.order_fields(FIELD_LABELS)
+
+    def clean_phone(self):
+        return normalize_phone(self.cleaned_data["phone"])
 
     def clean(self):
         data = super().clean()
@@ -122,12 +137,24 @@ class VisitForm(forms.ModelForm):
             and data.get("customer_type") != VisitDetails.CustomerType.BUSINESS
         ):
             self.add_error("document_type", _("CIF is available only for business customers."))
+        kind, number = data.get("document_type"), data.get("document_number")
+        if kind and not number:
+            self.add_error("document_number", _("Enter the document number."))
+        elif number and not kind:
+            self.add_error("document_type", _("Select the document type."))
+        elif kind and number:
+            try:
+                data["document_number"] = normalize_document(kind, number)
+            except ValidationError as error:
+                self.add_error("document_number", error)
         if data.get("follow_up") and self.follow_up_unavailable:
             self.add_error(
                 None, _("Follow-up is unavailable with the current visit field settings.")
             )
         elif data.get("follow_up"):
-            if not has_identifier(data, self.hidden_visit_fields):
+            if not data.get("phone") and not (
+                data.get("document_type") and data.get("document_number")
+            ):
                 self.add_error(
                     None, _("For follow-up, enter a valid phone or supported document number.")
                 )
@@ -380,6 +407,9 @@ def _my_visits(request, location_id, interaction_id):
             matches = Q()
             for field in fields:
                 matches |= Q(**{f"entry__details__{field}__icontains": term})
+            if "phone" in fields:
+                for fragment in phone_search_fragments(term):
+                    matches |= Q(entry__details__phone__contains=fragment)
             if not pending:
                 interventions = ordinary_interventions(interventions, store, organization, now)
             interventions = interventions.filter(matches).select_related("entry__details")

@@ -14,6 +14,7 @@ from django.utils.dateparse import parse_date
 
 from shift_manager.accounts.models import Location, Organization
 from shift_manager.queue import privacy_journal
+from shift_manager.queue.identifiers import normalize_document, normalize_phone
 from shift_manager.queue.models import (
     VISIT_PERSONAL_FIELDS,
     Interaction,
@@ -251,6 +252,15 @@ def _correction(details, proposed):
                     raise ValueError
                 value.encode("utf-8")
             setattr(details, field, value)
+        if "phone" in proposed and details.phone:
+            details.phone = normalize_phone(details.phone)
+        if details.document_number and {"document_type", "document_number"}.intersection(proposed):
+            if not details.document_type and "document_number" in proposed:
+                raise ValueError
+            if details.document_type:
+                number = normalize_document(details.document_type, details.document_number)
+                if "document_number" in proposed:
+                    details.document_number = number
         details.full_clean(exclude={"entry", "privacy"}, validate_unique=False)
     except ValidationError, ValueError:
         raise privacy_journal.JournalError(

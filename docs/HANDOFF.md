@@ -30,6 +30,16 @@ covers the build metadata boundary. The equivalent rebase and checked running
 container are recorded in the PR. Check the live PRs and
 [assignments](EXECUTION_PLAN.md) for current gates and exact evidence.
 
+A03.1 and A03.2 integrated through
+[#193](https://github.com/eXPerience83/shift-manager/pull/193) at
+`8d8c780e563c9b019f8720d8afd16f790efccf14` and
+[#194](https://github.com/eXPerience83/shift-manager/pull/194) at
+`c85ddafa28ddce7e41b0b034ff342516563645c3`. Both passed four technical
+checks, independent AI-assisted technical review and CodeRabbit on their
+integration candidates. The category safeguard and unified required-reason
+completion preserve the P03 visibility contract. The P04 validation slice is
+tracked in [#195](https://github.com/eXPerience83/shift-manager/pull/195).
+
 ## Historical P00 input
 
 P00 documentary checkpoint. Main cf866f22f99a049bebfb0be4163bb0b18cf8bbd3 passed CI, Container validation and Python audit. The table records the input to this revision. Use the live #189 head, checks and review record for the resulting commit. Branch docs/ordered-execution-handoff-20261211. Owner approved planning and documentary application only.

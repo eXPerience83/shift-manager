@@ -404,3 +404,28 @@ def test_postgresql_personal_operations_wait_for_erasure(settings, journal, monk
     assert response.status_code == expected
     assert b"Fictional erase race" not in response.content
     assert not VisitDetails.objects.filter(entry=entry).exists()
+
+
+@pytest.mark.django_db
+def test_rectification_validates_new_identifiers_without_rewriting_history():
+    from shift_manager.queue.retention import _correction
+
+    blank = VisitDetails()
+    with pytest.raises(privacy_journal.JournalError, match="invalid values"):
+        _correction(blank, {"document_number": "FICT-42"})
+    assert _correction(VisitDetails(document_number="FICT-42"), {"document_number": ""}) == {
+        "document_number": ""
+    }
+    details = VisitDetails(document_type="dni", document_number="00000000X")
+    assert _correction(details, {"notes": "Fictional correction"}) == {
+        "notes": "Fictional correction"
+    }
+    assert details.document_number == "00000000X"
+    with pytest.raises(privacy_journal.JournalError, match="invalid values"):
+        _correction(details, {"document_number": "00000000Y"})
+    with pytest.raises(privacy_journal.JournalError, match="invalid values"):
+        _correction(details, {"phone": "letters"})
+    assert _correction(
+        details,
+        {"document_type": "foreign_id", "document_number": "FI-15Ä", "phone": "00 44 7700 900123"},
+    ) == {"document_type": "foreign_id", "document_number": "FI-15Ä", "phone": "+447700900123"}
