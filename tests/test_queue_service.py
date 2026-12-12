@@ -9,7 +9,7 @@ from cryptography.fernet import Fernet
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, close_old_connections, connection, connections, transaction
 from django.test import RequestFactory
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.grants import manage as assign_administrative_grant
@@ -626,7 +626,10 @@ def test_busy_agent_cannot_claim_or_receive_another_visit(stores, settings):
     first = start_service(agent, store.pk, immediate=True)
     waiting = enqueue(agent, store.pk)
     for command in ({}, {"entry_id": waiting.pk}, {"immediate": True}):
-        with pytest.raises(QueueConflict, match="already has an active visit"):
+        with (
+            translation.override("en"),
+            pytest.raises(QueueConflict, match="already has an active visit"),
+        ):
             start_service(agent, store.pk, **command)
     assert QueueEntry.objects.filter(location=store).count() == 2
     assert not waiting.interactions.exists()
