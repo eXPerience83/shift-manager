@@ -18,7 +18,7 @@ import pyotp
 from cryptography.fernet import Fernet
 from django.conf import settings
 from django.core.management import CommandError, call_command
-from django.db import connection
+from django.db import connection, transaction
 from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -144,6 +144,14 @@ def prepare():
             agent_absolute_minutes=720,
             agent_trusted_device_days=7,
         )
+        state["policy_cases"] = {}
+        for label, idle, absolute in (("archive", 2, 90), ("defaults", 30, 720)):
+            policy_org = Organization.objects.create(
+                name=f"Fictitious policy {label}",
+                agent_idle_minutes=idle,
+                agent_absolute_minutes=absolute,
+            )
+            state["policy_cases"][label] = policy_org.pk
         store = Location.objects.create(organization=organization, name="Fictitious central")
         other = Location.objects.create(organization=organization, name="Fictitious branch")
         root = User.objects.create_user(username="synthetic-root", is_superuser=True)
@@ -203,6 +211,9 @@ def advance(state):
         organization.agent_absolute_minutes = 60
         organization.save(
             update_fields=["agent_mfa_required", "agent_idle_minutes", "agent_absolute_minutes"]
+        )
+        Organization.objects.filter(pk__in=state["policy_cases"].values()).update(
+            agent_idle_minutes=45, agent_absolute_minutes=900
         )
         LocationGrant.objects.filter(user=user("revoked")).delete()
         LocationGrant.objects.create(
@@ -332,15 +343,21 @@ def verify_restore(state):
         )
         assert request(client, "sign-in").status_code == 503
         # A legacy or invalid current policy must not open a newly restored database.
-        for index, bad_policy in enumerate(("legacy", "missing", "boolean", "reversed")):
+        for index, bad_policy in enumerate(
+            ("legacy", "missing", "boolean", "reversed", "identity")
+        ):
             invalid = json.loads(REFERENCE.read_bytes())
-            current = invalid["organizations"][0]
+            current = next(
+                row for row in invalid["organizations"] if row["agent_idle_minutes"] == 1
+            )
             if bad_policy == "legacy":
                 invalid["version"] = 1
             elif bad_policy == "missing":
                 del current["agent_idle_minutes"]
             elif bad_policy == "boolean":
                 current["agent_idle_minutes"] = True
+            elif bad_policy == "identity":
+                invalid["id"] = uuid4().hex
             else:
                 current["agent_idle_minutes"] = 120
                 current["agent_absolute_minutes"] = 60
@@ -357,11 +374,38 @@ def verify_restore(state):
             assert request(client, "ready").status_code == 503
             assert Session.objects.filter(session_key=session).exists()
             invalid_path.unlink()
+        # Exercise a physically incompatible schema after reconciliation has started.
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "ALTER TABLE accounts_staffinvitation "
+                    "RENAME COLUMN recovery_reissue TO rehearsal_incompatible"
+                )
+            rejection = require_error(
+                "recover_access",
+                "apply",
+                input=REFERENCE,
+                expected_sha256=state["digest"],
+                isolated=True,
+            )
+            assert "42703" in rejection
+            archived = Location.objects.get(pk=state["store"]).organization
+            assert (archived.agent_idle_minutes, archived.agent_absolute_minutes) == (30, 720)
+            assert not archived.agent_mfa_required
+            assert LocationGrant.objects.filter(user=user("revoked")).exists()
+            assert TrustedDevice.objects.exists()
+            assert Session.objects.filter(session_key=session).exists()
+            assert RecoveryCheckpoint.objects.get(pk=1).recovery_id == state["baseline"]
+            assert request(client, "ready").status_code == 503
+            transaction.set_rollback(True)
         apply_reference(REFERENCE, state["digest"])
         restored_organization = Location.objects.get(pk=state["store"]).organization
         assert restored_organization.agent_mfa_required
         assert restored_organization.agent_idle_minutes == 1
         assert restored_organization.agent_absolute_minutes == 60
+        for label, limits in (("archive", (2, 90)), ("defaults", (15, 480))):
+            policy_org = Organization.objects.get(pk=state["policy_cases"][label])
+            assert (policy_org.agent_idle_minutes, policy_org.agent_absolute_minutes) == limits
         assert restored_organization.agent_trusted_device_days == 0
         assert not TrustedDevice.objects.exists()
         invitee = user("pending-invitee")
@@ -373,6 +417,23 @@ def verify_restore(state):
         restored = RecoveryCheckpoint.objects.get(pk=1)
         apply_reference(REFERENCE, state["digest"])
         assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at
+
+        # Model a receipt already committed by a version-1 runtime.
+        legacy = json.loads(REFERENCE.read_bytes())
+        legacy["version"] = 1
+        for row in legacy["organizations"]:
+            del row["agent_idle_minutes"], row["agent_absolute_minutes"]
+        data = json.dumps(legacy).encode()
+        legacy_path = DIRECTORY / "legacy-retry.json"
+        legacy_path.write_bytes(data)
+        legacy_digest = sha256(data).hexdigest()
+        with transaction.atomic():
+            RecoveryCheckpoint.objects.filter(pk=1).update(reference_digest=legacy_digest)
+            apply_reference(legacy_path, legacy_digest)
+            assert RecoveryCheckpoint.objects.get(pk=1).completed_at == restored.completed_at
+            assert request(client, "ready").status_code == 200
+            transaction.set_rollback(True)
+        legacy_path.unlink()
 
         for changes in (
             {"RECOVERY_ID": ""},
