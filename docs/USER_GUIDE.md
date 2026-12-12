@@ -23,12 +23,13 @@ Esta guía se usa en la validación del MVP con datos ficticios.
 - Si tienes autorización de exportación, selecciona el día de cierre y usa **Exportar mis atenciones finalizadas**. Guarda el archivo solo en el destino autorizado. Si tu organización oculta el motivo tras finalizar, el historial y los CSV lo omiten. Los totales autorizados siguen disponibles sin desglose de motivo. Para una solicitud de acceso, rectificación o supresión, utiliza el canal de privacidad designado.
 
 
-### Unsaved visit details
+### Datos de atención sin guardar
 
-Keep the active visit form open while editing. If you have unsaved changes,
-the browser can warn before navigation or reload. Changes remain in the open
-form and are returned after correctable validation errors. The application
-cannot recover unsaved input after the tab is closed or the page is reloaded.
+Mantén abierta la ficha mientras editas. Si hay cambios sin guardar, el
+navegador puede avisarte antes de salir o recargar. Los cambios se mantienen
+en la ficha abierta y se muestran de nuevo si hay errores de validación.
+La aplicación no recupera cambios sin guardar tras cerrar la pestaña o
+recargar la página.
 
-If another tab completed the intervention or your access or field permissions
-changed, return to the queue and reopen the current intervention.
+Si se cerró la atención desde otra pestaña o cambiaron tus permisos de acceso
+o de campos, vuelve a la cola y abre la atención activa.

@@ -583,10 +583,10 @@ async function verifyDiagnostics(page, context) {
 async function verifyVisitDraft(page, context) {
   await createTicket(page);
   await page.getByRole("button", { name: "Call next" }).click();
-  const notes = page.getByLabel("Notes");
-  await notes.click();
-  const draft = "Fictional active visit draft";
-  await notes.fill(draft);
+  const date = page.getByLabel("Next contact date");
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  const selectedDate = await date.inputValue();
+  assert.match(selectedDate, /^\d{4}-\d{2}-\d{2}$/);
   const closeUrl = page.url();
   const leaving = page.waitForEvent("dialog").then(async (dialog) => {
     assert.equal(dialog.type(), "beforeunload");
@@ -595,10 +595,16 @@ async function verifyVisitDraft(page, context) {
   const click = page.getByRole("link", { name: "Back to queue" }).click();
   await Promise.all([leaving, click]);
   assert.equal(page.url(), closeUrl);
-  assert.equal(await notes.inputValue(), draft);
+  assert.equal(await date.inputValue(), selectedDate);
+  const notes = page.getByLabel("Notes");
+  const draft = "Fictional active visit draft";
+  await notes.fill(draft);
   const other = await context.newPage();
   try {
     await other.goto(closeUrl);
+    assert.equal(await notes.inputValue(), draft);
+    await page.getByLabel("Next contact date").fill("");
+    await page.getByLabel("Follow-up pending").uncheck();
     const stale = await other
       .locator("[data-visit-form]")
       .evaluate((form) => [...new FormData(form)]);

@@ -341,7 +341,6 @@ if (connection) {
 
 const visitForm = document.querySelector("[data-visit-form]");
 if (visitForm) {
-  let dirty = visitForm.hasAttribute("data-returned-draft");
   let submitting = false;
   const warnBeforeLeaving = (event) => {
     event.preventDefault();
@@ -349,12 +348,11 @@ if (visitForm) {
   };
   const draftChanged = () => {
     if (submitting) return;
-    dirty = true;
     window.addEventListener("beforeunload", warnBeforeLeaving);
   };
   visitForm.addEventListener("input", draftChanged);
   visitForm.addEventListener("change", draftChanged);
-  if (dirty) draftChanged();
+  if (visitForm.hasAttribute("data-returned-draft")) draftChanged();
   visitForm.addEventListener("submit", (event) => {
     if (submitting) {
       event.preventDefault();
@@ -451,6 +449,7 @@ for (const choices of document.querySelectorAll("[data-contact-date-choices]")) 
       );
       date.value = selected.toISOString().slice(0, 10);
       if (form.elements.follow_up) form.elements.follow_up.checked = true;
+      date.dispatchEvent(new Event("input", { bubbles: true }));
       date.focus();
     });
   }

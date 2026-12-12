@@ -731,7 +731,11 @@ def test_finish_validates_each_supplied_identifier_and_keeps_invalid_values(scen
 def test_finish_draft_revision_is_session_bound_and_single_use(scenario):
     store, _, actor, _ = scenario
     first = sign_in(actor)
-    second = sign_in(actor)
+    second = Client()
+    second.force_login(actor)
+    session = second.session
+    session[VERIFIED] = first.session[VERIFIED]
+    session.save()
     ticket = enqueue_synthetic(actor, store.pk)
     visit = start_synthetic(actor, store.pk)
     url = reverse("close-visit-details", args=[store.pk, ticket.pk, visit.pk])
