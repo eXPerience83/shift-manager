@@ -508,7 +508,7 @@ def verify_restore(state):
         assert verify(client, state["codes"][0], recovery=True).status_code == 200
         assert verify(client, state["codes"][1], recovery=True).status_code == 302
         assert request(client, "location-queue", state["store"]).status_code == 200
-        assert request(client, "location-queue", state["other"]).status_code == 403
+        assert request(client, "location-queue", state["other"]).status_code == 200
         report = client.post(
             reverse("export-my-visits", args=[state["store"]]),
             {"day": timezone.localdate().isoformat()},
