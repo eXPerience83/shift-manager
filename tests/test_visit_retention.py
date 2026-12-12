@@ -406,6 +406,7 @@ def test_postgresql_personal_operations_wait_for_erasure(settings, journal, monk
     assert not VisitDetails.objects.filter(entry=entry).exists()
 
 
+@pytest.mark.django_db
 def test_rectification_validates_new_identifiers_without_rewriting_history():
     details = VisitDetails(document_type="dni", document_number="00000000X")
     from shift_manager.queue.retention import _correction
