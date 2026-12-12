@@ -34,6 +34,8 @@ jobs:
       - name: Build private runtime
         run: |
           docker compose config --quiet
+          revision=$(git rev-parse HEAD)
+          printf '{"revision":"%s","channel":"ci"}\n' "$revision" > src/shift_manager/_build_identity.json
           docker compose build --pull app db
       - name: Initialize database and migrate explicitly
         run: |
@@ -42,6 +44,13 @@ jobs:
           docker compose up -d --wait --wait-timeout 90 app
       - name: Check isolation, runtime and health
         run: |
+          revision=$(git rev-parse HEAD)
+          expected=$(cat src/shift_manager/_build_identity.json)
+          packaged=$(docker compose exec -T app cat /app/src/shift_manager/_build_identity.json)
+          test "$packaged" = "$expected"
+          home=$(curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/)
+          printf '%s\n' "$home" | grep -F "$revision" >/dev/null
+          printf '%s\n' "$home" | grep -F '<dd>ci</dd>' >/dev/null
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/live/
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
           docker compose exec -T app python - <<'PY'
