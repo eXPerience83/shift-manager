@@ -14,6 +14,7 @@ from shift_manager.accounts.models import (
     Location,
     LocationGrant,
     LocationGrantEvent,
+    Organization,
     TrustedDevice,
     User,
 )
@@ -47,13 +48,19 @@ class ReassignmentConflict(Exception):
 def _move(request, grant, destination):
     # Queue transitions serialize on the store. A concurrent transfer may
     # already hold the subject, so fail fast after locking both stores.
-    stores = list(
-        Location.objects.filter(pk__in=[grant.location_id, destination.pk])
+    stores = {
+        store.pk: store
+        for store in Location.objects.filter(pk__in=[grant.location_id, destination.pk])
         .select_for_update(no_key=True)
         .order_by("pk")
-    )
+    }
     if len(stores) != 2:
         raise ReassignmentConflict(_("The selected assignment has changed."))
+    source = stores[grant.location_id]
+    # Serialize the live retention setting with platform policy mutations.
+    source.organization = Organization.objects.select_for_update(no_key=True).get(
+        pk=source.organization_id
+    )
     subject = (
         User.objects.select_for_update(no_key=True, nowait=True)
         .filter(pk=grant.user_id, is_active=True)
@@ -67,7 +74,7 @@ def _move(request, grant, destination):
         ).exists()
     ):
         raise ReassignmentConflict(_("The selected assignment has changed."))
-    if has_unresolved_assignment_work(subject.pk, grant.location):
+    if has_unresolved_assignment_work(subject.pk, source):
         raise ReassignmentConflict(_("Resolve the agent's active work and follow-ups first."))
 
     grant.delete()
