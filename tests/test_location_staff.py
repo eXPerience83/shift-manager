@@ -16,6 +16,7 @@ from shift_manager.accounts.models import (
     User,
 )
 from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.models import ServiceCategory
 from shift_manager.queue.service import complete_service, enqueue, start_service
 
 
@@ -117,7 +118,10 @@ def test_admin_creates_and_revokes_only_local_agent_roles(local_admin):
     assert f'name="next" value="{path}"' in conflict.text
     assert 'role="alert"' in conflict.text
     assert LocationGrant.objects.filter(pk=grant.pk).exists()
-    complete_service(agent, own.pk, entry_id=entry.pk)
+    category = ServiceCategory.objects.create(
+        organization=own.organization, name="Synthetic reason"
+    )
+    complete_service(agent, own.pk, entry_id=entry.pk, category_id=category.pk)
     assert client.post(f"{path}{grant.pk}/revoke/", secure=True).status_code == 302
     assert not LocationGrant.objects.filter(pk=grant.pk).exists()
     assert User.objects.filter(pk=agent.pk).exists()

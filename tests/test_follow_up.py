@@ -6,7 +6,7 @@ import pytest
 from django.db import DatabaseError
 from django.urls import reverse
 from test_visit_details import scenario as scenario
-from test_visit_details import sign_in
+from test_visit_details import sign_in, visit_reason
 from test_visit_retention import saved_visit
 
 from shift_manager.accounts.models import Location, LocationGrant, User
@@ -339,7 +339,10 @@ def test_form_and_persisted_task_eligibility_agree(scenario, monkeypatch, fields
     store, _, actor, _ = scenario
     now = datetime(2028, 2, 29, 11, tzinfo=UTC)
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
-    form = VisitForm(data={**fields, "follow_up": True}, organization=store.organization)
+    category = visit_reason(store)
+    form = VisitForm(
+        data={**fields, "follow_up": True, "category": category.pk}, organization=store.organization
+    )
     assert form.is_valid() is eligible
     saved_visit(store, actor, now, follow_up=True, next_contact=now.date(), **fields)
     response = sign_in(actor).get(reverse("location-queue", args=[store.pk]), secure=True)

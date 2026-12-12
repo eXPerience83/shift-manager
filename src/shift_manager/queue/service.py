@@ -188,9 +188,21 @@ def _owned_interaction(user, location, entry_id, interaction_id):
 
 
 @transaction.atomic
-def complete_service(user, location_id, *, entry_id, interaction_id=None):
+def complete_service(user, location_id, *, entry_id, category_id=None, interaction_id=None):
     location = _location(user, location_id, roles=[Role.AGENT], lock=True)
     interaction = _owned_interaction(user, location, entry_id, interaction_id)
+    # Catalog writers acquire this organization lock before changing active categories.
+    Organization.objects.select_for_update(no_key=True).get(pk=location.organization_id)
+    category = ServiceCategory.objects.filter(
+        organization_id=location.organization_id, pk=category_id, active=True
+    ).first()
+    if category is None:
+        raise ValidationError(_("Select a valid category."))
+    entry = interaction.entry
+    if entry.service_category_id != category.pk:
+        entry.service_category = category
+        entry.category_label = category.name
+        entry.save(update_fields=["service_category", "category_label"])
     interaction.ended_at = max(timezone.now(), interaction.started_at)
     interaction.save(update_fields=["ended_at"])
     return interaction

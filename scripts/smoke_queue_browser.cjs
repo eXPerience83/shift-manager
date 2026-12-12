@@ -60,15 +60,15 @@ async function measureStores(browser, origin, rounds, concurrency) {
   const times = [];
   let conflicts = 0;
   let completed = 0;
-  async function request({ context, target, csrf }, form) {
+  async function request({ context, target, csrf }, form, endpoint = target) {
     const start = performance.now();
     const response = form
-      ? await context.request.post(target, {
+      ? await context.request.post(endpoint, {
           form,
           maxRedirects: 0,
           headers: { Origin: origin, "X-CSRFToken": csrf },
         })
-      : await context.request.get(target, { maxRedirects: 0 });
+      : await context.request.get(endpoint, { maxRedirects: 0 });
     times.push(performance.now() - start);
     return response;
   }
@@ -86,21 +86,28 @@ async function measureStores(browser, origin, rounds, concurrency) {
     );
     assert.deepEqual(claims.map((response) => response.status()).sort(), race ? [302, 409] : [302]);
     if (race) conflicts += 1;
+    const claimed = claims.find((response) => response.status() === 302);
+    const location = claimed.headers().location;
+    assert(location);
+    const detail = new URL(location, target);
+    assert.equal(detail.origin, origin);
+    assert.match(detail.pathname, /^\/queue\/\d+\/visits\/\d+\/\d+\/close\/$/);
+    assert(detail.pathname.startsWith(new URL(target).pathname));
     await Promise.all(claims.map((response) => response.dispose()));
-    const active = await request(session);
+    const active = await request(session, undefined, detail.href);
     assert.equal(active.status(), 200);
-    const entry = await page.evaluate(
+    const category = await page.evaluate(
       (html) => {
         const doc = new DOMParser().parseFromString(html, "text/html");
-        const finish = doc.querySelectorAll('button[value="finish"]');
-        if (finish.length !== 1) return null;
-        return finish[0].form.querySelector('input[name="entry"]').value;
+        return doc.querySelector(
+          '[data-visit-form] select[name="category"] option[value]:not([value=""])',
+        )?.value;
       },
       await active.text(),
     );
-    assert.match(entry || "", /^\d+$/);
+    assert.match(category || "", /^\d+$/);
     await active.dispose();
-    const finished = await request(session, { action: "finish", entry });
+    const finished = await request(session, { category }, detail.href);
     assert.equal(finished.status(), 302);
     const redirect = finished.headers().location;
     assert(redirect);
@@ -210,6 +217,17 @@ async function refreshQueue(page) {
   });
 }
 
+async function finishVisit(page) {
+  const reason = page.getByLabel("Service reason", { exact: true });
+  if (!(await reason.inputValue())) await reason.selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
+}
+
+async function resumeAndFinish(page, name = /^Resume ticket /) {
+  await page.getByRole("link", { name }).click();
+  await finishVisit(page);
+}
+
 async function verifyFocusedQueue(browser, page, queueUrl, subject) {
   const peer = await browser.newPage({ serviceWorkers: "block" });
   try {
@@ -239,14 +257,14 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     await refreshQueue(page);
     await call(page, second).waitFor({ state: "detached", timeout: 5000 });
     assert(await call(page, first).evaluate((button) => button === document.activeElement));
-    await peer.getByRole("button", { name: /^Complete ticket / }).click();
+    await resumeAndFinish(peer);
     await call(peer, first).click();
     await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
     await call(page, first).waitFor({ state: "detached", timeout: 5000 });
     const fallback = page.getByRole("link", { name: "Update queue" });
     assert(await fallback.evaluate((link) => link === document.activeElement));
-    await peer.getByRole("button", { name: /^Complete ticket / }).click();
+    await resumeAndFinish(peer);
 
     await add();
     const next = await add();
@@ -277,13 +295,13 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert.equal(page.url(), queueUrl);
 
     await peer.getByRole("link", { name: "Back to queue" }).click();
-    const complete = peer.getByRole("button", { name: /^Complete ticket / });
-    assert.equal(await complete.count(), 1);
-    await complete.click();
+    const resume = peer.getByRole("link", { name: /^Resume ticket / });
+    assert.equal(await resume.count(), 1);
+    await resumeAndFinish(peer);
     await peer.getByRole("button", { name: "Call next" }).click();
     await returnToQueueAfterClaim(peer);
-    assert.equal(await complete.count(), 1);
-    await complete.click();
+    assert.equal(await resume.count(), 1);
+    await resumeAndFinish(peer);
     await refreshQueue(page);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
   } finally {
@@ -346,7 +364,7 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
     await page.locator(".board-list").getByText("Collection", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Call next" }).click();
     await returnToQueueAfterClaim(page);
-    await page.getByRole("button", { name: /^Complete ticket / }).click();
+    await resumeAndFinish(page);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
   } finally {
     await other.close();
@@ -361,7 +379,7 @@ async function verifyQueueLifecycle(page, queueUrl) {
     return (await boardNumbers()).at(-1).slice(1);
   }
   async function finish(number) {
-    await button(`Complete ticket ${number}`).click();
+    await resumeAndFinish(page, `Resume ticket ${number}`);
   }
   const first = await add();
   const second = await add();
@@ -426,19 +444,18 @@ async function verifyTransfer(browser, page, queueUrl) {
     });
     await peer.goto(queueUrl);
     const first = await addAndCall();
-    const stale = await action(page, `Complete ticket ${first}`).evaluate((button) => {
-      const fields = new FormData(button.form);
-      return { entry: fields.get("entry"), interaction: fields.get("interaction") };
-    });
+    const resume = (tab, number) => tab.getByRole("link", { name: `Resume ticket ${number}` });
+    const stale = await resume(page, first).getAttribute("href");
+    assert(stale);
     await recipient.selectOption({ label: peerName });
     page.once("dialog", (dialog) => dialog.dismiss());
     await transfer.click();
-    assert.equal(await action(page, `Complete ticket ${first}`).count(), 1);
+    assert.equal(await resume(page, first).count(), 1);
     page.once("dialog", (dialog) => dialog.accept());
     await transfer.click();
-    assert.equal(await action(page, `Complete ticket ${first}`).count(), 0);
+    assert.equal(await resume(page, first).count(), 0);
 
-    const peerFinish = action(peer, `Complete ticket ${first}`);
+    const peerFinish = resume(peer, first);
     await peerFinish.waitFor({ timeout: 25_000 });
     await roster.goto(new URL("staff/", queueUrl).href);
     await revoke(409);
@@ -448,16 +465,15 @@ async function verifyTransfer(browser, page, queueUrl) {
     peer.once("dialog", (dialog) => dialog.accept());
     await action(peer, "Transfer").click();
     await refreshQueue(page);
-    const returned = action(page, `Complete ticket ${first}`);
+    const returned = resume(page, first);
     await returned.waitFor();
-    const staleStatus = await returned.evaluate(async (button, previous) => {
-      const body = new FormData(button.form, button);
-      body.set("entry", previous.entry);
-      body.set("interaction", previous.interaction);
-      return (await fetch(window.location.href, { method: "POST", body })).status;
+    await returned.click();
+    const staleStatus = await page.locator("[data-visit-form]").evaluate(async (form, previous) => {
+      const body = new FormData(form);
+      return (await fetch(previous, { method: "POST", body })).status;
     }, stale);
     assert.equal(staleStatus, 409);
-    await returned.click();
+    await finishVisit(page);
 
     const second = await addAndCall();
     await recipient.selectOption({ label: peerName });
@@ -481,7 +497,7 @@ async function verifyTransfer(browser, page, queueUrl) {
       status: 409,
       alert: "That agent is no longer available for transfer.",
     });
-    await action(page, `Complete ticket ${second}`).click();
+    await resumeAndFinish(page, `Resume ticket ${second}`);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
   } finally {
     await roster.close();
@@ -572,7 +588,7 @@ async function verifyContactDate(page, queueUrl) {
   await page.clock.setFixedTime(new Date());
   await page.getByLabel("Phone", { exact: true }).fill("+12025550123");
   await page.getByLabel("Notes", { exact: true }).fill("Fictional follow-up");
-  await page.getByRole("button", { name: "Complete", exact: true }).click();
+  await finishVisit(page);
   await page.waitForURL(queueUrl);
 }
 
@@ -626,7 +642,7 @@ async function smoke() {
     await page.getByRole("button", { name: "Call next" }).click();
     await returnToQueueAfterClaim(page);
     await page.getByText("In service", { exact: true }).waitFor();
-    await page.getByRole("button", { name: /^Complete ticket / }).click();
+    await resumeAndFinish(page);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
