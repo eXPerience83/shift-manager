@@ -235,6 +235,8 @@ def test_follow_up_accepts_500_unicode_note_characters(scenario):
 @pytest.mark.django_db
 def test_transfer_keeps_old_intervention_without_exposing_closing_details(scenario):
     store, _, actor, colleague = scenario
+    colleague.set_password("Synthetic-sign-in-only-for-transfer-tests")
+    colleague.save(update_fields=["password"])
     first = sign_in(actor)
     second = sign_in(colleague)
     visit = enqueue(actor, store.pk)
