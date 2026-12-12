@@ -465,6 +465,63 @@ def test_postgresql_prevents_same_agent_claiming_distinct_tickets(stores, separa
     assert QueueEntry.objects.filter(pk__in=[entry.pk for entry in entries]).count() == 2
 
 
+@pytest.mark.django_db(transaction=True)
+def test_postgresql_serializes_transfer_against_cross_store_claim(stores, settings):
+    from shift_manager.queue import service
+
+    store, sibling, _ = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store)
+    LocationGrant.objects.create(user=recipient, location=sibling, role=LocationGrant.Role.AGENT)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    enroll(recipient)
+    original = start_service(sender, store.pk, immediate=True)
+    waiting = enqueue(recipient, sibling.pk)
+    ready = Barrier(2, timeout=10)
+    create = service._create_interaction
+
+    def synchronized_create(**fields):
+        ready.wait()
+        return create(**fields)
+
+    def transfer():
+        return transfer_service(
+            sender,
+            store.pk,
+            entry_id=original.entry_id,
+            interaction_id=original.pk,
+            recipient_id=recipient.pk,
+        )
+
+    def claim():
+        return start_service(recipient, sibling.pk, entry_id=waiting.pk)
+
+    def attempt(operation):
+        close_old_connections()
+        try:
+            return operation()
+        except QueueConflict:
+            return None
+        finally:
+            connections.close_all()
+
+    with (
+        patch.object(service, "_create_interaction", side_effect=synchronized_create),
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        transferred, claimed = pool.map(attempt, (transfer, claim))
+
+    assert (transferred is None) != (claimed is None)
+    assert Interaction.objects.get(agent=recipient, ended_at__isnull=True) == (
+        transferred or claimed
+    )
+    original.refresh_from_db()
+    assert original.transferred == (transferred is not None)
+    assert (original.ended_at is not None) == original.transferred
+    assert original.entry.interactions.count() == (2 if transferred else 1)
+    assert waiting.interactions.count() == (1 if claimed else 0)
+
+
 @pytest.mark.django_db
 def test_database_rejects_second_active_visit_for_same_agent(stores):
     store, sibling, _ = stores
