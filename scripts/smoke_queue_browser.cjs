@@ -20,48 +20,74 @@ async function assertCredentialOrigin(page, expected, path) {
   assert.equal(new URL(target).origin, expected);
 }
 
-async function measureStores(page, context, origin, rounds, concurrency) {
-  const links = await page
-    .locator(".location-list .store-card")
-    .evaluateAll((anchors) => anchors.map((anchor) => anchor.href));
-  assert.equal(links.length, concurrency, "Seed the requested number of synthetic locations.");
-  for (const link of links) {
-    const target = new URL(link);
+async function measureStores(browser, origin, rounds, concurrency) {
+  let agents;
+  try {
+    agents = JSON.parse(required("SHIFT_SMOKE_LOAD_AGENTS"));
+  } catch {
+    throw new Error("Provide synthetic capacity accounts as a private JSON array.");
+  }
+  assert(Array.isArray(agents) && agents.length === concurrency, "Use one agent per store.");
+  assert(
+    agents.every(
+      (agent) =>
+        agent &&
+        ["username", "password", "seed"].every(
+          (key) => typeof agent[key] === "string" && agent[key].length > 0,
+        ) &&
+        agent.username.startsWith("synthetic-"),
+    ),
+    "Each capacity account needs a synthetic username, password and TOTP seed.",
+  );
+  assert.equal(new Set(agents.map((agent) => agent.username)).size, concurrency);
+
+  const sessions = [];
+  for (const agent of agents) {
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    const page = await context.newPage();
+    await signIn(page, origin, agent);
+    await page.getByRole("link", { name: "Open the queue" }).click();
+    const links = page.locator(".location-list .store-card");
+    assert.equal(await links.count(), 1, "Each capacity agent must have exactly one store.");
+    const target = new URL(await links.first().getAttribute("href"), origin);
     assert.equal(target.origin, origin);
     assert.match(target.pathname, /^\/queue\/\d+\/$/);
+    const cookie = (await context.cookies(origin)).find((item) => item.name === "csrftoken");
+    assert(cookie, "Signed-in session has no CSRF cookie.");
+    sessions.push({ target: target.href, page, context, csrf: cookie.value });
   }
-  const cookie = (await context.cookies(origin)).find((item) => item.name === "csrftoken");
-  assert(cookie, "Signed-in session has no CSRF cookie.");
+  assert.equal(new Set(sessions.map(({ target }) => target)).size, concurrency);
   const times = [];
   let conflicts = 0;
   let completed = 0;
-  async function request(target, form) {
+  async function request({ context, target, csrf }, form) {
     const start = performance.now();
     const response = form
       ? await context.request.post(target, {
           form,
           maxRedirects: 0,
-          headers: { Origin: origin, "X-CSRFToken": cookie.value },
+          headers: { Origin: origin, "X-CSRFToken": csrf },
         })
       : await context.request.get(target, { maxRedirects: 0 });
     times.push(performance.now() - start);
     return response;
   }
-  async function runStore(target, race) {
-    const initial = await request(target);
+  async function runStore(session, race) {
+    const { target, page } = session;
+    const initial = await request(session);
     assert.equal(initial.status(), 200);
     assert.match(await initial.text(), /No active tickets\./);
     await initial.dispose();
-    const added = await request(target, { action: "enqueue" });
+    const added = await request(session, { action: "enqueue" });
     assert.equal(added.status(), 302);
     await added.dispose();
     const claims = await Promise.all(
-      Array.from({ length: race ? 2 : 1 }, () => request(target, { action: "start" })),
+      Array.from({ length: race ? 2 : 1 }, () => request(session, { action: "start" })),
     );
     assert.deepEqual(claims.map((response) => response.status()).sort(), race ? [302, 409] : [302]);
     if (race) conflicts += 1;
     await Promise.all(claims.map((response) => response.dispose()));
-    const active = await request(target);
+    const active = await request(session);
     assert.equal(active.status(), 200);
     const entry = await page.evaluate(
       (html) => {
@@ -74,13 +100,13 @@ async function measureStores(page, context, origin, rounds, concurrency) {
     );
     assert.match(entry || "", /^\d+$/);
     await active.dispose();
-    const finished = await request(target, { action: "finish", entry });
+    const finished = await request(session, { action: "finish", entry });
     assert.equal(finished.status(), 302);
-    const redirect = finished.headers()["location"];
+    const redirect = finished.headers().location;
     assert(redirect);
     assert.equal(new URL(redirect, target).href, target);
     await finished.dispose();
-    const after = await request(target);
+    const after = await request(session);
     assert.equal(after.status(), 200);
     assert.match(await after.text(), /No active tickets\./);
     await after.dispose();
@@ -88,7 +114,9 @@ async function measureStores(page, context, origin, rounds, concurrency) {
   }
   const start = performance.now();
   for (let round = 0; round < rounds; round += 1) {
-    const results = await Promise.allSettled(links.map((target, i) => runStore(target, i === 0)));
+    const results = await Promise.allSettled(
+      sessions.map((session, i) => runStore(session, i === 0)),
+    );
     assert(
       results.every((result) => result.status === "fulfilled"),
       "Synthetic load transaction failed.",
@@ -551,17 +579,6 @@ async function verifyContactDate(page, queueUrl) {
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
-  const username = required("SHIFT_SMOKE_USERNAME");
-  const password = required("SHIFT_SMOKE_PASSWORD");
-  const seed = required("SHIFT_SMOKE_TOTP_SEED");
-  const location = required("SHIFT_SMOKE_LOCATION");
-  const regression = process.env.SHIFT_SMOKE_QUEUE_REGRESSION || "";
-  assert(
-    ["", "focus", "csrf", "lifecycle", "transfer", "diagnostics", "contact-date"].includes(
-      regression,
-    ),
-    "Invalid queue regression mode.",
-  );
   const rounds = Number(process.env.SHIFT_SMOKE_LOAD_ROUNDS || 0);
   const stores = Number(process.env.SHIFT_SMOKE_LOAD_STORES || 2);
   assert(Number.isInteger(rounds) && rounds >= 0 && rounds <= 25, "Invalid synthetic load rounds.");
@@ -571,11 +588,25 @@ async function smoke() {
   );
   const browser = await chromium.launch();
   try {
+    if (rounds) {
+      await measureStores(browser, url.origin, rounds, stores);
+      return;
+    }
+    const username = required("SHIFT_SMOKE_USERNAME");
+    const password = required("SHIFT_SMOKE_PASSWORD");
+    const seed = required("SHIFT_SMOKE_TOTP_SEED");
+    const location = required("SHIFT_SMOKE_LOCATION");
+    const regression = process.env.SHIFT_SMOKE_QUEUE_REGRESSION || "";
+    assert(
+      ["", "focus", "csrf", "lifecycle", "transfer", "diagnostics", "contact-date"].includes(
+        regression,
+      ),
+      "Invalid queue regression mode.",
+    );
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
     const page = await context.newPage();
     await signIn(page, url.origin, { username, password, seed });
     await page.getByRole("link", { name: "Open the queue" }).click();
-    if (rounds) await measureStores(page, context, url.origin, rounds, stores);
     await page
       .locator(".store-card")
       .filter({ has: page.getByText(location, { exact: true }) })

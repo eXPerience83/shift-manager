@@ -20,6 +20,12 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--agent", required=True, help="Existing synthetic staff username.")
+        parser.add_argument(
+            "--additional-agent",
+            action="append",
+            default=[],
+            help="Repeat for each remaining location in the capacity fixture.",
+        )
         parser.add_argument("--coordinator", help="Existing synthetic coordinator username.")
         parser.add_argument(
             "--location-admin", help="Existing synthetic first-store admin username."
@@ -41,7 +47,7 @@ class Command(BaseCommand):
         try:
             validate_timezone(options["timezone"])
             self._seed(
-                options["agent"],
+                [options["agent"], *options["additional_agent"]],
                 options["coordinator"],
                 options["location_admin"],
                 options["locations"],
@@ -58,14 +64,16 @@ class Command(BaseCommand):
         )
 
     @transaction.atomic
-    def _seed(self, agent_name, coordinator_name, admin_name, count, timezone_name):
+    def _seed(self, agent_names, coordinator_name, admin_name, count, timezone_name):
         if not 1 <= count <= 34:
             raise CommandError("Choose between 1 and 34 locations.")
         if Organization.objects.exists():
             raise CommandError("The pilot command requires an empty organization inventory.")
-        names = [name for name in (agent_name, coordinator_name, admin_name) if name is not None]
+        if len(agent_names) not in (1, count):
+            raise CommandError("Supply one agent per store for the capacity fixture.")
+        names = [name for name in (*agent_names, coordinator_name, admin_name) if name is not None]
         if len(set(names)) != len(names):
-            raise CommandError("Use a distinct synthetic identity for each test role.")
+            raise CommandError("Use a distinct synthetic identity for each test account.")
         accounts = {
             user.username: user
             for user in User.objects.filter(
@@ -95,9 +103,11 @@ class Command(BaseCommand):
             for number in range(1, count + 1)
         )
         role = LocationGrant.Role
+        if len(agent_names) == 1:
+            agent_names = agent_names * count
         grants = [
-            LocationGrant(user=accounts[agent_name], location=location, role=role.AGENT)
-            for location in locations
+            LocationGrant(user=accounts[name], location=location, role=role.AGENT)
+            for name, location in zip(agent_names, locations, strict=True)
         ]
         if coordinator_name:
             grants.extend(
