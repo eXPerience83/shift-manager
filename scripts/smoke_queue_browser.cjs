@@ -102,18 +102,22 @@ async function measureStores(browser, origin, rounds, concurrency) {
     await Promise.all(claims.map((response) => response.dispose()));
     const active = await request(session, undefined, detail.href);
     assert.equal(active.status(), 200);
-    const category = await page.evaluate(
+    const { category, revision } = await page.evaluate(
       (html) => {
         const doc = new DOMParser().parseFromString(html, "text/html");
-        return doc.querySelector(
-          '[data-visit-form] select[name="category"] option[value]:not([value=""])',
-        )?.value;
+        return {
+          category: doc.querySelector(
+            '[data-visit-form] select[name="category"] option[value]:not([value=""])',
+          )?.value,
+          revision: doc.querySelector('[data-visit-form] input[name="revision"]')?.value,
+        };
       },
       await active.text(),
     );
     assert.match(category || "", /^\d+$/);
+    assert.match(revision || "", /^[a-f0-9]{64}$/);
     await active.dispose();
-    const finished = await request(session, { category }, detail.href);
+    const finished = await request(session, { category, revision }, detail.href);
     assert.equal(finished.status(), 302);
     const redirect = finished.headers().location;
     assert(redirect);
@@ -576,6 +580,42 @@ async function verifyDiagnostics(page, context) {
   assert(await add.isEnabled());
 }
 
+async function verifyVisitDraft(page, context) {
+  await createTicket(page);
+  await page.getByRole("button", { name: "Call next" }).click();
+  const notes = page.getByLabel("Notes");
+  await notes.click();
+  const draft = "Fictional active visit draft";
+  await notes.fill(draft);
+  const closeUrl = page.url();
+  const leaving = page.waitForEvent("dialog").then(async (dialog) => {
+    assert.equal(dialog.type(), "beforeunload");
+    await dialog.dismiss();
+  });
+  const click = page.getByRole("link", { name: "Back to queue" }).click();
+  await Promise.all([leaving, click]);
+  assert.equal(page.url(), closeUrl);
+  assert.equal(await notes.inputValue(), draft);
+  const other = await context.newPage();
+  try {
+    await other.goto(closeUrl);
+    const stale = await other.locator("[data-visit-form]").evaluate((form) => [
+      ...new FormData(form),
+    ]);
+    await finishVisit(page);
+    const result = await other.evaluate(async (fields) => {
+      const response = await fetch(window.location.href, {
+        method: "POST",
+        body: new URLSearchParams(fields),
+      });
+      return response.status;
+    }, stale);
+    assert.equal(result, 409);
+  } finally {
+    await other.close();
+  }
+}
+
 async function verifyContactDate(page, queueUrl) {
   await createTicket(page);
   await page.getByRole("button", { name: "Call next" }).click();
@@ -625,7 +665,7 @@ async function smoke() {
     const location = required("SHIFT_SMOKE_LOCATION");
     const regression = process.env.SHIFT_SMOKE_QUEUE_REGRESSION || "";
     assert(
-      ["", "focus", "csrf", "lifecycle", "transfer", "diagnostics", "contact-date"].includes(
+      ["", "focus", "csrf", "lifecycle", "transfer", "diagnostics", "contact-date", "draft"].includes(
         regression,
       ),
       "Invalid queue regression mode.",
@@ -681,6 +721,7 @@ async function smoke() {
     if (regression === "transfer") await verifyTransfer(browser, page, queueUrl);
     if (regression === "diagnostics") await verifyDiagnostics(page, context);
     if (regression === "contact-date") await verifyContactDate(page, queueUrl);
+    if (regression === "draft") await verifyVisitDraft(page, context);
     if (regression === "csrf") {
       await verifySameUserReauthentication(page, queueUrl, {
         username,

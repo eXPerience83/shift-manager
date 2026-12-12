@@ -21,3 +21,14 @@ Esta guía se usa en la validación del MVP con datos ficticios.
 - Abre **Mis intervenciones finalizadas** para revisar tus atenciones. El filtro de pendientes incluye las tareas sin fecha. En **Mi agenda de seguimientos** puedes navegar por semanas. Abre una intervención para cambiar la fecha o marcar el seguimiento como resuelto. Si una tarea antigua carece de datos suficientes, ábrela desde el historial para resolverla.
 - Antes de contactar, verifica la autorización vigente para ese canal y finalidad por el procedimiento aprobado. El estado pendiente indica que queda una tarea por revisar.
 - Si tienes autorización de exportación, selecciona el día de cierre y usa **Exportar mis atenciones finalizadas**. Guarda el archivo solo en el destino autorizado. Si tu organización oculta el motivo tras finalizar, el historial y los CSV lo omiten. Los totales autorizados siguen disponibles sin desglose de motivo. Para una solicitud de acceso, rectificación o supresión, utiliza el canal de privacidad designado.
+
+
+### Unsaved visit details
+
+Keep the active visit form open while editing. If you have unsaved changes,
+the browser can warn before navigation or reload. Changes remain in the open
+form and are returned after correctable validation errors. The application
+cannot recover unsaved input after the tab is closed or the page is reloaded.
+
+If another tab completed the intervention or your access or field permissions
+changed, return to the queue and reopen the current intervention.

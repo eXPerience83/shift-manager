@@ -1,5 +1,6 @@
 """Capture optional visit data separately from the authorized queue workflow."""
 
+from json import dumps
 from zoneinfo import ZoneInfo
 
 from django import forms
@@ -12,6 +13,7 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.debug import SafeExceptionReporterFilter
@@ -247,6 +249,23 @@ def close_with_details(request, location_id, entry_id, interaction_id):
         return HttpResponse(_("The visit could not be saved. Try again."), status=503)
 
 
+def _completion_revision(request, active, organization, details):
+    values = [
+        request.session.session_key,
+        request.user.pk,
+        active.pk,
+        active.entry.service_category_id,
+        sorted(organization.hidden_visit_fields),
+        tuple(getattr(details, name) for name in ("pk", "privacy", *VISIT_PERSONAL_FIELDS))
+        if details is not None
+        else None,
+    ]
+    # Only the keyed digest leaves the server, never the existing personal values.
+    return salted_hmac(
+        "queue.visit-completion", dumps(values, default=str), algorithm="sha256"
+    ).hexdigest()
+
+
 @transaction.atomic
 def _close_with_details(request, location_id, entry_id, interaction_id):
     writing = request.method == "POST"
@@ -287,6 +306,17 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
     if writing:
         organizations = organizations.select_for_update(no_key=True)
     organization = organizations.get(pk=store.organization_id)
+    revision = _completion_revision(request, active, organization, details)
+    if writing and not constant_time_compare(revision, request.POST.get("revision", "")):
+        return render(
+            request,
+            "queue/visit_detail_form.html",
+            {
+                "store": store,
+                "problem": _("This form is out of date. Reopen the active visit to continue."),
+            },
+            status=409,
+        )
     form = VisitForm(
         request.POST if writing else None,
         instance=None if protected else details,
@@ -325,6 +355,7 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             "store": store,
             "ticket": active.entry,
             "form": form,
+            "revision": revision,
             "language_return_url": reverse(
                 "close-visit-details", args=[location_id, entry_id, interaction_id]
             ),
