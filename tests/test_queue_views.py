@@ -78,7 +78,13 @@ def test_queue_reads_and_transitions_are_guarded(signed_agent):
     category = ServiceCategory.objects.create(
         organization=store.organization, name="Synthetic reason"
     )
-    assert client.post(legacy.url, {"category": category.pk}, secure=True).status_code == 302
+    revision = client.get(legacy.url, secure=True).context["revision"]
+    assert (
+        client.post(
+            legacy.url, {"category": category.pk, "revision": revision}, secure=True
+        ).status_code
+        == 302
+    )
     assert b"No active tickets" in client.get(path, secure=True).content
 
     grant.delete()
@@ -129,8 +135,14 @@ def test_claim_opens_existing_private_details_without_requiring_data(signed_agen
         assert client.post(path, command, secure=True).status_code == 409
         assert Interaction.objects.filter(agent=actor).count() == 1
     assert page.context["form"]["category"].value() == reason.pk
-    assert client.post(detail_path, {}, secure=True).status_code == 400
-    assert client.post(detail_path, {"category": reason.pk}, secure=True).status_code == 302
+    revision = page.context["revision"]
+    assert client.post(detail_path, {"revision": revision}, secure=True).status_code == 400
+    assert (
+        client.post(
+            detail_path, {"category": reason.pk, "revision": revision}, secure=True
+        ).status_code
+        == 302
+    )
     interaction.refresh_from_db()
     assert interaction.ended_at is not None
     assert not VisitDetails.objects.exists()

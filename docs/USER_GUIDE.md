@@ -27,12 +27,13 @@ El informe de tienda cuenta por separado las visitas completadas que empezaron
 sin turno mientras había clientes esperando. La espera media mantiene el
 conjunto de visitas completadas, incluidas las atenciones inmediatas.
 
-### Unsaved visit details
+### Datos de atención sin guardar
 
-Keep the active visit form open while editing. If you have unsaved changes,
-the browser can warn before navigation or reload. Changes remain in the open
-form and are returned after correctable validation errors. The application
-cannot recover unsaved input after the tab is closed or the page is reloaded.
+Mantén abierta la ficha mientras editas. Si hay cambios sin guardar, el
+navegador puede avisarte antes de salir o recargar. Los cambios se mantienen
+en la ficha abierta y se muestran de nuevo si hay errores de validación.
+La aplicación no recupera cambios sin guardar tras cerrar la pestaña o
+recargar la página.
 
-If another tab completed the intervention or your access or field permissions
-changed, return to the queue and reopen the current intervention.
+Si se cerró la atención desde otra pestaña o cambiaron tus permisos de acceso
+o de campos, vuelve a la cola y abre la atención activa.
