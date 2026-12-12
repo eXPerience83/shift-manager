@@ -254,14 +254,13 @@ def _correction(details, proposed):
             setattr(details, field, value)
         if "phone" in proposed and details.phone:
             details.phone = normalize_phone(details.phone)
-        if (
-            {"document_type", "document_number"}.intersection(proposed)
-            and details.document_type
-            and details.document_number
-        ):
-            number = normalize_document(details.document_type, details.document_number)
-            if "document_number" in proposed:
-                details.document_number = number
+        if details.document_number and {"document_type", "document_number"}.intersection(proposed):
+            if not details.document_type and "document_number" in proposed:
+                raise ValueError
+            if details.document_type:
+                number = normalize_document(details.document_type, details.document_number)
+                if "document_number" in proposed:
+                    details.document_number = number
         details.full_clean(exclude={"entry", "privacy"}, validate_unique=False)
     except ValidationError, ValueError:
         raise privacy_journal.JournalError(

@@ -707,12 +707,19 @@ def test_finish_validates_each_supplied_identifier_and_keeps_invalid_values(scen
     assert visit.details.next_contact is None
 
     history = reverse("my-visits", args=[store.pk])
-    for term in ("+44 7700 900123", "00 44 7700 900123"):
+    for term in (
+        "+44 7700 900123",
+        "00 44 7700 900123",
+        "+44 7700 900",
+        "7700 900",
+        "7700900",
+        "00 44 77",
+    ):
         result = client.post(history, {"customer": term}, secure=True)
         assert [row.pk for row in result.context["page"]] == [current.pk]
 
     organization = store.organization
     organization.hidden_visit_fields = ["phone"]
     organization.save(update_fields=["hidden_visit_fields"])
-    hidden = client.post(history, {"customer": "00 44 7700 900123"}, secure=True)
+    hidden = client.post(history, {"customer": "00 44 77"}, secure=True)
     assert list(hidden.context["page"]) == []

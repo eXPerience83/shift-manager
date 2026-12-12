@@ -12,6 +12,7 @@ DNI_LETTERS = "TRWAGMYFPDXBNJZSQVHLCKE"
 NIE_PREFIXES = {"X": "0", "Y": "1", "Z": "2"}
 COMPANY_LETTERS = "JABCDEFGHI"
 FOREIGN_DOCUMENT_TYPES = (DocumentType.PASSPORT, DocumentType.FOREIGN_ID, DocumentType.OTHER)
+PHONE_TEXT = re.compile(r"\+?[0-9 ().-]+")
 DOCUMENT_SEPARATOR_CHARACTERS = " ./’'-"
 
 
@@ -19,7 +20,7 @@ def normalize_phone(value):
     """Preserve national numbers and normalize international + and 00 prefixes."""
     if not value:
         return ""
-    if not re.fullmatch(r"\+?[0-9 ().-]+", value):
+    if not PHONE_TEXT.fullmatch(value):
         raise ValidationError(_("Enter a valid telephone number."))
     digits = "".join(char for char in value if char.isdecimal())
     international = value.startswith("+") or digits.startswith("00")
@@ -32,6 +33,18 @@ def normalize_phone(value):
     ):
         raise ValidationError(_("Enter a valid telephone number."))
     return f"+{digits}" if international else digits
+
+
+def phone_search_fragment(value):
+    """Match formatted fragments without imposing a complete number's length."""
+    if not PHONE_TEXT.fullmatch(value):
+        return ""
+    digits = "".join(char for char in value if char.isdecimal())
+    if not value.startswith("+") and digits.startswith("00") and len(digits) >= 4:
+        return "+" + digits[2:]
+    if len(digits) < 2:
+        return ""
+    return "+" + digits if value.startswith("+") else digits
 
 
 def _spanish_personal_identifier(kind, value):

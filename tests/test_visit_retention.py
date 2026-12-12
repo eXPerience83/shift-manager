@@ -408,9 +408,15 @@ def test_postgresql_personal_operations_wait_for_erasure(settings, journal, monk
 
 @pytest.mark.django_db
 def test_rectification_validates_new_identifiers_without_rewriting_history():
-    details = VisitDetails(document_type="dni", document_number="00000000X")
     from shift_manager.queue.retention import _correction
 
+    blank = VisitDetails()
+    with pytest.raises(privacy_journal.JournalError, match="invalid values"):
+        _correction(blank, {"document_number": "FICT-42"})
+    assert _correction(VisitDetails(document_number="FICT-42"), {"document_number": ""}) == {
+        "document_number": ""
+    }
+    details = VisitDetails(document_type="dni", document_number="00000000X")
     assert _correction(details, {"notes": "Fictional correction"}) == {
         "notes": "Fictional correction"
     }
