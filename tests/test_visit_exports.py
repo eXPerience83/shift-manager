@@ -35,10 +35,10 @@ def test_export_scopes_restrictions_and_reviewed_consultation(settings):
     agent = User.objects.create_user(username="synthetic-agent")
     peer = User.objects.create_user(username="synthetic-peer")
     cross_org = User.objects.create_user(username="synthetic-foreign")
+    sibling = User.objects.create_user(username="synthetic-sibling")
     for store, user in [
         (first, agent),
-        (second, agent),
-        (outside, agent),
+        (second, sibling),
         (first, peer),
         (outside, cross_org),
     ]:
@@ -99,6 +99,10 @@ def test_export_scopes_restrictions_and_reviewed_consultation(settings):
         ).status_code
         == 400
     )
+    sibling_client = sign_in(sibling)
+    outside_client = sign_in(cross_org)
+    sibling_url = reverse("export-my-visits", args=[second.pk])
+    outside_url = reverse("export-my-visits", args=[outside.pk])
     for restriction in (
         {"scope": "organization"},
         {"scope": "location", "location": first.pk},
@@ -107,19 +111,17 @@ def test_export_scopes_restrictions_and_reviewed_consultation(settings):
         assert operator.post(settings_url, restriction, secure=True).status_code == 302
         assert client.post(url, day, secure=True).status_code == 403
         assert b"FICTIONAL-1" in client.get(individual, secure=True).content
+        assert sibling_client.post(sibling_url, day, secure=True).status_code == 403
+        assert outside_client.post(outside_url, day, secure=True).status_code == 200
 
     org_deny = VisitExportRestriction.objects.get(organization=parent, location=None, user=None)
     lift = reverse("lift-export-restriction", args=[parent.pk, org_deny.pk])
     assert operator.post(lift, secure=True).status_code == 302
     assert client.post(url, day, secure=True).status_code == 403  # store + user restriction remain
-    assert (
-        client.post(reverse("export-my-visits", args=[second.pk]), day, secure=True).status_code
-        == 403
-    )
-    assert (
-        client.post(reverse("export-my-visits", args=[outside.pk]), day, secure=True).status_code
-        == 200
-    )
+    assert client.post(sibling_url, day, secure=True).status_code == 403
+    assert client.post(outside_url, day, secure=True).status_code == 403
+    assert sibling_client.post(sibling_url, day, secure=True).status_code == 200
+    assert outside_client.post(outside_url, day, secure=True).status_code == 200
     org_deny.refresh_from_db()
     assert org_deny.lifted_by == root and org_deny.lifted_at is not None
 
