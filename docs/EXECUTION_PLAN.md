@@ -1,0 +1,107 @@
+# Assignment cards
+
+[Roadmap](ROADMAP.md) sets priority and sequence. [Architecture](ARCHITECTURE.md) defines invariants and pending P decisions. [UI specifications](UI_UX.md) supply visual gates. [Handoff](HANDOFF.md) records PR status and blockers. Rows below are scope and acceptance contracts, not authorization or a second schedule.
+
+## Common conditions
+
+For each ID start by checking the named issue, dependencies, exact main and existing PR. Reproduce the named risk with a targeted regression or collect baseline evidence. Reuse the indicated components. Exclude unrelated features and changes to privileges. S is localized, M spans related surfaces and L needs staged review. F sizes cover feasibility only. Suffixes are internal deliveries. Record evidence-only results in the owning issue.
+
+No migration assumed for presentation, checks or studies. For new persistent data, settings or constraints document schema delta, compatibility, conflict preflight, upgrade, restore and rollback before approval. Test both authorized and denied paths, direct writes, errors and relevant concurrent operations. Require independent domain review for security, privacy, authorization, migrations, CI and other material risks, UX review for user journeys and provenance review for assets and builds.
+
+Update affected guides with integrated behavior. Follow [review rules](../AGENTS.md), including applicable CodeRabbit review, Bootstrap, Container, Python audit and Opengrep. Record exact base/head, resolve threads, recheck compatibility and require all applicable gates before authorized guarded squash. Skips and cancellations remain visible. No automerge. Publication and deployment require separate approval.
+
+| ID | Owners | Prerequisites | Size | Scope, checks and required outcome |
+|---|---|---|---|---|
+| P00 | #7/#140/#109/#117 | Owner approval | M | #189 only. Reconcile the five linked documents and issue bodies. Verify 55 assignments, 27 decisions, 25 findings, seven risks, 16 layouts, links and historical continuity. Stop for review. |
+| S01 | #8 | P00 | M | #184 accounts/recovery.py, restore tests and VISIT_PRIVACY. Require independent recovery review of reference compatibility, rollback and revocation. Keep enrollment and commercial grants separate. |
+| W01 | #7 | P00 | M | Refresh #174 on current main. Check packaged-content revision changes only with relevant bytes, public asset allowlist, installed upgrade, offline denial and rollback. Preserve scripts/smoke_queue_browser.cjs before A01. Branding belongs to C09. |
+| T01 | #3 | Native eligibility | S | #178. Observe Renovate discovery, eligibility, grouping and regeneration for both uv references. Verify Dockerfile and pyproject parity under #179, lock and provenance. Never hand-edit the bot branch. |
+| T02 | #3 | Artifact maturity | S | #185. Verify validator workflow digest, provenance, age and strict validation on refreshed base. Review CI tooling independently. Keep #171 separate. |
+| A01 | #140 | W01 | L | Reuse #186 for global exclusivity and automatic form opening. Review conditional unique index migration, rollback, claims and transfers on PostgreSQL. Reserve changed immediate semantics for A06. |
+| A02 | #140/#8 | A01 | M | Share accounts/sessions.py eligibility between transfer_recipients, transfer_service and snapshots. Test optional and required MFA, mixed roles, inactive or unusable accounts, grant revocation and occupancy races. |
+| A03 | #140/#13 | A02, P03 | L | Unify catalog, form and completion service. Reject legacy bypass, preserve active service on journal failure and test transactional validation. Review schema compatibility and P04 before check rules. |
+| A04 | #109/#14/#8 | S01, A03 | L | Preflight and constrain commercial grants. Reconcile fixtures, account administration, invitations, CLI, imports, reassignment, races and restore. Verify access denial and continuity before and after transfer. |
+| A05 | #140/#13 | A03 | M | Protect form memory and submit revision. Test two tabs, device handover, duplicate sends, invalid input, polling, navigation, logout and ownership loss. Persistent drafts excluded. |
+| A06 | #117/#108 | A01–A03 | L | Reuse queue/service.py, wait.html, forms, snapshot, events and reports. Test explicit creation, atomic immediate start and recovery clocks. Migrate provenance if required. Arrival name belongs to C05. |
+| B01 | #7 | A04, P01 | M | Centralize shell navigation using existing authorization. Verify four roles, mixed accounts and zero extra choices for one store. |
+| B02 | #7/#117 | B01, A06, P02 | M | Queue and polling W-01–W-04 and W-08. Test primary viewport, tablet wrapping, focus, second session updates, duplicate submit and independent FIFO. |
+| B03 | #7/#140 | B01, A03, A05 | M | Form W-05–W-07. Verify one-tap valid finish, virtual keyboard, offscreen errors and dirty input retention. |
+| B04 | #111/#108/#7 | B01 | M | Reuse agenda.py, follow_up.py, reports.py and exports.py for W-09–W-11. Verify weekly views, pending title, counters, filter return and named export scope. Reserve search position for C04. |
+| B05 | #7 | B02–B04 | M | Run UI matrix for ES/EN, six palettes and three modes. Include MFA, empty states, errors, PWA, CSV, privacy and missing optional selectors. |
+| B06 | #142/#7 | W01 | M | Expose packaged version, actual revision and channel in minimal About. Verify against build provenance and explicitly identify unverifiable local builds. Review build boundary. |
+| B07 | #14/#7 | A01–A06, B01–B06 | M | Record DEMO 1 criteria below by SHA and artifact. Distinguish emulation, automation and physical acceptance. |
+| C01 | #13 | A03 | L | Centralize effective field policy then apply across query and presentation. Test hidden-field inference and exports. Preserve installed defaults and migrate only persisted changes. |
+| C02 | #140 | C01 | M | Migrate optional organization company catalog and historical labels. Test deactivation, blank vs unknown and reason independence. Start with manual selection. |
+| C03 | #108 | C01, A04, A06 | L | Reconcile personal history and transfer metrics then apply policy to ranges, translations and CSV under revocation. Only company dimension depends on C02. |
+| C04 | #111 | C01, B04 | M | Extend bounded paginated search across Agenda, Pending and history. Verify note-only matches, permitted identifiers and safe return context. Measure before indexing. |
+| C05 | #117/#13 | A06, C01, P07 | L | Define protected arrival storage and expiry before extending the same creation form. Test permissions, cancellation, absence, recovery, erasure and restore. Exclude public display. |
+| C06 | #111/#13 | C04, P08 | L | Model standalone follow-ups with an independent lifecycle. Verify required identifier and next action, optional name, date only for scheduling and zero artificial visits. |
+| C07 | #109 | A04 | M | Exercise team UI W-12, one-use invitation, scope changes, accurate MFA instructions and emergency access without increasing grants. |
+| C08 | #108 | B01, C03 | M | Use scoped summaries in W-13. Verify store drill-down denial and measure query count over representative stores. |
+| C09 | #110 | W01, B06, P09–P11 | L | Separate identity settings from file processing. Test limits, real decoding, normalization, proportions, preview, reset, favicon and installed PWA upgrade. Exclude active uploads and remote assets. |
+| C10 | #9/#7/#142 | B06, exact evidence | M | W-16. Verify local installed license, notices, attribution, repository and applicable corresponding sources against packaged inventory. Reuse existing generation. |
+| C11 | #14 | B07, approved C scope | M | Record DEMO 2 regression, guide accuracy, physical checks and owner disposition. Distinguish deferred features. |
+| D01 | #111/#142 | Architecture review | M | Static capability catalog in existing shell and domains. Test omitted, forbidden, inactive and incompatible features on direct routes, jobs and exports. No dynamic loading. |
+| D02 | #111 | D01 | L | Keep existing Agenda enabled on upgrade. Test disabled writes, restricted resolution, rights, exports, reminder suppression, retention and reactivation without loss. |
+| D03 | #142/#110 | D01 | M | W-15 and About. Test actual revision, dependencies, unavailable reasons, audited changes and denial of forbidden activation. |
+| D04 | #144 | D01 policy for activation | L | Separate transport settings from transactional enablement. Verify protected secrets, transport failures, dependent shutdown and independent emergency recovery. |
+| D05 | #144/#108 | D04, C03, verified recipients, P12 | M | Use lightweight periodic scheduling. Verify separate opt-in, authorization at send, minimization, duplicate prevention and redacted traces. |
+| E01 | #145/#8 | Security review | L | Check MFA enrollment, QR lifecycle, session limits, revocation and emergency access including last administrator and optional-factor password changes. |
+| E02 | #146 | D04, E01 | L | Verify professional email and password reset with expiry, one use, MFA preservation, revocation and mail failure. |
+| E03 | #13 | Approved lifecycle | L | Exercise rights, retention, restriction, erasure and protected replay across every admitted entity. Check restored deletions. |
+| E04 | #10 | Reviewed rules | M | Check pinned Opengrep safe and unsafe fixtures and least-privilege SARIF boundaries. Keep CodeQL on hold. |
+| E05 | #148 | Representative baseline | M–L | Measure queries, locks, memory and latency first. Change only evidenced bottlenecks or duplication and repeat measurements. |
+| E06 | #141 | Representative schema | M | Measure PostgreSQL growth, indexes, TOAST, compression, autovacuum, backup and restore before proposing tuning. |
+| E07 | #142 | Isolated rehearsal, P14 for acceptance | L | Verify staging, channel identity, encrypted off-host backup, independent journal and keys, fresh restore and migration-compatible rollback. |
+| E08 | #14/#16 | P15, P16 for startup | M | Validate bounded diagnostics, physical devices, network and representative load in authorized isolation. Separate sessions and locations. |
+| E09 | #9/#150/#171 | Exact candidate | M–L | Reconcile rights, SBOM, vulnerabilities, notices, sources and Debian discovery. Require real native Python evidence and separate admission decisions. |
+| E10 | #107/#1 | Authorized installation rehearsal | L | Validate fresh-server runbook, least privilege, ownership, governance and maintenance continuity. Record gaps before any production decision. |
+| E11 | #142/#107 | Applicable E01–E10, P13 | M | Assess exact Stable candidate, recovery proof, open risks and explicit owner decision. P17 before delivery or real data. No automatic release. |
+| F01 | #143 | Approved study | S | Professional profiles. Demonstrate historical reporting without coupling titles to permissions or reasons. |
+| F02 | #177 | Reviewed complete catalog | S | Evaluate Valencian, Catalan, Basque and Galician independently. Test complete journeys. Aranese remains outside current scope. |
+| F03 | #108 | C03, proven need | S | Validate advanced metrics against reconciled report definitions and visibility. |
+| F04 | #118 | Publication consent | S | Assess independent professional contact, WhatsApp and review QR controls including third-party exposure. |
+| F05 | #112 | Public boundary review | S | Assess minimal external display with separate identity and no customer names. |
+| F06 | #112 | A06, abuse review | S | Assess isolated self-ticketing with mandatory category and abuse controls. |
+| F07 | #12 | Approved booking model | S | Assess external appointment isolation, concurrency and public access separately from internal Agenda. |
+| F08 | #111/#12 | Privacy review | S | Assess calendar synchronization, permissions, revocation and conflict handling. |
+| F09 | #107 | Operator authorization | S | Assess separately excludable Tor and Tailscale infrastructure. No automated web ingress changes. |
+| F10 | #142 | Demonstrated need | S | Assess independent updates only with provenance, compatibility matrix, migrations, atomic recovery and rollback. |
+
+## Additional acceptance cases
+
+### S01 · protected restore
+
+Require v2 for fresh recovery. Verify strictest idle and absolute limits across archive, current policy and defaults with each independently stricter. Reject missing or invalid values, new v1 references, identity or digest mismatch and incompatible schemas. Accept a legitimate historical receipt retry idempotently. Invalidate old sessions and trusted devices, preserve revocations and emergency MFA. Extend compatibility tests with A01 and A04.
+
+### A01 · keep #186 focused
+
+1. Coordinate historical accounts and queue states. Ensure restoration from the first schema change and discard an isolated test database on failed cleanup. Run the cross-store race and migration separately on clean PostgreSQL, then CI order, reversed order, full suite and repeated independent connections.
+2. Inspect queue migration 0008 against the actual graph. Check installed index column, open-intervention predicate, uniqueness and validity before and after migration, rollback and restore. Race same and distinct entries across locations, transfer vs claim, direct writes, two devices and double clicks. Require one admissible result and no lost history.
+3. Verify automatic opening for each supported start and creation while busy. Keep A06 semantics, A03 closure and A04 grants separate. Recheck smoke overlap after W01.
+
+### A02–A06 · operator regression
+
+- A02 must preserve one visit and all interventions through A → B → A. Reject a busy recipient or concurrent loss of eligibility.
+- A03.1 tests the last usable category, concurrent deactivation and old configuration in queue/catalog.py. A03.2 checks preselection, changes, journal rollback and obsolete direct submissions in details, views and service. A03.3 tests phone, supported document and email independently and together, hidden fields, Unicode 500/501 at browser and server, dated and undated tasks, invalid data preservation and completion without personal data.
+- A04.1 adapts seed_pilot, smoke and capacity fixtures to distinct agents per store. Audit bulk provisioning and restore. A04.2 adds conditional LocationGrant uniqueness and audited reassignment. Test coordinator and administrative independence, pending-work refusal, concurrent grants, revoked access and incompatible recovery. C03 owns historical reporting.
+- A05 tests session loss with active work, re-entry and stale submission after transfer. Verify automatic updates leave dirty controls intact. Never promise recovery of unsaved input after a forced reload.
+- A06.1 rejects stale uncategorized requests and resets explicit selection after success. A06.2 regression F22 starts immediate service with three waiting entries and two free agents. Verify unchanged queue, provenance, form opening, second start denial and other agent FIFO. Repeat with concurrency, category withdrawal and intervention failure. Require total rollback. A06.3 exercises absence, tail recovery and cancellation. Display current wait since re-entry separately from original wait and service duration. F22 is a regression case only.
+
+### B07 · DEMO 1
+
+Pass the A contracts and B matrix on an identified synthetic candidate. Record four roles, multi-user PostgreSQL, accessible first viewport, direct Agenda and Pending, Reports history, tablet wrapping, themes, ES/EN, PWA update scope, exact CI, generic visuals, limitations and owner acceptance. Mark partial outcomes explicitly.
+
+### C · product regression
+
+- C01.1 evaluates organization, store, role, owner, field, policy, privacy status, restriction and retention. C01.2 applies that result before every match, sort, count and export.
+- C03.1 tests one visit transferred A → B and closed by B. Expect two interventions, one outgoing transfer by A, one closure by B and one unique completed store visit. Use local intervention end day. Test midnight, time changes, recovery and relocation. Separate immediate starts with wait and exclude artificial waits from queue averages. C03.2 reconciles localized CSV with authorized UI, including hidden fields and revocation.
+- C04 searches a synthetic note containing the sole occurrence of iPhone. Only authorized readers match. Verify counts, exports, URLs, logs, caches and filter return. Preserve name, phone and DNI/NIE/CIF search, weekly agenda, overdue, today, upcoming, undated, rescheduling and resolution.
+- C05.1 covers expiry, rights and journal reconciliation before C05.2 adds protected display. C06 uses a valid phone or document and meaningful note, subject to independent approval.
+- C11 repeats B07 and verifies applicable C01–C10 outcomes including cross-store denial, transfer reconciliation, reversible identity, guides, installation and physical PWA update. Document pending approvals and require owner review of exact scope.
+
+### D–F · release and evolution
+
+Keep one runtime, lock and update path. D04 transport preparation can proceed independently of activation. Disable dependent mail features safely. E01 tests one-use invitation, private TOTP QR hidden after verified enrollment, sensitive reauthentication, recovery codes, trusted devices up to 30 days and actual idle/absolute constraints against the eight-hour cookie. E03 verifies restriction and deletion after replay. E09 retains strict artifact admission even during synthetic development.
+
+Use the [operations map](HANDOFF.md#operations-map) before installation planning. Measure CPU, memory, disk, p95, errors, locks, growth, backup and recovery times with independent users, realistic polling and 30–34 synthetic locations. Verify no data loss, double assignment or cross-store disclosure. For E10 document clean Ubuntu/Linux, users and least privilege, SSH, firewall, DNS, certificates, HTTPS, Docker and Compose, external secrets, private PostgreSQL, explicit migrations, health, persistence and restart checks. For E07 verify loss of the original server, independent key custody, restored revocation and no resurrection of erased records. Compare measured recovery against approved objectives. Keep OS patching separate from application updates. Test alerts, encrypted copies independent of snapshots, journal replay, rollback and clean rebuild. Retain Main/Edge, Beta, Stable and rollback candidates subject to historical obligations. Future studies require owner review before schema, public API or infrastructure work.

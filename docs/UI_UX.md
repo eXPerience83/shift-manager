@@ -1,0 +1,682 @@
+# Operational interface proposals · #7
+
+All sixteen generic layouts await visual approval (P01/P02). Spanish reference copy uses fictional examples. Apply [authorization and privacy](ARCHITECTURE.md) before rendering each row, action or aggregate. Menu examples grant no new rights. Gate arrival names on C05, note search on C04 and optional features on their own approval. See [B01–B07](EXECUTION_PLAN.md).
+
+| ES | EN |
+|---|---|
+| Turnos · Agenda · Pendientes · Informes | Queue · Agenda · Pending follow-ups · Reports |
+| Gestión de turnos | Queue management |
+| Llamar siguiente · Crear turno · Atender sin turno | Call next · Create ticket · Serve without ticket |
+| Continuar atención · Transferir · Finalizar | Resume service · Transfer · Finish |
+| Espera · Duración de atención | Wait · Service duration |
+
+Reuse local CSS, server-rendered forms and lightweight scripts. Keep focus and dirty inputs stable during polling. Announce stale or disconnected state and recovery without replacing the form. Adapt rows to stacked labeled fields on narrow layouts. Give icon actions accessible names.
+
+## Dirección visual recomendada
+
+Mantener una interfaz compacta, con identidad genérica y estructura consistente entre roles.
+
+Los objetivos son reducir desplazamientos, localizar rápidamente la atención activa, minimizar acciones repetitivas y presentar claramente el estado operativo.
+
+### Elementos que desaparecen
+
+- Turno rápido como flujo independiente.
+- Creación detallada como segundo flujo.
+- Botones individuales por categoría.
+- Finalización directa alternativa.
+- «Finalizar con datos».
+- «Operativa diaria».
+- «Operativa de tienda».
+- Cabeceras repetidas sin información adicional.
+- Selección de una única tienda comercial después del acceso.
+- Acciones de exportación ambiguas respecto al listado visible.
+
+### Elementos que adquieren protagonismo
+
+- Atención activa.
+- Llamar siguiente.
+- Crear turno.
+- Atender sin turno.
+- Categoría.
+- Tiempo de espera.
+- Agenda.
+- Pendientes.
+- Informes.
+- Estado de conexión y sincronización cuando requiera atención.
+
+El descriptor funcional será **Gestión de turnos**, localizado y separado del nombre configurable de la aplicación.
+
+## Sistema visual
+
+| Elemento | Especificación |
+|---|---|
+| Tipografía | Familia local del sistema existente |
+| Texto ordinario | 16 px |
+| Texto secundario | 14 px |
+| Metadatos | 13 px mínimo objetivo |
+| Título móvil | 22–24 px |
+| Título escritorio | 26–28 px |
+| Título de sección | 17–18 px |
+| Número de turno destacado | 32–40 px |
+| Interlineado | 1,4–1,5 |
+| Espaciado | 4, 8, 12, 16, 24 y 32 px |
+| Márgenes móviles | 12–16 px |
+| Márgenes escritorio | 20–24 px |
+| Radio de componentes | 8–12 px |
+| Altura táctil objetivo | 44–48 px |
+| Navegación lateral | 208–224 px, plegable |
+
+Mantener preferentemente medidas relativas para texto y dimensiones sensibles al zoom.
+
+### Paletas actuales
+
+| Paleta | Acento claro | Acento oscuro |
+|---|---|---|
+| Verde | `#14583E` | `#A7E0B7` |
+| Azul | `#174B85` | `#A7D0FF` |
+| Naranja | `#873D10` | `#FFBA84` |
+| Violeta | `#61408C` | `#DFC4FF` |
+| Turquesa | `#12605E` | `#94E4DB` |
+| Grafito | `#424C59` | `#D5DCE7` |
+
+Mantener los modos sistema, claro y oscuro.
+
+La propuesta visual inicial empleará verde genérico. La aceptación definitiva de la dirección visual y paleta corresponde al propietario.
+
+### Jerarquía de botones
+
+| Nivel | Aplicación |
+|---|---|
+| Primario | Llamar siguiente, continuar atención o finalizar |
+| Secundario | Crear turno, atender sin turno, transferir |
+| Terciario | Filtros, navegación contextual, acciones auxiliares |
+| Destructivo | Cancelación, retirada de acceso y acciones irreversibles |
+| Inhabilitado | Operación temporalmente imposible, con causa comprensible |
+
+## Navegación por rol
+
+| Rol | Navegación principal |
+|---|---|
+| Comercial | Turnos · Agenda · Pendientes · Informes |
+| Administrador de tienda | Turnos · Equipo · Agenda · Informes · Gestión |
+| Coordinador | Tiendas · Resumen · Informes · Agenda autorizada |
+| Superadministrador | Resumen · Organizaciones · Usuarios · Configuración |
+
+La superadministración agrupará las siguientes secciones:
+
+- Organizaciones y tiendas.
+- Usuarios y permisos.
+- Categorías y compañías.
+- Capacidades.
+- Apariencia.
+- Privacidad.
+- Seguridad y MFA.
+- Sesiones.
+- Idiomas.
+- Sistema y Acerca de.
+
+Las cuentas con varios roles conservarán un selector de ámbito cuando sea necesario. Cada modo operativo aplicará sus permisos específicos.
+
+---
+
+Los datos siguientes son ficticios.
+
+## W-01. Comercial libre con cola vacía
+
+Móvil 390 × 844.
+
+```text
+┌─────────────────────────────────────┐
+│ Shift Manager                Ana ▾  │
+│ Tienda Centro                       │
+├─────────────────────────────────────┤
+│ Turnos                              │
+│                                     │
+│ ● Disponible                        │
+│                                     │
+│ Categoría *                         │
+│ [ Selecciona un motivo          ▾ ] │
+│                                     │
+│ [          Crear turno            ] │
+│ [       Atender sin turno         ] │
+│                                     │
+├─────────────────────────────────────┤
+│ En espera                       0   │
+│                                     │
+│ No hay clientes esperando.          │
+│                                     │
+├─────────────────────────────────────┤
+│ Hoy                                 │
+│ 8 atenciones        2 pendientes     │
+│                                     │
+├─────────────────────────────────────┤
+│ Turnos  Agenda  Pendientes Informes │
+└─────────────────────────────────────┘
+```
+
+La creación y atención inmediata comparten la selección de categoría. No aparece una acción FIFO utilizable cuando la cola está vacía.
+
+## W-02. Comercial libre con clientes esperando
+
+Móvil 390 × 844.
+
+```text
+┌─────────────────────────────────────┐
+│ Shift Manager                Ana ▾  │
+│ Tienda Centro                       │
+├─────────────────────────────────────┤
+│ Turnos                 ● Disponible │
+│                                     │
+│ [         Llamar siguiente        ] │
+│                                     │
+│ Categoría *                         │
+│ [ Selecciona un motivo          ▾ ] │
+│ [ Crear turno ] [Atender sin turno] │
+│                                     │
+├─────────────────────────────────────┤
+│ En espera                       3   │
+│                                     │
+│ 042   Recogida              12 min  │
+│       Cliente A           [Llamar]  │
+│                                     │
+│ 043   Consulta               8 min  │
+│                          [Llamar]  │
+│                                     │
+│ 044   Información            3 min  │
+│       Cliente B           [Llamar]  │
+│                                     │
+│ Ausentes (1)                     ›  │
+├─────────────────────────────────────┤
+│ Turnos  Agenda  Pendientes Informes │
+└─────────────────────────────────────┘
+```
+
+El nombre solo aparece cuando existe y está autorizado. El estado de espera puede expresarse mediante la sección y una etiqueta accesible asociada a cada fila.
+
+Llamar siguiente conserva el protagonismo visual.
+
+## W-03. Comercial atendiendo
+
+Móvil 390 × 844.
+
+```text
+┌─────────────────────────────────────┐
+│ Shift Manager                Ana ▾  │
+│ Tienda Centro                       │
+├─────────────────────────────────────┤
+│ Turnos                              │
+│                                     │
+│ Atención activa                     │
+│                                     │
+│  042       Recogida                 │
+│            Atención  06:24          │
+│                                     │
+│ [       Continuar atención        ] │
+│ [           Transferir            ] │
+│                                     │
+├─────────────────────────────────────┤
+│ Nuevo turno en espera               │
+│ [ Selecciona un motivo          ▾ ] │
+│ [          Crear turno            ] │
+│                                     │
+├─────────────────────────────────────┤
+│ En espera                       2   │
+│ 043   Consulta               8 min  │
+│ 044   Información            3 min  │
+│                                     │
+├─────────────────────────────────────┤
+│ Turnos  Agenda  Pendientes Informes │
+└─────────────────────────────────────┘
+```
+
+El comercial ocupado conserva la creación de turnos en espera.
+
+La cola ofrece acceso a su ficha y transferencia. La finalización ordinaria se concentra en la ficha.
+
+## W-04. Cola de escritorio
+
+Escritorio 1440 × 900.
+
+```text
+┌─────────────────┬──────────────────────────────────────────────────────────┐
+│ Shift Manager   │ Tienda Centro                              Ana ▾         │
+│                 ├──────────────────────────────────────────────────────────┤
+│ ● Turnos        │ Turnos                                     Disponible    │
+│   Agenda        │                                                          │
+│   Pendientes  2 │ [Llamar siguiente]                                       │
+│   Informes      │                                                          │
+│                 │ [Selecciona categoría ▾] [Crear turno] [Atender sin turno]│
+│                 ├──────────────────────────────────────────────────────────┤
+│                 │ En espera (3)                                            │
+│                 │                                                          │
+│                 │ Nº    Nombre       Categoría    Espera  Estado   Acción  │
+│                 │ 042   Cliente A    Recogida     12 min  Espera   Llamar ⋮│
+│                 │ 043   —            Consulta      8 min  Espera   Llamar ⋮│
+│                 │ 044   Cliente B    Información   3 min  Espera   Llamar ⋮│
+│                 │                                                          │
+│                 │ Ausentes (1)                                      ›      │
+│                 │                                                          │
+│ Preferencias    │                                                          │
+│ Acerca de       │                                                          │
+└─────────────────┴──────────────────────────────────────────────────────────┘
+```
+
+En tablet, la tabla cambiará a filas compactas cuando el espacio disponible impida conservar columnas legibles.
+
+## W-05. Ficha completa
+
+Escritorio.
+
+```text
+┌──────────────────────────────────────────────────────────────────┐
+│ ← Turnos       Atención 042                    Duración 06:24    │
+├──────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│ Motivo de atención *                                             │
+│ [ Recogida                                                   ▾ ] │
+│                                                                  │
+│ Datos del cliente                                                │
+│ Nombre                          Teléfono                         │
+│ [                            ]  [                            ]   │
+│                                                                  │
+│ Tipo de documento               Documento                       │
+│ [ DNI                      ▾ ]  [                            ]   │
+│                                                                  │
+│ Correo electrónico              Compañía actual                 │
+│ [                            ]  [ Seleccionar              ▾ ]   │
+│                                                                  │
+│ Notas                                                            │
+│ [                                                            ]   │
+│ [                                                            ]   │
+│                                                        0 / 500   │
+│                                                                  │
+│ □ Requiere seguimiento                                           │
+│                                                                  │
+├──────────────────────────────────────────────────────────────────┤
+│ [Transferir]                                      [ Finalizar ]  │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+La compañía aparecerá cuando C02 se encuentre integrada y autorizada.
+
+## W-06. Finalización sin datos personales
+
+Móvil.
+
+```text
+┌─────────────────────────────────────┐
+│ ← Turnos             Atención 042   │
+│ Recogida                  06:24     │
+├─────────────────────────────────────┤
+│ Motivo de atención *                │
+│ [ Recogida                      ▾ ] │
+│                                     │
+│ Datos del cliente                   │
+│ Nombre                              │
+│ [                                 ] │
+│ Teléfono                            │
+│ [                                 ] │
+│ Documento                           │
+│ [ DNI ▾ ] [                       ] │
+│                                     │
+│ Correo electrónico                  │
+│ [                                 ] │
+│                                     │
+│ Notas                               │
+│ [                                 ] │
+│                             0/500   │
+│ □ Requiere seguimiento              │
+│                                     │
+├─────────────────────────────────────┤
+│ [Transferir]         [ Finalizar ]  │
+└─────────────────────────────────────┘
+```
+
+La acción Finalizar permanecerá accesible mediante un área de acciones adaptada al viewport y al teclado virtual.
+
+Con el motivo vigente y los campos opcionales vacíos, la finalización requiere una pulsación.
+
+## W-07. Atención con seguimiento
+
+```text
+┌─────────────────────────────────────┐
+│ ← Turnos             Atención 042   │
+├─────────────────────────────────────┤
+│ Motivo *                            │
+│ [ Consulta                      ▾ ] │
+│                                     │
+│ Nombre recomendado                  │
+│ [ Cliente A                       ] │
+│                                     │
+│ Teléfono o documento válido         │
+│ [ Identificador sintético         ] │
+│                                     │
+│ ☑ Requiere seguimiento              │
+│                                     │
+│ Próxima acción *                    │
+│ [ Consultar renovación de         ] │
+│ [ terminal y confirmar opciones.  ] │
+│                            54/500   │
+│                                     │
+│ ◉ Pendiente sin fecha               │
+│ ○ Agendar                           │
+│                                     │
+├─────────────────────────────────────┤
+│                       [Finalizar]   │
+└─────────────────────────────────────┘
+```
+
+Seleccionar Agendar hará obligatorio el campo de fecha.
+
+## W-08. Creación única categorizada
+
+Una sola creación para todos los turnos en espera.
+
+```text
+┌─────────────────────────────────────┐
+│ Crear turno                         │
+│                                     │
+│ Categoría *                         │
+│ [ Selecciona un motivo          ▾ ] │
+│                                     │
+│   Consulta                          │
+│   Recogida                          │
+│   Información                       │
+│   Incidencia                        │
+│   Otros motivos configurados        │
+│                                     │
+│ Nombre opcional                     │
+│ [                                 ] │
+│                                     │
+│ [          Crear turno            ] │
+└─────────────────────────────────────┘
+```
+
+La primera entrega mostrará el selector y la acción de creación directamente en la cola.
+
+El campo de nombre se añadirá al mismo componente cuando se encuentre aprobado C05. Su aparición podrá resolverse mediante ampliación progresiva.
+
+La categoría vuelve a quedar sin seleccionar tras una creación confirmada para evitar reutilizaciones accidentales.
+
+## W-09. Agenda semanal
+
+```text
+┌─────────────────────────────────────┐
+│ Agenda                              │
+│ [ Nombre, teléfono, documento, nota] │
+│                                     │
+│ ‹      7–13 diciembre          ›   │
+│ L   M   X   J   V   S   D           │
+│ 7   8   9  10  11  12  13           │
+│                                     │
+│ [Hoy] [Vencidos] [Próximos]         │
+│                                     │
+│ Hoy · 2 seguimientos                │
+│                                     │
+│ Cliente A                           │
+│ Consultar renovación de terminal    │
+│ [Reprogramar]           [Resolver]  │
+│                                     │
+│ Cliente B                           │
+│ Confirmar disponibilidad            │
+│ [Reprogramar]           [Resolver]  │
+│                                     │
+│ Sin fecha (4)                    ›  │
+├─────────────────────────────────────┤
+│ Turnos  Agenda  Pendientes Informes │
+└─────────────────────────────────────┘
+```
+
+## W-10. Seguimientos pendientes
+
+```text
+┌─────────────────────────────────────┐
+│ Pendientes                       7  │
+│ [ Buscar por cliente o texto      ] │
+│                                     │
+│ [Todos] [Vencidos] [Sin fecha]      │
+│                                     │
+│ Vencidos                            │
+│ Cliente A                  Hace 2 d │
+│ Consultar opciones de iPhone        │
+│ [Reprogramar]           [Resolver]  │
+│                                     │
+│ Hoy                                 │
+│ Cliente B                           │
+│ Revisar solicitud                   │
+│ [Reprogramar]           [Resolver]  │
+│                                     │
+│ Sin fecha                           │
+│ Seguimiento pendiente               │
+│ [Agendar]               [Resolver]  │
+├─────────────────────────────────────┤
+│ Turnos  Agenda  Pendientes Informes │
+└─────────────────────────────────────┘
+```
+
+Los filtros conservarán el contexto al abrir una ficha y regresar.
+
+## W-11. Informes e historial personal
+
+```text
+┌─────────────────────────────────────┐
+│ Informes                            │
+│ [ Hoy ▾ ]              [ Exportar día ] │
+│                                     │
+│  12          2            10        │
+│ Interv.   Transferidas   Cierres    │
+│                                     │
+│ [Resumen] [Historial] [Motivos]     │
+│                                     │
+│ [ Buscar en datos autorizados     ] │
+│                                     │
+│ 042   Recogida             09:16    │
+│       Atención 8 min             ›  │
+│                                     │
+│ 041   Consulta             09:02    │
+│       Transferida · 4 min        ›  │
+│                                     │
+│ 040   Información          08:54    │
+│       Atención 3 min             ›  │
+├─────────────────────────────────────┤
+│ Turnos  Agenda  Pendientes Informes │
+└─────────────────────────────────────┘
+```
+
+La exportación identificará el periodo y conjunto real de datos.
+
+## W-12. Administración de tienda
+
+```text
+┌─────────────────────────────────────────────────────┐
+│ Tienda Centro                        Administración │
+├─────────────────────────────────────────────────────┤
+│ Turnos   Equipo   Agenda   Informes   Gestión       │
+│                                                     │
+│ Equipo                              [Añadir comercial]│
+│                                                     │
+│ Comercial      Cuenta      Atención       Acciones  │
+│ Comercial A    Activa      Disponible       ⋮       │
+│ Comercial B    Activa      Atendiendo       ⋮       │
+│ Comercial C    Invitada    Pendiente        ⋮       │
+│                                                     │
+│ Invitaciones pendientes                          ›  │
+│ Asignaciones y cambios autorizados                 ›  │
+└─────────────────────────────────────────────────────┘
+```
+
+## W-13. Coordinación multitienda
+
+```text
+┌─────────────────────────────────────────────────────┐
+│ Coordinación                           12 tiendas   │
+├─────────────────────────────────────────────────────┤
+│ [Buscar tienda]             [Periodo ▾]             │
+│                                                     │
+│ Tienda       Espera   Activas   Cierres    Estado   │
+│ Centro          3        2         18       Activa  │
+│ Norte           1        1         12       Activa  │
+│ Sur             0        0          8       Activa  │
+│                                                     │
+│ [Abrir tienda]                [Informes autorizados]│
+└─────────────────────────────────────────────────────┘
+```
+
+## W-14. Superadministración
+
+```text
+┌────────────────────┬────────────────────────────────┐
+│ Administración     │ Resumen                        │
+│                    │                                │
+│ Organizaciones     │ Organizaciones y tiendas       │
+│ Usuarios y roles   │ Usuarios y autorizaciones      │
+│ Categorías         │ Capacidades disponibles        │
+│ Compañías          │                                │
+│ Capacidades        │ Configuración                  │
+│ Apariencia         │                                │
+│ Privacidad         │ Seguridad y recuperación       │
+│ Seguridad y MFA    │                                │
+│ Sesiones           │ Versión instalada              │
+│ Idiomas            │                                │
+│ Acerca de          │                                │
+└────────────────────┴────────────────────────────────┘
+```
+
+## W-15. Gestión de capacidades
+
+```text
+┌─────────────────────────────────────────────────────┐
+│ Capacidades                                         │
+│ Organización [Seleccionar                      ▾ ]  │
+├─────────────────────────────────────────────────────┤
+│ Capacidad          Estado              Revisión     │
+│ Agenda             Activada                1        │
+│ Correo SMTP        Sin configurar          1        │
+│ Informes semanales Desactivada             1        │
+│ Pantalla externa   Excluida                —        │
+│                                                     │
+│ Seguridad básica   Obligatoria                      │
+│                                                     │
+│ [Revisar cambios]                                   │
+└─────────────────────────────────────────────────────┘
+```
+
+Las revisiones numéricas son ilustrativas. La implementación mostrará exclusivamente metadatos reales del paquete.
+
+## W-16. Acerca de
+
+```text
+┌─────────────────────────────────────┐
+│ Acerca de                           │
+│                                     │
+│ [Logo proporcionado]                │
+│ Shift Manager                       │
+│ Gestión de turnos                   │
+│                                     │
+│ Versión instalada                   │
+│ [Versión real del paquete]          │
+│ Canal [Canal verificado]            │
+│ Revisión [SHA verificable]          │
+│                                     │
+│ by Roberto Ribes © 2026             │
+│                                     │
+│ Repositorio correspondiente      ›  │
+│ Licencia del producto            ›  │
+│ Avisos y licencias de terceros   ›  │
+│ Fuentes correspondientes         ›  │
+│ Capacidades instaladas           ›  │
+└─────────────────────────────────────┘
+```
+
+El contenido se obtendrá de la versión realmente instalada.
+
+La disponibilidad de fuentes correspondientes reflejará las obligaciones y evidencias verificadas del artefacto.
+
+## Pulsaciones
+
+| Acción | Objetivo |
+|---|---:|
+| Acceso comercial tras login con una tienda | 0 selecciones adicionales |
+| Llamar siguiente y abrir ficha | 1 |
+| Seleccionar manualmente un turno | 1 |
+| Crear turno con categoría mediante selector cerrado | 3 interacciones habituales |
+| Crear turno con categoría mediante selector ya abierto | 2 interacciones |
+| Atención inmediata con categoría | 3 interacciones habituales |
+| Continuar atención | 1 |
+| Finalizar con motivo válido preseleccionado | 1 |
+| Abrir Agenda | 1 |
+| Abrir Pendientes | 1 |
+| Abrir Informes | 1 |
+| Abrir Historial | Máximo 2 |
+| Recuperar ausente desde su fila | 1 |
+
+La medición de creación categorizada contabiliza abrir selector, elegir categoría y confirmar.
+
+La selección de categoría para crear un turno nuevo deberá ser independiente de llamar al siguiente cliente. El formulario de creación no debe bloquear FIFO o selección manual porque su categoría todavía esté vacía.
+
+Esta separación de acciones constituye un criterio específico de A06 y B02.
+
+## Matriz responsive
+
+| Resolución | Objetivo |
+|---|---|
+| 320 × 568 | Reflow y anchura mínima |
+| 360 × 800 | Regresión del smoke existente |
+| 390 × 844 | Móvil prioritario |
+| 768 × 1024 | Tablet y legibilidad de filas |
+| 1024 × 768 | Transición entre distribuciones |
+| 1440 × 900 | Escritorio prioritario |
+| Zoom 200 % | Conservación de funcionalidad y legibilidad |
+| Equivalente a 320 CSS px | Reflow y acceso a acciones |
+
+### Primer viewport móvil
+
+Con texto ordinario, en 390 × 844 y 360 × 800 deben resultar accesibles inicialmente:
+
+- Acción principal disponible.
+- Selector de categoría.
+- Crear turno.
+- Atender sin turno cuando corresponda.
+- Continuar atención cuando exista una activa.
+- Navegación principal.
+
+El resto de la cola y las acciones secundarias podrán requerir desplazamiento.
+
+## Accesibilidad
+
+Revisar:
+
+- Navegación completa mediante teclado.
+- Orden de foco coherente.
+- Foco visible.
+- Etiquetas asociadas a los campos.
+- Mensajes de error junto al campo y resumen cuando proceda.
+- Contraste en todas las variantes relevantes.
+- Información de estado independiente del color.
+- Recuperación de foco después de refrescar.
+- Compatibilidad con ampliación de texto.
+- Controles táctiles con separación adecuada.
+- Teclado virtual móvil.
+- Lectura de números de turno.
+- Nombres largos.
+- Categorías extensas.
+- Ausencia de desplazamiento horizontal accidental.
+
+La comprobación geométrica es una evidencia de usabilidad. La conformidad de accesibilidad requerirá evaluar los criterios correspondientes de forma específica.
+
+## Logos
+
+Utilizar contenedores adaptables que preserven la relación de aspecto.
+
+Comprobar:
+
+- Logotipo horizontal.
+- Logotipo vertical.
+- Logotipo cuadrado.
+- Transparencia.
+- Fondo claro.
+- Fondo oscuro.
+- Iconos PWA.
+- Espacio disponible al ampliar el texto.
+
+La marca configurable deberá mantenerse separada de las etiquetas funcionales del producto.

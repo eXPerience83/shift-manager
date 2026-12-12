@@ -17,6 +17,8 @@ from shift_manager.accounts.factors import mfa_configured
 from shift_manager.accounts.models import (
     DEFAULT_AGENT_ABSOLUTE_MINUTES,
     DEFAULT_AGENT_IDLE_MINUTES,
+    MAX_AGENT_ABSOLUTE_MINUTES,
+    MAX_AGENT_IDLE_MINUTES,
     Factor,
     Location,
     LocationGrant,
@@ -151,7 +153,7 @@ def capture(recovery_id, *, initialize=False):
             if row[field] is not None:
                 row[field] = row[field].isoformat()
     return {
-        "version": 1,
+        "version": 2,
         "initialize": initialize,
         "id": recovery_id,
         "journal": settings.VISIT_PRIVACY_JOURNAL_ID,
@@ -169,7 +171,13 @@ def capture(recovery_id, *, initialize=False):
             for user in User.objects.order_by("pk")
         },
         "organizations": _rows(
-            Organization.objects, "id", "name", "hidden_visit_fields", "visit_retention_months"
+            Organization.objects,
+            "id",
+            "name",
+            "hidden_visit_fields",
+            "visit_retention_months",
+            "agent_idle_minutes",
+            "agent_absolute_minutes",
         ),
         "locations": _rows(Location.objects, "id", "name", "organization_id"),
         "grants": _rows(LocationGrant.objects, "user_id", "location_id", "role"),
@@ -247,6 +255,19 @@ def _reconcile_invitations(reference, identities, locations):
         )
 
 
+def _session_limits(current):
+    idle = current.get("agent_idle_minutes")
+    absolute = current.get("agent_absolute_minutes")
+    if (
+        type(idle) is not int
+        or type(absolute) is not int
+        or not 1 <= idle <= MAX_AGENT_IDLE_MINUTES
+        or not idle <= absolute <= MAX_AGENT_ABSOLUTE_MINUTES
+    ):
+        raise RecoveryError("Capture a valid current organization session policy.")
+    return idle, absolute
+
+
 def _reconcile_scopes(reference):
     organizations = {row["id"]: row for row in reference["organizations"]}
     for organization in Organization.objects.all():
@@ -255,7 +276,21 @@ def _reconcile_scopes(reference):
             raise RecoveryError("An organization cannot be matched to the current source.")
         organization.hidden_visit_fields = current["hidden_visit_fields"]
         organization.visit_retention_months = current["visit_retention_months"]
-        organization.save(update_fields=["hidden_visit_fields", "visit_retention_months"])
+        idle, absolute = _session_limits(current)
+        organization.agent_idle_minutes = min(
+            organization.agent_idle_minutes, idle, DEFAULT_AGENT_IDLE_MINUTES
+        )
+        organization.agent_absolute_minutes = min(
+            organization.agent_absolute_minutes, absolute, DEFAULT_AGENT_ABSOLUTE_MINUTES
+        )
+        organization.save(
+            update_fields=[
+                "hidden_visit_fields",
+                "visit_retention_months",
+                "agent_idle_minutes",
+                "agent_absolute_minutes",
+            ]
+        )
     locations = {row["id"]: (row["organization_id"], row["name"]) for row in reference["locations"]}
     for location in Location.objects.all():
         if locations.get(location.pk) != (location.organization_id, location.name):
@@ -388,7 +423,8 @@ def reconcile(reference, digest):
     recovery_id = settings.RECOVERY_ID
     if (
         not valid_id(recovery_id)
-        or reference["version"] != 1
+        or type(reference["version"]) is not int
+        or reference["version"] not in (1, 2)
         or reference["id"] != recovery_id
         or reference["journal"] != settings.VISIT_PRIVACY_JOURNAL_ID
         or reference["revision"] > int(settings.VISIT_PRIVACY_MIN_REVISION)
@@ -406,6 +442,8 @@ def reconcile(reference, digest):
         return None
     if database_id:
         raise RecoveryError("This database already has a recovery approval. Use a fresh target.")
+    if reference["version"] != 2:
+        raise RecoveryError("Capture a new version 2 reference with current session policies.")
     if reference["initialize"] and not _uninitialized():
         raise RecoveryError("The initialization reference requires a fresh, empty database.")
     _reconcile_scopes(reference)
