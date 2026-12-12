@@ -12,6 +12,7 @@ from django.test import RequestFactory
 from django.utils import timezone
 
 from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.grants import manage as assign_administrative_grant
 from shift_manager.accounts.models import (
     Location,
     LocationGrant,
@@ -418,6 +419,79 @@ def test_transfer_rejects_concurrent_recipient_policy_change(stores, settings, c
     original.refresh_from_db()
     assert original.ended_at is None and not original.transferred
     assert original.entry.interactions.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_administrative_grant_cannot_change_transfer_eligibility_mid_write(stores, settings):
+    from shift_manager.queue import service
+
+    store, _, other = stores
+    sender = staff("synthetic-sender", store)
+    recipient = staff("synthetic-recipient", store, usable=True)
+    platform = User.objects.create_user(username="synthetic-platform", is_superuser=True)
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    enroll(platform)
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    original = start_service(sender, store.pk, immediate=True)
+    after_check = Event()
+    proceed = Event()
+    create = service._create_interaction
+
+    def paused_create(**fields):
+        after_check.set()
+        assert proceed.wait(timeout=10)
+        return create(**fields)
+
+    def transfer(active):
+        return transfer_service(
+            sender,
+            store.pk,
+            entry_id=active.entry_id,
+            interaction_id=active.pk,
+            recipient_id=recipient.pk,
+        )
+
+    def concurrent_transfer():
+        close_old_connections()
+        try:
+            return transfer(original)
+        finally:
+            connections.close_all()
+
+    def assign():
+        request = RequestFactory().post(
+            "/", {"username": recipient.username, "role": LocationGrant.Role.COORDINATOR}
+        )
+        request.user = platform
+        request.session = {
+            VERIFIED: {"start": session_time(), "generation": str(platform.factor.generation)}
+        }
+        return assign_administrative_grant(request, other.organization_id, other.pk)
+
+    with (
+        patch.object(service, "_create_interaction", side_effect=paused_create),
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        future = pool.submit(concurrent_transfer)
+        try:
+            assert after_check.wait(timeout=10)
+            assert assign().status_code == 409
+            assert not LocationGrant.objects.filter(user=recipient, location=other).exists()
+        finally:
+            proceed.set()
+        current = future.result()
+    assert current.agent_id == recipient.pk
+    assert assign().status_code == 302
+    assert LocationGrant.objects.filter(
+        user=recipient, location=other, role=LocationGrant.Role.COORDINATOR
+    ).exists()
+
+    complete_service(recipient, store.pk, entry_id=current.entry_id, interaction_id=current.pk)
+    later = start_service(sender, store.pk, immediate=True)
+    with pytest.raises(QueueConflict):
+        transfer(later)
+    later.refresh_from_db()
+    assert later.ended_at is None and not later.transferred
 
 
 @pytest.mark.django_db(transaction=True)
