@@ -704,3 +704,14 @@ def test_finish_validates_each_supplied_identifier_and_keeps_invalid_values(scen
     assert visit.details.phone == "+447700900123"
     assert visit.details.follow_up
     assert visit.details.next_contact is None
+
+    history = reverse("my-visits", args=[store.pk])
+    for term in ("+44 7700 900123", "00 44 7700 900123"):
+        result = client.post(history, {"customer": term}, secure=True)
+        assert [row.pk for row in result.context["page"]] == [current.pk]
+
+    organization = store.organization
+    organization.hidden_visit_fields = ["phone"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    hidden = client.post(history, {"customer": "00 44 7700 900123"}, secure=True)
+    assert list(hidden.context["page"]) == []

@@ -403,6 +403,13 @@ def _my_visits(request, location_id, interaction_id):
             matches = Q()
             for field in fields:
                 matches |= Q(**{f"entry__details__{field}__icontains": term})
+            if "phone" in fields:
+                try:
+                    phone = normalize_phone(term)
+                except ValidationError:
+                    pass  # Keep the existing substring search for partial and historical values.
+                else:
+                    matches |= Q(entry__details__phone=phone)
             if not pending:
                 interventions = ordinary_interventions(interventions, store, organization, now)
             interventions = interventions.filter(matches).select_related("entry__details")
