@@ -135,13 +135,13 @@ def test_single_active_agent_migration_preserves_conflicting_visits():
             ids.append(interactions.objects.create(entry=entry, agent=user).pk)
         with pytest.raises(RuntimeError, match="1 conflicting agent identities"):
             MigrationExecutor(connection).migrate([latest])
-        assert interactions.filter(pk__in=ids, ended_at__isnull=True).count() == 2
+        assert interactions.objects.filter(pk__in=ids, ended_at__isnull=True).count() == 2
     finally:
         try:
             # Explicitly finish only a synthetic fixture so the test schema can be restored.
             if len(ids) == 2:
-                interactions.filter(pk=ids[1]).update(ended_at=timezone.now())
+                interactions.objects.filter(pk=ids[1]).update(ended_at=timezone.now())
         finally:
             MigrationExecutor(connection).migrate(leaf_targets)
-    assert interactions.filter(pk__in=ids).count() == 2
-    assert interactions.filter(pk__in=ids, ended_at__isnull=True).count() == 1
+    assert interactions.objects.filter(pk__in=ids).count() == 2
+    assert interactions.objects.filter(pk__in=ids, ended_at__isnull=True).count() == 1
