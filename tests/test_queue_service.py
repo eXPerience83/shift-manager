@@ -740,17 +740,24 @@ def test_postgresql_prevents_same_agent_claiming_distinct_tickets(stores, separa
     assert connection.vendor == "postgresql"
     store, sibling, _ = stores
     agent = staff("synthetic-competitor", store)
+    first = enqueue_synthetic(agent, store.pk)
     if separate_stores:
-        # Legacy multi-store grants remain possible until the separate #109 migration.
-        LocationGrant.objects.create(user=agent, location=sibling, role=LocationGrant.Role.AGENT)
-    other = sibling if separate_stores else store
-    entries = [enqueue_synthetic(agent, store.pk), enqueue_synthetic(agent, other.pk)]
+        other_agent = staff("synthetic-second-store", sibling)
+        second = enqueue_synthetic(other_agent, sibling.pk)
+    else:
+        second = enqueue_synthetic(agent, store.pk)
+    entries = (first, second)
     ready = Barrier(2, timeout=10)
 
     def claim(entry):
         close_old_connections()
         try:
             ready.wait()
+            if separate_stores:
+                # Independently exercise the global constraint below authorization.
+                from shift_manager.queue.service import _create_interaction
+
+                return _create_interaction(entry=entry, agent=agent).pk
             return start_synthetic(agent, entry.location_id, entry_id=entry.pk).pk
         except QueueConflict:
             return None
@@ -771,11 +778,11 @@ def test_postgresql_serializes_transfer_against_cross_store_claim(stores, settin
     store, sibling, _ = stores
     sender = staff("synthetic-sender", store)
     recipient = staff("synthetic-recipient", store, usable=True)
-    LocationGrant.objects.create(user=recipient, location=sibling, role=LocationGrant.Role.AGENT)
+    sibling_agent = staff("synthetic-second-store", sibling)
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     enroll(recipient)
     original = start_synthetic(sender, store.pk, immediate=True)
-    waiting = enqueue_synthetic(recipient, sibling.pk)
+    waiting = enqueue_synthetic(sibling_agent, sibling.pk)
     ready = Barrier(2, timeout=10)
     create = service._create_interaction
 
@@ -793,7 +800,7 @@ def test_postgresql_serializes_transfer_against_cross_store_claim(stores, settin
         )
 
     def claim():
-        return start_synthetic(recipient, sibling.pk, entry_id=waiting.pk)
+        return service._create_interaction(entry=waiting, agent=recipient)
 
     def attempt(operation):
         close_old_connections()

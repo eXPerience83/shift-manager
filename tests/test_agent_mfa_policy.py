@@ -125,14 +125,9 @@ def test_administrative_grant_prevents_password_only_session(agent, role):
 
 def test_required_organization_and_enrollment_each_preserve_factor_challenge(agent):
     user, credential, store = agent
-    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
-    other = Location.objects.create(
-        organization=Organization.objects.create(name="Fictional Stores B"), name="North"
-    )
-    grant = LocationGrant.objects.create(user=user, location=other, role=LocationGrant.Role.AGENT)
     client = Client()
     assert sign_in(client, user, credential).url == reverse("factor")
-    grant.delete()
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
     assert sign_in(client, user, credential).url == reverse("home")
 
     enroll(user)
@@ -218,10 +213,10 @@ def test_new_duration_applies_to_running_agent_session(agent, second_factor):
     assert SESSION_KEY not in client.session
 
 
-def test_smallest_commercial_limits_and_fixed_administrative_defaults(agent):
+def test_commercial_limits_and_fixed_administrative_defaults(agent):
     user, _, store = agent
     Organization.objects.filter(pk=store.organization_id).update(
-        agent_idle_minutes=30, agent_absolute_minutes=720
+        agent_idle_minutes=10, agent_absolute_minutes=600
     )
     other = Location.objects.create(
         organization=Organization.objects.create(
@@ -229,7 +224,6 @@ def test_smallest_commercial_limits_and_fixed_administrative_defaults(agent):
         ),
         name="North",
     )
-    LocationGrant.objects.create(user=user, location=other, role=LocationGrant.Role.AGENT)
     assert session_limits(user) == (10 * 60, 600 * 60)
     LocationGrant.objects.create(user=user, location=other, role=LocationGrant.Role.COORDINATOR)
     assert session_limits(user) == (15 * 60, 480 * 60)

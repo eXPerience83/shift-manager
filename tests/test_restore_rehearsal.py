@@ -217,7 +217,7 @@ def advance(state):
         )
         LocationGrant.objects.filter(user=user("revoked")).delete()
         LocationGrant.objects.create(
-            user=user("current"), location=other, role=LocationGrant.Role.AGENT
+            user=user("current"), location=other, role=LocationGrant.Role.COORDINATOR
         )
         enroll(user("factor"))
         changed = user("changed-password")

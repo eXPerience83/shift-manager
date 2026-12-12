@@ -22,7 +22,8 @@ def test_location_role_grants_match_the_same_location_and_user():
     LocationGrant.objects.create(user=actor, location=a2, role=role.COORDINATOR)
     LocationGrant.objects.create(user=actor, location=a2, role=role.AGENT)
     LocationGrant.objects.create(user=other, location=a1, role=role.AGENT)
-    LocationGrant.objects.create(user=other, location=b1, role=role.AGENT)
+    outside = User.objects.create_user(username="synthetic-outside")
+    LocationGrant.objects.create(user=outside, location=b1, role=role.AGENT)
 
     assert set(locations_for(actor, roles=[role.AGENT])) == {a2}
     assert set(locations_for(actor, roles=[role.COORDINATOR])) == {a1, a2}
