@@ -2,7 +2,7 @@
 
 from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, OperationalError, transaction
+from django.db import IntegrityError, OperationalError, connection, transaction
 from django.db.models import Max, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -239,15 +239,24 @@ def transfer_service(user, location_id, *, entry_id, interaction_id, recipient_i
             raise QueueConflict(_("That agent is no longer available for transfer."))
         # Before A04, password-only sign-in can depend on several organizations.
         if not hasattr(recipient, "factor"):
-            organization_ids = LocationGrant.objects.filter(user=recipient).values(
-                "location__organization_id"
-            )
-            list(
-                Organization.objects.select_for_update(no_key=True, nowait=True)
-                .filter(pk__in=organization_ids)
-                .order_by("pk")
-                .values_list("pk", flat=True)
-            )
+            # Shared row locks prevent policy edits without serializing transfers
+            # in separate stores in the same organization.
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT org.id
+                    FROM accounts_organization AS org
+                    WHERE org.id IN (
+                        SELECT location.organization_id
+                        FROM accounts_locationgrant AS assignment
+                        JOIN accounts_location AS location ON location.id = assignment.location_id
+                        WHERE assignment.user_id = %s
+                    )
+                    ORDER BY org.id
+                    FOR SHARE OF org NOWAIT
+                    """,
+                    [recipient.pk],
+                )
     except OperationalError as error:
         if getattr(error.__cause__, "sqlstate", None) != "55P03":
             raise

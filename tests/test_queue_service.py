@@ -421,6 +421,49 @@ def test_transfer_rejects_concurrent_recipient_policy_change(stores, settings, c
 
 
 @pytest.mark.django_db(transaction=True)
+def test_independent_transfers_share_the_same_organization_policy_lock(stores, settings):
+    from shift_manager.queue import service
+
+    first, second, _ = stores
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    Organization.objects.filter(pk=first.organization_id).update(agent_mfa_required=False)
+    visits = []
+    for location in (first, second):
+        sender = staff(f"synthetic-sender-{location.pk}", location)
+        recipient = staff(f"synthetic-recipient-{location.pk}", location, usable=True)
+        visits.append(
+            (sender, location, start_service(sender, location.pk, immediate=True), recipient)
+        )
+    ready = Barrier(2, timeout=10)
+    create = service._create_interaction
+
+    def synchronized_create(**fields):
+        ready.wait()
+        return create(**fields)
+
+    def transfer(visit):
+        sender, location, original, recipient = visit
+        close_old_connections()
+        try:
+            current = transfer_service(
+                sender,
+                location.pk,
+                entry_id=original.entry_id,
+                interaction_id=original.pk,
+                recipient_id=recipient.pk,
+            )
+            assert current.agent_id == recipient.pk
+        finally:
+            connections.close_all()
+
+    with (
+        patch.object(service, "_create_interaction", side_effect=synchronized_create),
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        list(pool.map(transfer, visits))
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("competitor", ["completion", "recipient_revocation", "sender_revocation"])
 def test_postgresql_serializes_transfer_against_closure_and_revocation(
     stores, competitor, settings
