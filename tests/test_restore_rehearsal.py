@@ -163,6 +163,12 @@ def prepare():
                 state["codes"] = codes[:3]
             if label in ("revoked", "factor"):
                 state[f"{label}_code"] = codes[0]
+        branch_agent = User.objects.create_user(username="synthetic-branch", password=PASSWORD)
+        _, codes = enroll(branch_agent)
+        state["branch_code"] = codes[0]
+        LocationGrant.objects.create(
+            user=branch_agent, location=other, role=LocationGrant.Role.AGENT
+        )
         current_agent = user("current")
         assert new_device(current_agent, current_agent.factor.generation) is not None
         inviter = User.objects.create_user(username="synthetic-inviter", password=PASSWORD)
@@ -502,7 +508,7 @@ def verify_restore(state):
         assert verify(client, state["codes"][0], recovery=True).status_code == 200
         assert verify(client, state["codes"][1], recovery=True).status_code == 302
         assert request(client, "location-queue", state["store"]).status_code == 200
-        assert request(client, "location-queue", state["other"]).status_code == 200
+        assert request(client, "location-queue", state["other"]).status_code == 403
         report = client.post(
             reverse("export-my-visits", args=[state["store"]]),
             {"day": timezone.localdate().isoformat()},
@@ -510,7 +516,10 @@ def verify_restore(state):
             headers={"host": "localhost"},
         )
         assert report.status_code == 403
-        allowed = client.post(
+        branch = Client()
+        assert sign_in(branch, "branch").status_code == 302
+        assert verify(branch, state["branch_code"], recovery=True).status_code == 302
+        allowed = branch.post(
             reverse("export-my-visits", args=[state["other"]]),
             {"day": timezone.localdate().isoformat()},
             secure=True,
