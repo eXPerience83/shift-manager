@@ -1,11 +1,11 @@
 name: Static security checks
 
 on:
+  # A required check must report even for documentation-only PRs.
   pull_request:
-    paths: ["src/**", ".github/sast/**", ".github/workflows/sast.yml"]
+    branches: [main]
   push:
     branches: [main]
-    paths: ["src/**", ".github/sast/**", ".github/workflows/sast.yml"]
   workflow_dispatch: {}
 
 permissions:
