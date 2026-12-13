@@ -31,9 +31,10 @@
       "matchStrings": [
         "# Renovate: uv toolchain[ \\t]*\\r?\\nrequired-version = \"==(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
       ],
-      "datasourceTemplate": "github-releases",
-      "depNameTemplate": "astral-sh/uv",
-      "versioningTemplate": "semver"
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "ghcr.io/astral-sh/uv",
+      "depTypeTemplate": "uv-version-only",
+      "versioningTemplate": "docker"
     },
     {
       "customType": "regex",
@@ -130,8 +131,13 @@
       "groupName": null
     },
     {
+      "description": "Keep the uv toolchain requirement version-only while the builder retains its digest pin",
+      "matchDepTypes": ["uv-version-only"],
+      "pinDigests": false
+    },
+    {
       "description": "Keep uv toolchain and builder image version updates together; review digest-only refreshes separately",
-      "matchPackageNames": ["astral-sh/uv", "ghcr.io/astral-sh/uv"],
+      "matchPackageNames": ["ghcr.io/astral-sh/uv"],
       "matchUpdateTypes": ["patch", "minor", "major"],
       "groupName": "uv toolchain version",
       "minimumGroupSize": 2

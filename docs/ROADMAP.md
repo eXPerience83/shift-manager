@@ -28,7 +28,10 @@ P00, S01, W01, A01, A02 and B06 are integrated through #189, #184, #174,
 #186, #192 and #191. The owner resolved P03 (reason visibility) and P04
 (international identification) for A03.
 A03 is integrated through #193–195 and A06 through #196. A04.1 and A04.2
-are integrated together through #198. A05 is tracked in #199.
+are integrated together through #198. A05 is integrated through #199. The
+Block A implementation is integrated. Authenticated HTTPS smoke and physical
+acceptance remain in #14. T01/T02 maintenance is tracked in #201 and #3.
+Only current, verified mature candidates can proceed.
 See the latest [handoff](HANDOFF.md) for evidence and remaining acceptance.
 
 ## Owner-approved operational contract
