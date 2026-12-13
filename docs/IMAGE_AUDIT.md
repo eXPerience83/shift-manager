@@ -86,12 +86,10 @@ The [exact Container artifact](https://github.com/eXPerience83/shift-manager/act
 has the same app/DB package and scanner identities, notice member bytes,
 native obligation rows, runtime wheel inventory and vulnerability tuples as
 [the integrated uv baseline](https://github.com/eXPerience83/shift-manager/actions/runs/49077535652).
-The reviewed Python Dockerfile transition admits only the complete new
-fingerprint. The native proposal must match both image digests, all three
-runner pins and the audited Dockerfile before review. No runtime, license
+After #190 updated only the runner references, #205 aligns both images
+with those runners and updates the complete reviewed Dockerfile fingerprint
+in the same PR. The old transient uv input is retired. No runtime, license
 or vulnerability deferral has changed. Strict distribution stays blocked.
-Once the coordinated Python candidate integrates, retire the former input
-fingerprint and move the staged fingerprint into the baseline.
 
 ### Platform inventory and notice evidence
 
