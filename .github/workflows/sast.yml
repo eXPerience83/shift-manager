@@ -45,7 +45,8 @@ jobs:
               --mount "type=bind,source=$RUNNER_TEMP/opengrep,target=/opengrep,readonly" \
               --mount "type=bind,source=$PWD,target=/workspace,readonly" --workdir /workspace \
               --entrypoint /opengrep "$image" scan --strict --no-rewrite-rule-ids \
-                --config .github/sast/django.yml --config .github/sast/dataflow.yml "$@"
+                --config .github/sast/django.yml --config .github/sast/dataflow.yml \
+                --config .github/sast/browser.yml "$@"
           }
           scan --json .github/sast/fixtures > "$RUNNER_TEMP/sast-baseline.json"
           scan --enable-interfile --json .github/sast/fixtures > "$RUNNER_TEMP/sast-interfile.json"
@@ -72,12 +73,14 @@ jobs:
           ]
           direct = ("shift-manager-request-to-raw-sql", prefix + "sql_direct.py", 4)
           cross = ("shift-manager-request-to-raw-sql", prefix + "sql_sink.py", 3)
-          verify(sys.argv[1], settings + [direct])
-          verify(sys.argv[2], settings + [direct, cross])
-          print("Interfile fixture adds exactly one expected finding; safe cases remain clean")
+          js_direct = ("shift-manager-response-to-html-sink", prefix + "browser_direct.js", 4)
+          js_cross = ("shift-manager-response-to-html-sink", prefix + "browser_interfile/render.js", 3)
+          verify(sys.argv[1], settings + [direct, js_direct])
+          verify(sys.argv[2], settings + [direct, cross, js_direct, js_cross])
+          print("Python and JS interfile fixtures add exactly two expected findings; safe cases remain clean")
           PY
           # Git enumeration is unavailable in the isolated scanner image.
-          # Compare its reported paths with tracked, nonempty Python source on the host.
+          # Compare its reported paths with tracked, nonempty Python and JS source on the host.
           git ls-files -z -- src > "$RUNNER_TEMP/sast-tracked"
           rc=0
           scan --enable-interfile --json --error src > "$RUNNER_TEMP/sast-source.json" || rc=$?
@@ -104,26 +107,29 @@ jobs:
               for value in pathlib.Path(sys.argv[2]).read_bytes().split(b"\0")
               if value
           }
-          python_files = {path for path in tracked if path.suffix == ".py"}
+          source_files = {path for path in tracked if path.suffix in (".py", ".js", ".mjs", ".cjs")}
           expected = {
               path.as_posix()
-              for path in python_files
+              for path in source_files
               if path.is_file() and not path.is_symlink() and path.stat().st_size
           }
           invalid = {
-              path for path in python_files if not path.is_file() or path.is_symlink()
+              path for path in source_files if not path.is_file() or path.is_symlink()
           }
           scanned = {
               relative_path(value) for value in report.get("paths", {}).get("scanned", [])
           }
           missing = expected - scanned
-          print(
-              f"PYTHON_SCAN_SCOPE expected={len(expected)} "
-              f"covered={len(expected & scanned)} missing={len(missing)}"
-          )
-          print(f"Empty Python files: {len(python_files) - len(expected) - len(invalid)}")
+          python_expected = {path for path in expected if path.endswith(".py")}
+          js_expected = expected - python_expected
+          for label, paths in (("PYTHON", python_expected), ("JS", js_expected)):
+              print(
+                  f"{label}_SCAN_SCOPE expected={len(paths)} "
+                  f"covered={len(paths & scanned)} missing={len(paths - scanned)}"
+              )
+          print(f"Empty source files: {len(source_files) - len(expected) - len(invalid)}")
           for path in sorted(missing):
               print("UNSCANNED", path)
-          if invalid or missing or not expected or report["errors"] or report["results"] or int(sys.argv[3]):
+          if invalid or missing or not python_expected or not js_expected or report["errors"] or report["results"] or int(sys.argv[3]):
               raise SystemExit("Local SAST source scan failed or incomplete")
           PY

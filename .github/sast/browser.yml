@@ -1,0 +1,25 @@
+# Project-owned rules for the browser/PWA boundary.
+rules:
+  - id: shift-manager-response-to-html-sink
+    languages: [javascript]
+    severity: ERROR
+    message: Fetched or parsed data reaches a raw HTML sink; use safe DOM construction.
+    mode: taint
+    options:
+      taint_interfile: true
+    metadata:
+      category: security
+      cwe: "CWE-79"
+    pattern-sources:
+      - pattern-either:
+          - pattern: $RESPONSE.text()
+          - pattern: $RESPONSE.json()
+          - pattern: JSON.parse(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $ELEMENT.innerHTML = $VALUE
+              - pattern: $ELEMENT.outerHTML = $VALUE
+              - pattern: $ELEMENT.insertAdjacentHTML($POSITION, $VALUE)
+              - pattern: document.write($VALUE)
+          - focus-metavariable: $VALUE
