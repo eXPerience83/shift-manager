@@ -23,9 +23,24 @@ The read-only checker derives the exact candidate inventory from the lock (run `
 
 Renovate is the single update owner. Group PostgreSQL version changes across the CI service and Compose; group PostgreSQL digest-only refreshes separately. Coordinate Python patch updates across setup-python and the Docker base; major/minor Python changes require separate compatibility review. Both uv version references use the same GHCR Docker datasource and are grouped with `minimumGroupSize: 2`. Only the Dockerfile reference carries a digest. Bootstrap checks exact version parity. The container build runs the executable from the pinned image, and the audit checks the build-input fingerprint. Review actual hosted regeneration before declaring grouping fixed. No group implies automatic acceptance. Verify exact pins, license inventory and CI/Compose consistency, including version assertions and documentation when the PostgreSQL major changes.
 
+### Weekly Renovate maintenance
+
+Ordinary proposals and routine branch updates run on Mondays from 00:00
+through 05:59 Europe/Madrid time. The hosted app determines when it actually
+runs within that window. Lock maintenance retains its narrower early Monday
+window and the resolver's three-day cutoff. Keep no more than five ordinary
+open Renovate PRs and keep automerge disabled. Vulnerability alert proposals
+retain Renovate's independent scheduling and review path.
+
+A main update outside the window can leave an ordinary proposal behind base.
+When an already reviewed candidate legitimately needs a fresh base, use
+Renovate's native `rebase` label for that PR and verify the regenerated diff
+and checks. Revalidate any new version or digest before acceptance. Await the
+next weekly run for ordinary candidate refreshes. Do not edit bot branches.
+
 ### GHCR maturity before squash
 
-For changes to the uv builder or Renovate validator tag or digest, verify the exact proposed pair from the current PR head before approval and immediately before squash. GHCR does not provide Renovate a usable release timestamp for these sources. A green `renovate/stability-days` can therefore accompany an immature proposal. From a trusted checkout of main, run the read-only verifier with an existing authenticated GitHub CLI that can read the public package records:
+For changes to the uv builder or Renovate validator tag or digest, verify the exact proposed pair from the current PR head before approval and immediately before squash. The [Docker datasource](https://docs.renovatebot.com/modules/datasource/docker/) supplies release timestamps from Docker Hub. GHCR lacks that support, so Renovate cannot natively select the newest mature GHCR digest. GitHub release dates do not establish registry availability or digest age. A green `renovate/stability-days` can therefore accompany an immature proposal. From a trusted checkout of main, run the read-only verifier with an existing authenticated GitHub CLI that can read the public package records:
 
 ```console
 python scripts/check_ghcr_maturity.py IMAGE VERSION sha256:DIGEST

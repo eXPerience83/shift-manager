@@ -31,7 +31,8 @@ A03 is integrated through #193–195 and A06 through #196. A04.1 and A04.2
 are integrated together through #198. A05 is integrated through #199. The
 Block A implementation is integrated. Authenticated HTTPS smoke and physical
 acceptance remain in #14. T01/T02 maintenance is tracked in #201 and #3.
-Only current, verified mature candidates can proceed.
+Ordinary Renovate maintenance is weekly. Review exact maturity and artifact
+admission before integration. See #3 and #9 for the current candidate gates.
 See the latest [handoff](HANDOFF.md) for evidence and remaining acceptance.
 
 ## Owner-approved operational contract

@@ -71,14 +71,16 @@ The three functional commits were equivalent on rebase and the follow-up added
 one second-tab isolation assertion. No personal draft storage was added.
 Authenticated HTTPS browser smoke and physical device acceptance remain in #14.
 
-T01/T02 maintenance is tracked in [#201](https://github.com/eXPerience83/shift-manager/pull/201)
-and [#3](https://github.com/eXPerience83/shift-manager/issues/3). The
-[GHCR maturity procedure](PYTHON_DEPENDENCIES.md#ghcr-maturity-before-squash)
-uses exact registry evidence in addition to the upstream release.
-Verify live digests and times again before any candidate merge. The Dec 12
-checks held #178 (uv 0.13.15, Dockerfile-only) until Dec 15 at 10:36:16 UTC
-and #185 (Renovate 45.30.7) until Dec 15 at 16:26:39 UTC at the earliest.
-Hosted uv regeneration with both pins in sync remains an acceptance check in #3.
+T01/T02 maintenance in [#201](https://github.com/eXPerience83/shift-manager/pull/201)
+integrated at `2faa4abd2fe6bf1f37d459ace7d999859f187943`. Hosted run evidence
+in [#3](https://github.com/eXPerience83/shift-manager/issues/3#issuecomment-7662930795)
+shows both uv pins regenerated together in #178. [Weekly Renovate maintenance](PYTHON_DEPENDENCIES.md#weekly-renovate-maintenance)
+and the [GHCR maturity procedure](PYTHON_DEPENDENCIES.md#ghcr-maturity-before-squash)
+define the operating policy. Check the first hosted weekly run for creation,
+lock maintenance, stale-branch behavior and the separate alert path. Check
+live HEAD and exact artifact evidence for #178, #185 and #190 rather than
+reusing past candidates. Image admission evidence and open distribution
+obligations remain in [#9](https://github.com/eXPerience83/shift-manager/issues/9).
 
 ## Historical P00 input
 

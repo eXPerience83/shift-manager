@@ -5,6 +5,9 @@
   "dependencyDashboard": {
     "enabled": true
   },
+  "timezone": "Europe/Madrid",
+  "schedule": ["* 0-5 * * 1"],
+  "updateNotScheduled": false,
   "rebaseWhen": "behind-base-branch",
   "prConcurrentLimit": 5,
   "automerge": false,
