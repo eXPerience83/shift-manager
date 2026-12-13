@@ -23,12 +23,12 @@ Update affected guides with integrated behavior. Follow [review rules](../AGENTS
 | A04 | #109/#14/#8 | S01, A03 | L | Preflight and constrain commercial grants. Reconcile fixtures, account administration, invitations, CLI, imports, reassignment, races and restore. Verify access denial and continuity before and after transfer. |
 | A05 | #140/#13 | A03 | M | Protect form memory and submit revision. Test two tabs, device handover, duplicate sends, invalid input, polling, navigation, logout and ownership loss. Persistent drafts excluded. |
 | A06 | #117/#108 | A01–A03 | L | Reuse queue/service.py, wait.html, forms, snapshot, events and reports. Test explicit creation, atomic immediate start and recovery clocks. Migrate provenance if required. Arrival name belongs to C05. |
-| B01 | #7 | A04, P01 | M | Centralize shell navigation using existing authorization. Verify four roles, mixed accounts and zero extra choices for one store. |
-| B02 | #7/#117 | B01, A06, P02 | M | Queue and polling W-01–W-04 and W-08. Test primary viewport, tablet wrapping, focus, second session updates, duplicate submit and independent FIFO. |
-| B03 | #7/#140 | B01, A03, A05 | M | Form W-05–W-07. Verify one-tap valid finish, virtual keyboard, offscreen errors and dirty input retention. |
+| B01 | #7 | A04, approved detailed design | M | Centralize shell navigation using existing authorization, collapsible desktop sidebar and fixed agent mobile bottom navigation. Verify four roles, mixed accounts and zero extra choices for one store. |
+| B02 | #7/#117 | B01, A06 | M | Queue and polling W-01–W-04 and W-08. Use approved generic green default and 15–20-second refresh target without full reload or input loss. Test primary viewport, tablet wrapping, focus, second session updates, duplicate submit and independent FIFO. |
+| B03 | #7/#140 | B01, A03, A05 | M | Dedicated form page W-05–W-07, all authorized fields visible from the outset; single accessible Finish action and transfer using existing eligibility and draft protection. Verify one-tap valid finish, virtual keyboard, offscreen errors and dirty input retention. |
 | B04 | #111/#108/#7 | B01 | M | Reuse agenda.py, follow_up.py, reports.py and exports.py for W-09–W-11. Verify weekly views, pending title, counters, filter return and named export scope. Reserve search position for C04. |
-| B05 | #7 | B02–B04 | M | Run UI matrix for ES/EN, six palettes and three modes. Include MFA, empty states, errors, PWA, CSV, privacy and missing optional selectors. |
-| B06 | #142/#7 | W01 | M | Expose packaged version, actual revision and channel in minimal About. Verify against build provenance and explicitly identify unverifiable local builds. Review build boundary. |
+| B05 | #7 | B02–B04 | M | Run UI matrix for ES/EN, six palettes and three modes; system default, compact accessible density and local icons with text for primary actions. Include MFA, empty states, errors, PWA, CSV, privacy and missing optional selectors. |
+| B06 | #142/#7 | W01 | M | Integrated in #191: packaged version, actual revision and channel in minimal About. Regression only in Block B; verify against build provenance and explicitly identify unverifiable local builds. Do not reimplement. |
 | B07 | #14/#7 | A01–A06, B01–B06 | M | Record DEMO 1 criteria below by SHA and artifact. Distinguish emulation, automation and physical acceptance. |
 | C01 | #13 | A03 | L | Centralize effective field policy then apply across query and presentation. Test hidden-field inference and exports. Preserve installed defaults and migrate only persisted changes. |
 | C02 | #140 | C01 | M | Migrate optional organization company catalog and historical labels. Test deactivation, blank vs unknown and reason independence. Start with manual selection. |
@@ -87,6 +87,10 @@ Require v2 for fresh recovery. Verify strictest idle and absolute limits across 
 - A04.1 completes single-store synthetic fixture compatibility. Reuse A01's distinct-agent capacity mode in seed_pilot and the browser smoke. Audit bulk provisioning and restore. A04.2 adds conditional LocationGrant uniqueness and audited reassignment. Test coordinator and administrative independence, pending-work refusal, concurrent grants, revoked access and incompatible recovery. C03 owns historical reporting.
 - A05 tests session loss with active work, re-entry and stale submission after transfer. Verify automatic updates leave dirty controls intact. Never promise recovery of unsaved input after a forced reload.
 - A06.1 rejects stale uncategorized requests and resets explicit selection after success. A06.2 regression F22 starts immediate service with three waiting entries and two free agents. Verify unchanged queue, provenance, form opening, second start denial and other agent FIFO. Repeat with concurrency, category withdrawal and intervention failure. Require total rollback. A06.3 exercises absence, tail recovery and cancellation. Display current wait since re-entry separately from original wait and service duration. F22 is a regression case only.
+
+### Block B planning gate — 2026-12-13
+
+P01/P02 and the nine additional visual decisions are approved in [UI_UX.md](UI_UX.md#dirección-visual-aprobada). Astra prepares the detailed layouts and focused assignment plan; the owner reviews and approves them before Sol implements or creates functional PRs. Luna handles authorized review and controlled integration as described in [HANDOFF.md](HANDOFF.md#restart). This documentation checkpoint does not authorize implementation, release, startup or deployment. Preserve Block A and B06, all privacy and authorization gates, and separate C/D/E/F scope.
 
 ### B07 · DEMO 1
 
