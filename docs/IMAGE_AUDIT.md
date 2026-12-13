@@ -47,6 +47,30 @@ Maintainer decision (2026-11-30): retain PolyForm Small Business and distinguish
 
 The prior reviewed upstream source inputs for the private platform are the exact Dockerfile pins and signed snapshot; libpq5, libzstd1 and zstd were selected from official Debian packages, not new unreviewed language dependencies. Their source and license notices and all inherited package obligations remain subject to artifact distribution review. No automatic release/deployment.
 
+### Review of uv 0.13.15 for private CI
+
+The independent admission for #178 uses the exact
+[container audit at 2ce13c3](https://github.com/eXPerience83/shift-manager/actions/runs/49046355154/artifacts/16646699453).
+Against the main build at `2faa4ab`, the app and DB package identities,
+scanner package set, notice contents, native obligations and runtime Python
+inventory are unchanged. Matching vulnerability tuples leave the existing
+private synthetic CI policy and strict release block in place. The candidate
+contains a builder-only uv change. The upstream OCI index
+`sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027`
+was verified against the live manifest and the GitHub build attestation for
+the upstream [0.13.15 commit](https://github.com/astral-sh/uv/commit/4beab086383cda16c11141168a697f9ef11197db).
+MIT and Apache-2.0 notices are unchanged. The four changed third-party Cargo
+versions retain MIT or Apache-2.0 terms. The final images do not contain uv.
+
+The policy can stage one fully reviewed build-input hash transition so the
+current main and native candidate can both pass the same fingerprint gate
+during integration. The source hash must match the current approval for the
+same path. All other paths, inventory, notices, SBOM, and vulnerability
+checks still apply. The reviewed transition for #178 binds the complete
+Dockerfile hash for this one exact digest. After #178 lands, promote that
+hash to the baseline and remove the transition. A changed candidate needs
+fresh exact evidence and review.
+
 ### Platform inventory and notice evidence
 
 The reviewed Linux amd64 platform inventories for [app](image-platform-app.tsv) and [DB](image-platform-db.tsv) distinguish Debian main, project-selected Debian packages and the six PGDG binaries. The policy records the table fingerprints and the hashes of the reviewed build inputs. Trivy's repository classification is a cross-check. The pinned base images, signed Debian snapshots and [historical provenance ledger](https://github.com/eXPerience83/shift-manager/blob/b8b4abd07f292376f8e7f04d1be2d4f31be57402/docs/source-license-evidence.json) document the reviewed origins.

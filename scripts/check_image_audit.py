@@ -229,6 +229,7 @@ def review_platform(service, reports, policy, scanner_inventory):
     reviewed_dpkg = {row[:5] for row in reviewed}
     approved = {(row[0], row[1], row[5]) for row in reviewed}
     build_input_mismatches = []
+    transition = policy.get("build_input_transition", {})
     repository = DOCS.parent.resolve()
     for path, digest in sorted(policy["build_inputs"].items()):
         candidate = DOCS.parent / path
@@ -240,14 +241,22 @@ def review_platform(service, reports, policy, scanner_inventory):
                 observed_build = hashlib.sha256(source.read_bytes()).hexdigest()
         except OSError:
             observed_build = None
-        if observed_build is None or observed_build != digest:
-            mismatch = {"path": path, "expected": digest, "observed": observed_build}
-            build_input_mismatches.append(mismatch)
-            if service == "app":
-                printed_observed = observed_build if observed_build is not None else "MISSING"
-                print(
-                    f"Build input mismatch: path={path} expected={digest} observed={printed_observed}"
-                )
+        if observed_build is not None and observed_build == digest:
+            continue
+        if (
+            observed_build is not None
+            and transition.get("path") == path
+            and transition.get("from") == digest
+            and transition.get("to") == observed_build
+        ):
+            continue
+        mismatch = {"path": path, "expected": digest, "observed": observed_build}
+        build_input_mismatches.append(mismatch)
+        if service == "app":
+            printed_observed = observed_build if observed_build is not None else "MISSING"
+            print(
+                f"Build input mismatch: path={path} expected={digest} observed={printed_observed}"
+            )
     build_inputs_match = not build_input_mismatches
     delta = {
         "status": "UNREVIEWED_CANDIDATE",
