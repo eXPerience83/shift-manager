@@ -78,9 +78,16 @@ shows both uv pins regenerated together in #178. [Weekly Renovate maintenance](P
 and the [GHCR maturity procedure](PYTHON_DEPENDENCIES.md#ghcr-maturity-before-squash)
 define the operating policy. Check the first hosted weekly run for creation,
 lock maintenance, stale-branch behavior and the separate alert path. Check
-live HEAD and exact artifact evidence for #178, #185 and #190 rather than
-reusing past candidates. Image admission evidence and open distribution
-obligations remain in [#9](https://github.com/eXPerience83/shift-manager/issues/9).
+live HEAD and exact artifact evidence rather than reusing past candidates.
+[#185](https://github.com/eXPerience83/shift-manager/pull/185) integrated
+Renovate 45.31.0 at `58e3175273c0bdd327727f412b4f20a4faac0781`.
+[#178](https://github.com/eXPerience83/shift-manager/pull/178) integrated
+uv 0.13.15 at `7128490adc3f830ca7005fa7e047e13e7206bdf7` after exact
+image admission in #203. Both PRs record the owner's one-run age-only
+exception and passed applicable technical checks. The ordinary 72-hour
+policy continues. Verify #190 across the hosted runners, app and SAST images
+and review the exact image admission before integration. Images, evidence and
+open distribution obligations are tracked in [#9](https://github.com/eXPerience83/shift-manager/issues/9).
 
 ## Historical P00 input
 
