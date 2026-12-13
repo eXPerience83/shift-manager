@@ -60,6 +60,15 @@
       "datasourceTemplate": "docker",
       "depNameTemplate": "ghcr.io/aquasecurity/trivy",
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Maintain pinned workflow security tool versions",
+      "managerFilePatterns": ["/^\\.github/workflows/workflow-security\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-releases|pypi) depName=(?<depName>[^\\s]+)(?: versioning=(?<versioning>[^\\s]+))?\\s+[A-Z_]+_VERSION:\\s*\"(?<currentValue>[^\"]+)\""
+      ],
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}semver-coerced{{/if}}"
     }
   ],
   "packageRules": [

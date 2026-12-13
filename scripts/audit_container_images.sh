@@ -19,7 +19,8 @@ fi
 
 readonly scanner="ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
 readonly root="${RUNNER_TEMP:?}/shift-container-audit"
-readonly repo_root="$(git rev-parse --show-toplevel)"
+repo_root="$(git rev-parse --show-toplevel)"
+readonly repo_root
 mkdir -p "$root/images" "$root/cache" "$root/reports" "$root/tmp"
 trap 'rm -rf -- "$root/images" "$root/cache" "$root/tmp"' EXIT
 # License categories in Trivy 0.76 are config-file-only.
