@@ -570,6 +570,17 @@ class ImageAuditTests(unittest.TestCase):
                     output.getvalue(),
                 )
 
+                transition = {"path": "Dockerfile", "from": expected, "to": observed_digest}
+                policy["build_input_transition"] = transition
+                self.assertEqual(review_platform("app", root, policy, inventory), inventory)
+                with redirect_stdout(io.StringIO()):
+                    self.assertFalse(review_platform("app", root, policy, set()))
+                    transition["from"] = "0" * 64
+                    self.assertFalse(review_platform("app", root, policy, inventory))
+                    transition["from"] = expected
+                    build_input.write_text("FROM python:3.17\n")
+                    self.assertFalse(review_platform("app", root, policy, inventory))
+
                 build_input.unlink()
                 with redirect_stdout(io.StringIO()) as output:
                     self.assertFalse(review_platform("app", root, policy, inventory))
