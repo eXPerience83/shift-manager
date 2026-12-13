@@ -71,14 +71,9 @@
       }
     },
     "build_inputs": {
-      "Dockerfile": "017c27f9f16fbf7fb9e53c67992c0d3a579a94954d27bf59eeae6568f5c91366",
+      "Dockerfile": "236e3ca3b0793dcd7c549a16df40278248bcec922555dcafe3cdd6a269de060e",
       "docker/postgres.Dockerfile": "d2be9819dda8da2ca82b276f73ff572443ef2961f606105ff7b8510cbc77daaa",
       "compose.yaml": "daeb9e51eab0359fc5e0855ec1d9e46b14624b40ef221ffd3f252072ebe6069f"
-    },
-    "build_input_transition": {
-      "path": "Dockerfile",
-      "from": "017c27f9f16fbf7fb9e53c67992c0d3a579a94954d27bf59eeae6568f5c91366",
-      "to": "d74e689e1ff75e2fc7c08e4a98196f71ea6ae99c7ec1244ad208bbc2d1aca39f"
     }
   },
   "required_notices": {

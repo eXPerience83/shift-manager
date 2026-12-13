@@ -66,10 +66,30 @@ The policy can stage one fully reviewed build-input hash transition so the
 current main and native candidate can both pass the same fingerprint gate
 during integration. The source hash must match the current approval for the
 same path. All other paths, inventory, notices, SBOM, and vulnerability
-checks still apply. The reviewed transition for #178 binds the complete
-Dockerfile hash for this one exact digest. After #178 lands, promote that
-hash to the baseline and remove the transition. A changed candidate needs
-fresh exact evidence and review.
+checks still apply. A changed candidate needs fresh exact evidence and review. #178 used the
+staged uv hash. The subsequent Python alignment retires that transition.
+
+### Review of CPython 3.15.3 for private CI
+
+The [exact evidence candidate](https://github.com/eXPerience83/shift-manager/pull/204)
+at `be7f720b64eb8d89e300d5f6a2a0d5f47e44e24b` uses the official
+`3.15.3-slim-trixie` index
+`sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d`
+in the app build and SAST sandbox. The manifest bytes match Docker Hub and
+the official image recipe pins the verified CPython source tarball. The PSF
+license file is unchanged. The Ubuntu 26.04 runner archive used by Bootstrap
+matches SHA-256 `520c4207bf9767a58657cf11e238232685786afadca3b00643786070ba0e3135`
+from the [official runner release](https://github.com/actions/python-versions/releases/tag/3.15.3-48195386273).
+The evidence branch passed Bootstrap, Python audit and SAST.
+
+The [exact Container artifact](https://github.com/eXPerience83/shift-manager/actions/runs/49077567427/artifacts/16660791679)
+has the same app/DB package and scanner identities, notice member bytes,
+native obligation rows, runtime wheel inventory and vulnerability tuples as
+[the integrated uv baseline](https://github.com/eXPerience83/shift-manager/actions/runs/49077535652).
+After #190 updated only the runner references, #205 aligns both images
+with those runners and updates the complete reviewed Dockerfile fingerprint
+in the same PR. The old transient uv input is retired. No runtime, license
+or vulnerability deferral has changed. Strict distribution stays blocked.
 
 ### Platform inventory and notice evidence
 
