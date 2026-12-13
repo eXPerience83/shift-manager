@@ -43,7 +43,9 @@
       "customType": "regex",
       "description": "Maintain the Python sandbox image used by the SAST job",
       "managerFilePatterns": ["/^\\.github/workflows/sast\\.yml$/"],
-      "matchStrings": ["image=\"python:(?<currentValue>\\d+\\.\\d+\\.\\d+-slim-trixie)@(?<currentDigest>sha256:[a-f0-9]{64})\""],
+      "matchStrings": [
+        "image=\"python:(?<currentValue>\\d+\\.\\d+\\.\\d+-slim-trixie)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
       "datasourceTemplate": "docker",
       "depNameTemplate": "python",
       "versioningTemplate": "docker"
