@@ -41,6 +41,15 @@
     },
     {
       "customType": "regex",
+      "description": "Maintain the Python sandbox image used by the SAST job",
+      "managerFilePatterns": ["/^\\.github/workflows/sast\\.yml$/"],
+      "matchStrings": ["image=\"python:(?<currentValue>\\d+\\.\\d+\\.\\d+-slim-trixie)@(?<currentDigest>sha256:[a-f0-9]{64})\""],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "python",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "Maintain digest-pinned Trivy scanner used only in container CI",
       "managerFilePatterns": ["/^scripts\\/audit_container_images\\.sh$/"],
       "matchStrings": [
@@ -160,7 +169,7 @@
       "groupName": "PostgreSQL image digest"
     },
     {
-      "description": "Coordinate Python patch releases in setup-python and the Docker base image",
+      "description": "Coordinate Python patches across setup-python, the app image and the SAST sandbox",
       "matchDatasources": ["docker", "github-releases"],
       "matchPackageNames": [
         "python",
@@ -169,7 +178,16 @@
         "actions/python-versions"
       ],
       "matchUpdateTypes": ["patch"],
-      "groupName": "Python runtime patch"
+      "groupName": "Python runtime patch",
+      "minimumGroupSize": 5
+    },
+    {
+      "description": "Refresh the app and SAST Python image digests together",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python", "library/python", "docker.io/library/python"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "Python image digest",
+      "minimumGroupSize": 2
     },
     {
       "description": "Delegate uv.lock maintenance release age to the pinned uv resolver cutoff",
