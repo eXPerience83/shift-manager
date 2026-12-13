@@ -66,8 +66,8 @@ The policy can stage one fully reviewed build-input hash transition so the
 current main and native candidate can both pass the same fingerprint gate
 during integration. The source hash must match the current approval for the
 same path. All other paths, inventory, notices, SBOM, and vulnerability
-checks still apply. A changed candidate needs fresh exact evidence and review. The uv hash is
-now the current baseline after #178, replacing the staged uv transition.
+checks still apply. A changed candidate needs fresh exact evidence and review. #178 used the
+staged uv hash. The subsequent Python alignment retires that transition.
 
 ### Review of CPython 3.15.3 for private CI
 
