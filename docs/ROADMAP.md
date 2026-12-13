@@ -71,7 +71,7 @@ E11 requires exact identity and admission, independent review, security, privacy
 
 ## Security and dependency maintenance
 
-Preserve [project controls](../AGENTS.md), privileged MFA, least privilege and protected recovery. #3 owns native Renovate, 72-hour maturity where applicable and parity. #19 is bot-managed. #150 needs a real meaningful update and #171 needs Debian index coverage. Retain alerts, pinned Actions, Opengrep, Trivy and SBOM. CodeQL remains on hold.
+Preserve [project controls](../AGENTS.md), privileged MFA, least privilege and protected recovery. See [CI security checks and evidence](SECURITY_CHECKS.md) for the implemented SAST and workflow-security baseline and outstanding acceptance. #3 owns native Renovate, 72-hour maturity where applicable and parity. #19 is bot-managed. #150 needs a real meaningful update and #171 needs Debian index coverage. Retain alerts, pinned Actions, Opengrep, Trivy and SBOM. CodeQL remains on hold.
 
 ## Licensing adoption track
 
