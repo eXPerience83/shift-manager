@@ -229,7 +229,19 @@ Deduplicate by hash and check reachable tags and digests, shared consumers, actu
 
 Read [current order](ROADMAP.md), [contracts and pending gates](ARCHITECTURE.md), the relevant [assignment](EXECUTION_PLAN.md), [layouts](UI_UX.md) and owning issue. Reconcile live main, PR base/head, CI, comments and unresolved threads. Honor latest explicit owner decisions. Resolve conflicting documents in the same assignment. Record detailed evidence on the owning issue or PR and refresh this summary at block boundaries or before handover. Never include private data.
 
-Use the latest owner authorization and the live dependency gates to select the next assignment. Sol owns implementation and tests when authorized, Luna review and controlled integration, Astra complex design review and the owner approvals. Physical acceptance, representative capacity, recovery targets and production remain open.
+Use the latest owner authorization and the live dependency gates to select the next assignment. The owner retains all approval authority. The agreed role handoff is Astra → Sol → Luna:
+
+- Astra: architecture, detailed visual design, risks, bounded implementation assignments and acceptance criteria. Present decisions requiring approval to the owner; do not start implementation.
+- Sol: implement only approved assignments, write and run tests, perform initial technical review and open focused PRs with exact evidence and dependencies.
+- Luna: manage authorized long-running integration work, required CI, risk-appropriate independent review and CodeRabbit when applicable, validate findings, make minor corrections, refresh stale branches, resolve justified threads and perform guarded squash only after all applicable gates pass. Escalate complex implementation to Sol and architectural or functional-contract changes to Astra and the owner. Never bypass reviews, merge dependent slices against stale bases or treat a skipped check as a pass. Follow [AGENTS.md](../AGENTS.md); no automerge or implicit release/deployment authority.
+
+### Block B checkpoint — 2026-12-13
+
+`BLOCK_B_DESIGN_DECISIONS_APPROVED`: P01 compact operational panel, P02 generic green default and all nine additional visual decisions are approved in [UI_UX.md](UI_UX.md#dirección-visual-aprobada). P03–P06 remain resolved; P07–P17 remain at their existing gates. Detailed layouts W-01–W-16 and the implementation plan still require owner approval. Do not repeat integrated Block A or B06; no Block B implementation authorized. Next: after this documentation is integrated, prepare the separate Astra planning prompt.
+
+E04: #207 and #209–#215 integrated. At d25df90606ec1d939be02adafea38bd310fdccaf five push workflows passed. [#10 readback](https://github.com/eXPerience83/shift-manager/issues/10#issuecomment-7676908346) records six required main checks; observe the next ordinary PR. [#150 owner-supplied policy readback](https://github.com/eXPerience83/shift-manager/issues/150#issuecomment-7677399682) records the exact complementary event policies; actual native candidate execution and evidence remain pending. Clean SARIF ingestion is verified, nonempty alert lifecycle observationally pending. Keep CodeQL on hold; preserve maturity, licensing and artifact admission gates. No policy changes are part of this checkpoint.
+
+Physical acceptance, representative capacity, recovery targets and production remain open.
 
 ```markdown
 ## Checkpoint — YYYY-MM-DD

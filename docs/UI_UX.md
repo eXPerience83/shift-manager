@@ -1,6 +1,6 @@
 # Operational interface proposals · #7
 
-All sixteen generic layouts await visual approval (P01/P02). Spanish reference copy uses fictional examples. Apply [authorization and privacy](ARCHITECTURE.md) before rendering each row, action or aggregate. Menu examples grant no new rights. Gate arrival names on C05, note search on C04 and optional features on their own approval. See [B01–B07](EXECUTION_PLAN.md).
+The owner approved P01/P02 and the additional visual contract on 2026-12-13. All sixteen generic layouts below remain reference proposals pending detailed visual approval; they must be reconciled with the approved contract before implementation. Spanish reference copy uses fictional examples. Apply [authorization and privacy](ARCHITECTURE.md) before rendering each row, action or aggregate. Menu examples grant no new rights. Gate arrival names on C05, note search on C04 and optional features on their own approval. See [B01–B07](EXECUTION_PLAN.md).
 
 | ES | EN |
 |---|---|
@@ -12,9 +12,23 @@ All sixteen generic layouts await visual approval (P01/P02). Spanish reference c
 
 Reuse local CSS, server-rendered forms and lightweight scripts. Keep focus and dirty inputs stable during polling. Announce stale or disconnected state and recovery without replacing the form. Adapt rows to stacked labeled fields on narrow layouts. Give icon actions accessible names.
 
-## Dirección visual recomendada
+## Dirección visual aprobada
 
-Mantener una interfaz compacta, con identidad genérica y estructura consistente entre roles.
+P01 — Panel operativo compacto (opción A), aprobado el 2026-12-13. Mantener una interfaz compacta, con identidad genérica y estructura consistente entre roles.
+
+### Contrato visual aprobado
+
+- Modo inicial: sistema (claro u oscuro automáticamente); mantener selección manual de sistema, claro y oscuro.
+- Escritorio: menú lateral plegable para aprovechar el espacio de trabajo.
+- Móvil: barra inferior fija para el comercial con Turnos, Agenda, Pendientes e Informes. Aplicar siempre los permisos y capacidades efectivos; no ampliar accesos.
+- Ficha de atención: página dedicada, no modal; mostrar desde el principio todos los campos autorizados, sin exigir datos personales para finalizar una atención ordinaria.
+- Finalizar: una sola acción, siempre fácilmente accesible durante el desplazamiento, sin quedar tapada ni interferir con el teclado virtual.
+- Transferencias: disponibles desde la atención activa en la cola y desde su ficha, con la misma lógica, elegibilidad y protección de borradores existentes.
+- Densidad: compacta sin sacrificar legibilidad, foco ni tamaño de los controles táctiles.
+- Refresco: objetivo de 15–20 segundos para la información operativa, sin recargar la página completa ni perder datos introducidos; conservar las protecciones frente a cambios concurrentes, desconexión y formularios sucios.
+- Iconografía: sencilla, local y acompañada de texto en las acciones principales; sin dependencias externas innecesarias.
+
+P02 — Verde genérico predeterminado; conservar las seis paletas existentes. Esta dirección prevalece sobre cualquier detalle contradictorio de los bocetos de referencia. Los diseños detallados aún requieren aprobación del propietario; no se autoriza implementación con este documento.
 
 Los objetivos son reducir desplazamientos, localizar rápidamente la atención activa, minimizar acciones repetitivas y presentar claramente el estado operativo.
 
@@ -81,7 +95,7 @@ Mantener preferentemente medidas relativas para texto y dimensiones sensibles al
 
 Mantener los modos sistema, claro y oscuro.
 
-La propuesta visual inicial empleará verde genérico. La aceptación definitiva de la dirección visual y paleta corresponde al propietario.
+El propietario aprobó el verde genérico como paleta predeterminada (P02) el 2026-12-13. Mantener las seis paletas, las preferencias existentes y los modos sistema, claro y oscuro; el modo inicial es sistema.
 
 ### Jerarquía de botones
 

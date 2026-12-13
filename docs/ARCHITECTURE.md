@@ -147,14 +147,18 @@ telephone numbering. Both identifiers are optional for ordinary completion.
 Follow-up needs either a valid phone or an accepted document plus a meaningful
 next-action note. Validate both if supplied and retain existing records.
 
+## Owner-approved visual direction (2026-12-13)
+
+P01 is resolved: compact operational panel, with a collapsible desktop sidebar and fixed bottom navigation for agents on mobile (Queue, Agenda, Pending follow-ups, Reports). P02 is resolved: generic green is the default palette (`#14583E` light accent, `#A7E0B7` dark accent); retain all six palettes and default to system appearance with manual light/dark selection. See [the approved visual contract](UI_UX.md#dirección-visual-aprobada).
+
+These decisions approve the design direction, not the sixteen detailed layouts, implementation, physical acceptance or deployment. Detailed designs and the Block B assignment plan require a separate owner approval before implementation.
+
 ## Pending owner decisions
 
-P03–P06 are resolved by the visibility, identification, reassignment and aggregate rules above. The following gates remain open.
+P01–P02 are resolved above. P03–P06 are resolved by the visibility, identification, reassignment and aggregate rules above. The following gates remain open.
 
 | ID | Decision | Before |
 |---|---|---|
-| P01 | Visual direction | B01 |
-| P02 | Original palette | B02 |
 | P07 | Arrival name purpose, expiry, absence and cancellation | C05 |
 | P08 | Standalone task model | C06 |
 | P09 | Product name | C09 |

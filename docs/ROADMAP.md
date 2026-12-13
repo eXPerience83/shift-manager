@@ -18,7 +18,7 @@ Read left to right within each lane when one implementer is available. The depen
 | P0 safety and integration | S01 → W01 | Protected restore #8 and PWA assets #7 |
 | Maintenance | T01, T02 | Eligible native proposals #3, independent of feature sequence |
 | P0 operations | A01 → A02 → A03.1–A03.3 → A06.1–A06.3 → A04.1–A04.2 → A05 | Exclusive service, validated completion, queue, grants and draft safety #140 #117 #109 #13 |
-| P0 usability | B01 → B02 → B03 → B04 → B06 → B05 → B07 | DEMO 1 #7 #111 #108 #142 #14 |
+| P0 usability | Approved detailed design → B01 → B02 → B03 → B04 → B05 → B07 (B06 regression) | DEMO 1 #7 #111 #108 #142 #14 |
 | P1 product | C01 → C04 → C05 → C02 → C03 → C07 → C08 → C06 → C09 → C10 → C11 | DEMO 2 #13 #111 #117 #140 #108 #109 #110 #9 #14 |
 | P1 architecture | D01–D03 → D04 | Capability policy and optional transport #111 #142 #144 |
 | Release readiness | E01–E04 → E05–E09 → E10–E11 | Security, quality, admission, operations and candidate decision #8 #13 #9 #107 #142 |
@@ -34,6 +34,8 @@ acceptance remain in #14. T01/T02 maintenance is tracked in #201 and #3.
 Ordinary Renovate maintenance is weekly. Review exact maturity and artifact
 admission before integration. See #3 and #9 for the current candidate gates.
 See the latest [handoff](HANDOFF.md) for evidence and remaining acceptance.
+
+2026-12-13: P01/P02 and the nine additional visual decisions are approved in [UI_UX.md](UI_UX.md#dirección-visual-aprobada). The next Block B step is separately authorized detailed planning by Astra, followed by owner approval; implementation remains on hold. Sol implements approved slices and prepares PRs; Luna performs authorized review and integration. B06 is already integrated and needs regression only. The E04 security tooling is integrated through #207/#209–#215; #10 and #150 retain operational acceptance and native evidence follow-up. See their current records and [security checks](SECURITY_CHECKS.md).
 
 ## Owner-approved operational contract
 
