@@ -203,6 +203,27 @@ class DependencyLicenseEvidenceTests(unittest.TestCase):
         workflow = Path(".github/workflows/dependency-license-evidence.yml").read_text()
         self.assertIn("include-hidden-files: true", workflow)
 
+    def test_workflow_retains_trusted_base_boundary(self):
+        # Structural regression guard, not a proof of workflow security.
+        workflow = Path(".github/workflows/dependency-license-evidence.yml").read_text()
+        self.assertIn("pull_request_target: # zizmor: ignore[dangerous-triggers]", workflow)
+        self.assertEqual(workflow.count("zizmor: ignore["), 1)
+        self.assertEqual(workflow.count("contents: read"), 2)
+        self.assertNotIn("secrets.", workflow)
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", workflow)
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertIn("enable-cache: false", workflow)
+        self.assertIn('test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"', workflow)
+        self.assertIn('git show "$HEAD_SHA:uv.lock"', workflow)
+        self.assertIn('git show "$HEAD_SHA:docs/dependency-licenses.json"', workflow)
+        guard = 'test "$(git rev-parse HEAD)" = "$BASE_SHA"'
+        self.assertEqual(workflow.count(guard), 2)
+        self.assertIn("git diff --quiet HEAD --", workflow)
+        self.assertLess(
+            workflow.rindex(guard),
+            workflow.index(".venv/bin/python scripts/generate_dependency_license_evidence.py"),
+        )
+
     def test_wheel_selector_comes_from_trusted_base_lock(self):
         base = {"package": [{"name": "packaging", "version": "26.4", "wheels": []}]}
         with patch("importlib.metadata.version", return_value="26.4"):

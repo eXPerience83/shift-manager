@@ -3,7 +3,10 @@ name: Dependency license candidate evidence
 on:
   # Trusted-base, read-only use: candidate files are fetched only as data and
   # never checked out or executed. Keep permissions and this boundary unchanged.
-  pull_request_target:
+  # Owner-approved exception (2026-12-13, #207): only this trigger is exempt.
+  # The trusted base must supply all executed code; candidate files are data only.
+  # Re-review this exception if the trigger, code, inputs, permissions or cache change.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -62,6 +65,8 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           git show "$HEAD_SHA:uv.lock" > "$RUNNER_TEMP/candidate-uv.lock"
           git show "$HEAD_SHA:docs/dependency-licenses.json" > "$RUNNER_TEMP/candidate-dependency-licenses.json"
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          git diff --quiet HEAD --
           .venv/bin/python scripts/generate_dependency_license_evidence.py \
             --base-lock uv.lock \
             --candidate-lock "$RUNNER_TEMP/candidate-uv.lock" \
