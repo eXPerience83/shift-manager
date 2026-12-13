@@ -13,11 +13,28 @@ def load(path):
 
 def location(rule, path, line):
     relative = PurePosixPath(path)
-    if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+    if relative.is_absolute() or ".." in relative.parts or not relative.parts or any(char in path for char in ("\\", ":", "%", "?", "#")):
         raise ValueError("Expected repository-relative scanner result path")
     if type(line) is not int or line < 1:
         raise ValueError("Invalid scanner result line")
     return rule, relative.as_posix(), line
+
+
+def check_artifact_locations(value, prefix, scanned):
+    """Reject result paths outside the scanned scope, including trace locations."""
+    if isinstance(value, dict):
+        if "artifactLocation" in value:
+            artifact = value["artifactLocation"]
+            _, path, _ = location("", artifact["uri"], 1)
+            if not path.startswith(prefix) or path not in scanned:
+                raise ValueError("Unexpected SARIF artifact path")
+            if artifact.get("uriBaseId") not in (None, "%SRCROOT%"):
+                raise ValueError("Unexpected SARIF artifact URI base")
+        for child in value.values():
+            check_artifact_locations(child, prefix, scanned)
+    elif isinstance(value, list):
+        for child in value:
+            check_artifact_locations(child, prefix, scanned)
 
 
 def verify(json_file, sarif_file, prefix, expected_rules=None):
@@ -40,8 +57,10 @@ def verify(json_file, sarif_file, prefix, expected_rules=None):
         expected_rules = {rule for rule, _, _ in json_hits}
     if set(rule_ids) != expected_rules:
         raise ValueError("SARIF rule inventory differs from fixture coverage")
+    scanned = {location("", path, 1)[1] for path in report["paths"]["scanned"]}
     sarif_hits = Counter()
     for hit in run["results"]:
+        check_artifact_locations(hit, prefix, scanned)
         if len(hit["locations"]) != 1 or hit.get("suppressions"):
             raise ValueError("Unexpected SARIF locations or suppressions")
         physical = hit["locations"][0]["physicalLocation"]
@@ -67,6 +86,14 @@ def main():
         ".github/sast/fixtures/",
     )
     verify(directory / "source.json", directory / "source.sarif", "src/", rules)
+    source = load(directory / "source.sarif")
+    # The scanner reports repository-relative URIs rooted at %SRCROOT%.
+    # Map that base to the host checkout used by GitHub-hosted runners.
+    source["runs"][0]["originalUriBaseIds"] = {
+        "%SRCROOT%": {"uri": Path.cwd().resolve().as_uri() + "/"}
+    }
+    with (directory / "source-upload.sarif").open("w", encoding="utf-8") as file:
+        json.dump(source, file, ensure_ascii=False)
 
 
 if __name__ == "__main__":
