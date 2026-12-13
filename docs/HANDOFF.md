@@ -71,14 +71,29 @@ The three functional commits were equivalent on rebase and the follow-up added
 one second-tab isolation assertion. No personal draft storage was added.
 Authenticated HTTPS browser smoke and physical device acceptance remain in #14.
 
-T01/T02 maintenance is tracked in [#201](https://github.com/eXPerience83/shift-manager/pull/201)
-and [#3](https://github.com/eXPerience83/shift-manager/issues/3). The
-[GHCR maturity procedure](PYTHON_DEPENDENCIES.md#ghcr-maturity-before-squash)
-uses exact registry evidence in addition to the upstream release.
-Verify live digests and times again before any candidate merge. The Dec 12
-checks held #178 (uv 0.13.15, Dockerfile-only) until Dec 15 at 10:36:16 UTC
-and #185 (Renovate 45.30.7) until Dec 15 at 16:26:39 UTC at the earliest.
-Hosted uv regeneration with both pins in sync remains an acceptance check in #3.
+T01/T02 maintenance in [#201](https://github.com/eXPerience83/shift-manager/pull/201)
+integrated at `2faa4abd2fe6bf1f37d459ace7d999859f187943`. Hosted run evidence
+in [#3](https://github.com/eXPerience83/shift-manager/issues/3#issuecomment-7662930795)
+shows both uv pins regenerated together in #178. [Weekly Renovate maintenance](PYTHON_DEPENDENCIES.md#weekly-renovate-maintenance)
+and the [GHCR maturity procedure](PYTHON_DEPENDENCIES.md#ghcr-maturity-before-squash)
+define the operating policy. Check the first hosted weekly run for creation,
+lock maintenance, stale-branch behavior and the separate alert path. Check
+live HEAD and exact artifact evidence rather than reusing past candidates.
+[#185](https://github.com/eXPerience83/shift-manager/pull/185) integrated
+Renovate 45.31.0 at `58e3175273c0bdd327727f412b4f20a4faac0781`.
+[#178](https://github.com/eXPerience83/shift-manager/pull/178) integrated
+uv 0.13.15 at `7128490adc3f830ca7005fa7e047e13e7206bdf7` after exact
+image admission in #203. Both PRs record the owner's one-run age-only
+exception and passed applicable technical checks. The ordinary 72-hour
+policy continues. The owner integrated the Python 3.15.3 runner pins in
+[#190](https://github.com/eXPerience83/shift-manager/pull/190) at `381fcb3` and
+the Renovate 45.32.1 validator in [#206](https://github.com/eXPerience83/shift-manager/pull/206)
+at `5815f39`. [#205](https://github.com/eXPerience83/shift-manager/pull/205)
+then aligned both OCI pins, integrating at `67ef74fdc9ee0b39b25d645fdd94d02801f2a4f0`.
+It records the explicit artifact-specific age exception and the full audited
+Dockerfile admission. [#204](https://github.com/eXPerience83/shift-manager/pull/204)
+was closed as evidence-only. Distribution obligations remain in
+[#9](https://github.com/eXPerience83/shift-manager/issues/9).
 
 ## Historical P00 input
 
