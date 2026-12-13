@@ -1,0 +1,22 @@
+# Project-owned rule; synthetic examples are not application code.
+rules:
+  - id: shift-manager-request-to-raw-sql
+    languages: [python]
+    severity: ERROR
+    message: Request-controlled data reaches the SQL statement; use parameter binding.
+    mode: taint
+    options:
+      taint_interfile: true
+    metadata:
+      category: security
+      cwe: "CWE-89"
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQUEST.GET.get(...)
+          - pattern: $REQUEST.POST.get(...)
+          - pattern: $REQUEST.GET[$KEY]
+          - pattern: $REQUEST.POST[$KEY]
+    pattern-sinks:
+      - patterns:
+          - pattern: $CURSOR.execute($SQL, ...)
+          - focus-metavariable: $SQL
