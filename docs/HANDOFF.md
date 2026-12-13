@@ -85,9 +85,15 @@ Renovate 45.31.0 at `58e3175273c0bdd327727f412b4f20a4faac0781`.
 uv 0.13.15 at `7128490adc3f830ca7005fa7e047e13e7206bdf7` after exact
 image admission in #203. Both PRs record the owner's one-run age-only
 exception and passed applicable technical checks. The ordinary 72-hour
-policy continues. Verify #190 across the hosted runners, app and SAST images
-and review the exact image admission before integration. Images, evidence and
-open distribution obligations are tracked in [#9](https://github.com/eXPerience83/shift-manager/issues/9).
+policy continues. The owner integrated the Python 3.15.3 runner pins in
+[#190](https://github.com/eXPerience83/shift-manager/pull/190) at `381fcb3` and
+the Renovate 45.32.1 validator in [#206](https://github.com/eXPerience83/shift-manager/pull/206)
+at `5815f39`. [#205](https://github.com/eXPerience83/shift-manager/pull/205)
+then aligned both OCI pins, integrating at `67ef74fdc9ee0b39b25d645fdd94d02801f2a4f0`.
+It records the explicit artifact-specific age exception and the full audited
+Dockerfile admission. [#204](https://github.com/eXPerience83/shift-manager/pull/204)
+was closed as evidence-only. Distribution obligations remain in
+[#9](https://github.com/eXPerience83/shift-manager/issues/9).
 
 ## Historical P00 input
 
