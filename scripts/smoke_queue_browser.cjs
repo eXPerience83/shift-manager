@@ -278,7 +278,7 @@ async function verifyNavigationRefresh(page, queueUrl) {
 }
 
 async function createTicket(page) {
-  const reason = page.getByLabel("Reason for the visit", { exact: true });
+  const reason = page.getByLabel("Category", { exact: true });
   await reason.selectOption({ index: 1 });
   await page.getByRole("button", { name: "Create ticket", exact: true }).click();
 }
@@ -297,7 +297,7 @@ async function resumeAndFinish(page, name = /^Resume ticket /) {
 async function verifyQueuePriority(page, queueUrl) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const primary = page.locator(".queue-overview .primary");
-  const category = page.getByLabel("Reason for the visit", { exact: true });
+  const category = page.getByLabel("Category", { exact: true });
   const create = button("Create ticket");
   const callNext = button("Call next");
   const walkIn = button("Serve walk-in");
@@ -322,6 +322,7 @@ async function verifyQueuePriority(page, queueUrl) {
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
 
+  smokeStage = "B02 empty and waiting queue layout";
   await primary.and(create).waitFor();
   assert.equal(await category.inputValue(), "");
   assert.equal(await callNext.count(), 0);
@@ -346,6 +347,7 @@ async function verifyQueuePriority(page, queueUrl) {
     await checkLayout(width, height, [callNext, category, create, walkIn]);
   }
 
+  smokeStage = "B02 ordinary fragment polling";
   await category.selectOption("collection");
   await category.focus();
   const updated = page.locator(".board-head time");
@@ -363,6 +365,35 @@ async function verifyQueuePriority(page, queueUrl) {
   }
   await originalDocument.dispose();
 
+  smokeStage = "B02 category removed from a refreshed fragment";
+  await category.selectOption(longValue);
+  const snapshotPattern = `**${new URL("snapshot/", queueUrl).pathname}*`;
+  await page.route(
+    snapshotPattern,
+    async (route) => {
+      const response = await route.fetch();
+      const before = await response.text();
+      const after = before.replace(
+        /<option value="\d+">Synthetic consultation with an extended category description for tablet layout<\/option>/,
+        "",
+      );
+      assert.notEqual(after, before);
+      await route.fulfill({ response, body: after });
+    },
+    { times: 1 },
+  );
+  await refreshQueue(page);
+  await page
+    .getByText("The selected category is no longer available. Choose another category.", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(await category.inputValue(), "");
+  assert(await category.evaluate((select) => select === document.activeElement));
+  await category.selectOption("collection");
+  await page.locator("[data-queue-category-notice]").waitFor({ state: "hidden" });
+
+  smokeStage = "B02 connection recovery";
   await page.context().setOffline(true);
   await page.getByText("Offline. Queue actions are paused.", { exact: true }).waitFor();
   assert(await callNext.isDisabled());
@@ -370,6 +401,7 @@ async function verifyQueuePriority(page, queueUrl) {
   await page.getByText("Connection restored. Queue is up to date.", { exact: true }).waitFor();
   assert(!(await callNext.isDisabled()));
 
+  smokeStage = "B02 two-tab queue conflict";
   const other = await page.context().newPage();
   try {
     await other.goto(queueUrl);
@@ -387,6 +419,7 @@ async function verifyQueuePriority(page, queueUrl) {
   } finally {
     await other.close();
   }
+  smokeStage = "B02 busy queue creation and FIFO";
   await primary.and(resume).waitFor();
   assert.deepEqual(await boardNumbers(), waiting);
   assert.equal(await callNext.count(), 0);
@@ -506,7 +539,7 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
   const context = page.context();
   const other = await context.newPage();
   try {
-    const category = page.getByLabel("Reason for the visit", { exact: true });
+    const category = page.getByLabel("Category", { exact: true });
     await category.selectOption("collection");
     await category.focus();
     const updated = page.locator(".board-head time");
@@ -752,7 +785,7 @@ async function verifyDiagnostics(page, context) {
   await page.waitForFunction(() => document.querySelector("[data-connection]").hidden === false);
   assert(await add.isDisabled());
   await context.setOffline(false);
-  await page.waitForFunction(() => document.querySelector("[data-connection]").hidden === true);
+  await page.getByText("Connection restored. Queue is up to date.", { exact: true }).waitFor();
   assert(await add.isEnabled());
 }
 
@@ -984,7 +1017,7 @@ async function smoke() {
     );
     smokeStage = "ticket creation";
     await createTicket(page);
-    assert.equal(await page.getByLabel("Reason for the visit", { exact: true }).inputValue(), "");
+    assert.equal(await page.getByLabel("Category", { exact: true }).inputValue(), "");
     smokeStage = "waiting ticket";
     await page.getByText("Waiting", { exact: true }).waitFor();
     smokeStage = "FIFO claim and return";

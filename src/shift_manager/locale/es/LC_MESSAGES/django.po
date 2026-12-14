@@ -155,7 +155,7 @@ msgid "Serve a waiting ticket first."
 msgstr "Atiende primero un turno en espera."
 
 msgid "Serve walk-in"
-msgstr "Atender ahora"
+msgstr "Atender sin turno"
 
 msgid "Shift Manager manages store queues and service tickets."
 msgstr "Shift Manager gestiona las colas de turnos y atenciones de las tiendas."
@@ -1091,3 +1091,9 @@ msgstr "Conexión restablecida. La cola está actualizada."
 
 msgid "The selected category is no longer available. Choose another category."
 msgstr "La categoría seleccionada ya no está disponible. Elige otra categoría."
+
+msgid "Choose a category"
+msgstr "Selecciona una categoría"
+
+msgid "Available"
+msgstr "Disponible"

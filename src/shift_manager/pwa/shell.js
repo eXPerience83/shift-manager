@@ -324,10 +324,6 @@ if (connection) {
         if (replacement) replacement.focus({ preventScroll: true });
         else updateLink.focus();
       }
-      if (selection.get("category") && !snapshot.querySelector("#category")) {
-        categoryNotice.hidden = false;
-        categoryNotice.textContent = categoryNotice.dataset.message;
-      }
       recovered = needsRefresh;
       needsRefresh = false;
     } catch {

@@ -482,6 +482,9 @@ main {
   margin: 0 0 0.75rem;
 }
 
+.queue-state {
+  margin-bottom: 0.45rem;
+}
 .queue-overview {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));

@@ -6,6 +6,11 @@
      data-shell-pending="{{ shell_pending_visible|yesno:'yes,no' }}"
      data-shell-state="{{ shell_navigation_state }}"
      data-csrf-token="{{ csrf_token }}">
+  <div data-queue-region>
+    {% if can_start %}
+      <p class="queue-state"><span class="status">{% translate "Available" %}</span></p>
+    {% endif %}
+  </div>
   <div class="queue-overview">
     <div data-queue-region class="queue-slot">
       {% if own %}
@@ -67,9 +72,9 @@
       {% if can_create and categories %}
         <form class="add-ticket queue-create panel" method="post" data-queue-write>
           {% csrf_token %}
-          <label for="category">{% translate "Reason for the visit" %}</label>
+          <label for="category">{% translate "Category" %}</label>
           <select id="category" name="category" data-queue-focus="category" required>
-            <option value="">{% translate "Choose a reason" %}</option>
+            <option value="">{% translate "Choose a category" %}</option>
             {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
           </select>
           <div class="actions">
