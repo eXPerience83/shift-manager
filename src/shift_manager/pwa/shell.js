@@ -86,6 +86,25 @@ if (toggle) {
   syncNavigation();
 }
 
+const agentFrame = document.querySelector(".agent-frame");
+const agentNavigation = agentFrame?.querySelector(".sidebar nav");
+if (agentFrame && agentNavigation) {
+  const updateMobileNavigationSpace = () => {
+    if (desktop.matches) return;
+    const navigationHeight = agentNavigation.getBoundingClientRect().height;
+    const textSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const reservedSpace = Math.ceil(navigationHeight + textSize);
+    const mobileNavigationSpace = `calc(${reservedSpace}px + env(safe-area-inset-bottom, 0px))`;
+    agentFrame.style.setProperty("--mobile-nav-space", mobileNavigationSpace);
+    document.documentElement.style.setProperty("--mobile-nav-space", mobileNavigationSpace);
+  };
+  updateMobileNavigationSpace();
+  window.addEventListener("resize", updateMobileNavigationSpace, { passive: true });
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(updateMobileNavigationSpace).observe(agentNavigation);
+  }
+}
+
 function queueDiagnostics(panel, connectionState) {
   if (!panel) return () => {};
 
@@ -227,6 +246,7 @@ if (connection) {
       if (!next) throw new Error("Missing queue snapshot");
       if (
         next.dataset.queueSnapshot !== snapshot.dataset.queueSnapshot ||
+        next.dataset.shellAgent !== snapshot.dataset.shellAgent ||
         next.dataset.manageStaff !== snapshot.dataset.manageStaff ||
         response.headers.get("Content-Language") !== document.documentElement.lang
       ) {

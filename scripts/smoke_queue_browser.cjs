@@ -697,6 +697,7 @@ async function smoke() {
     const page = await context.newPage();
     await signIn(page, url.origin, { username, password, seed });
     if (new URL(page.url()).pathname === "/") {
+      await page.getByRole("link", { name: "Open the queue", exact: true }).click();
       const locations = page.locator(".location-list .store-card");
       await locations.filter({ has: page.getByText(location, { exact: true }) }).click();
     }
@@ -733,6 +734,48 @@ async function smoke() {
     assert.equal(await sidebarToggle.getAttribute("aria-expanded"), "false");
     await sidebarToggle.click();
     await page.setViewportSize({ width: 360, height: 800 });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await page.waitForFunction(() => {
+      const frame = document.querySelector(".agent-frame");
+      const nav = frame.querySelector(".sidebar nav");
+      const requiredSpace =
+        nav.getBoundingClientRect().height +
+        parseFloat(getComputedStyle(document.documentElement).fontSize);
+      return (
+        parseFloat(getComputedStyle(frame).paddingBlockEnd) >= requiredSpace &&
+        parseFloat(getComputedStyle(document.documentElement).scrollPaddingBlockEnd) >=
+          requiredSpace
+      );
+    });
+    const mobileNavigation = await page.evaluate(() => {
+      const frame = document.querySelector(".agent-frame");
+      const nav = frame.querySelector(".sidebar nav");
+      return {
+        reserved: parseFloat(getComputedStyle(frame).paddingBlockEnd),
+        navigation: nav.getBoundingClientRect().height,
+        textSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
+        scrollPadding: parseFloat(getComputedStyle(document.documentElement).scrollPaddingBlockEnd),
+        links: Array.from(nav.querySelectorAll("a"), (link) => {
+          const bounds = link.getBoundingClientRect();
+          return { height: bounds.height, left: bounds.left, right: bounds.right };
+        }),
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    assert(mobileNavigation.reserved >= mobileNavigation.navigation + mobileNavigation.textSize);
+    assert(
+      mobileNavigation.scrollPadding >= mobileNavigation.navigation + mobileNavigation.textSize,
+    );
+    assert.equal(mobileNavigation.links.length, 4);
+    assert(mobileNavigation.links.every((link) => link.height >= 44 && link.left >= 0));
+    assert(mobileNavigation.links.at(-1).right <= 320);
+    assert.equal(mobileNavigation.scrollWidth, 320);
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty("font-size");
+    });
 
     const createButton = page.getByRole("button", { name: "Create ticket" });
     const createBounds = await createButton.boundingBox();

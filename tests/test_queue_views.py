@@ -306,13 +306,17 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:3"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:4"' in response.text
+    assert 'data-shell-agent="yes"' in response.text
     assert client.session[VERIFIED]["seen"] == seen
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 405
     assert not store.queueentry_set.exists()
-    grant.role = LocationGrant.Role.LOCATION_ADMIN
+    grant.role = LocationGrant.Role.COORDINATOR
     grant.save(update_fields=["role"])
-    assert b"Serve walk-in" not in client.get(path, secure=True).content
+    changed_role = client.get(path, secure=True)
+    assert changed_role.status_code == 200
+    assert 'data-shell-agent="no"' in changed_role.text
+    assert b"Serve walk-in" not in changed_role.content
     grant.delete()
     assert client.get(path, secure=True).status_code == 403
     grant.save()

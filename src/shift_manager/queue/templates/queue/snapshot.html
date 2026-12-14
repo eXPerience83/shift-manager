@@ -1,6 +1,7 @@
 {% load i18n l10n tz %}
 {# Bump the version when snapshot changes need a new shell; older shells reload on mismatch. #}
-<div data-queue-snapshot="{{ user.pk|unlocalize }}:3"
+<div data-queue-snapshot="{{ user.pk|unlocalize }}:4"
+     data-shell-agent="{{ shell_agent|yesno:'yes,no' }}"
      data-manage-staff="{{ can_manage_staff|yesno:'yes,no' }}"
      data-csrf-token="{{ csrf_token }}">
   <div class="queue-overview" data-queue-region>
