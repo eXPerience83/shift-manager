@@ -672,6 +672,13 @@ async function smoke() {
     chromiumSandbox: process.env.SHIFT_SMOKE_CHROMIUM_SANDBOX === "1",
   });
   try {
+    if (process.argv.includes("--reject-untrusted")) {
+      smokeStage = "untrusted certificate rejection";
+      const page = await browser.newPage();
+      await assert.rejects(() => page.goto(url.origin), /net::ERR_CERT_AUTHORITY_INVALID/);
+      console.log("Chromium rejected the untrusted synthetic HTTPS certificate.");
+      return;
+    }
     if (rounds) {
       await measureStores(browser, url.origin, rounds, stores);
       return;

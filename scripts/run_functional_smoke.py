@@ -112,6 +112,8 @@ def seed(profile):
 
 
 def run(profile):
+    if os.getenv("SHIFT_MANAGER_RECOVERY_PROFILE", "synthetic") != "synthetic":
+        raise RuntimeError("The functional smoke rejects protected recovery configurations.")
     if (os.getenv("SHIFT_MANAGER_DB_HOST"), os.getenv("SHIFT_MANAGER_DB_NAME")) != (
         "127.0.0.1",
         "shift_test",
@@ -140,7 +142,6 @@ def run(profile):
         }
         browser_env.update(
             HOME=tmp,
-            NODE_EXTRA_CA_CERTS=str(directory / "ca.pem"),
             SHIFT_SMOKE_CHROMIUM_SANDBOX="1",
         )
         nss = directory / ".pki" / "nssdb"
@@ -148,21 +149,6 @@ def run(profile):
         database = f"sql:{nss}"
         # Executables resolve from PATH. Arguments are fixed or generated locally.
         subprocess.run([certutil, "-N", "-d", database, "--empty-password"], check=True)  # noqa: S603
-        subprocess.run(  # noqa: S603
-            [
-                certutil,
-                "-A",
-                "-d",
-                database,
-                "-n",
-                "Shift smoke CA",
-                "-t",
-                "C,,",
-                "-i",
-                str(directory / "ca.pem"),
-            ],
-            check=True,
-        )
         origin = "https://127.0.0.1:8443"
         with subprocess.Popen(  # noqa: S603
             [
@@ -193,12 +179,33 @@ def run(profile):
                         time.sleep(0.25)
                 else:
                     raise RuntimeError("The synthetic HTTPS listener did not become ready.")
+                subprocess.run(  # noqa: S603
+                    [node, "scripts/smoke_queue_browser.cjs", "--reject-untrusted"],
+                    env={**browser_env, "SHIFT_SMOKE_URL": origin},
+                    check=True,
+                )
+                subprocess.run(  # noqa: S603
+                    [
+                        certutil,
+                        "-A",
+                        "-d",
+                        database,
+                        "-n",
+                        "Shift smoke CA",
+                        "-t",
+                        "C,,",
+                        "-i",
+                        str(directory / "ca.pem"),
+                    ],
+                    check=True,
+                )
                 print(f"HTTPS ready. Starting browser profile {profile}.", flush=True)
                 subprocess.run(  # noqa: S603
                     [node, "scripts/smoke_queue_browser.cjs"],
                     env={
                         **browser_env,
                         **credentials,
+                        "NODE_EXTRA_CA_CERTS": str(directory / "ca.pem"),
                         "SHIFT_SMOKE_URL": origin,
                         "SHIFT_SMOKE_QUEUE_REGRESSION": profile,
                         "SHIFT_SMOKE_PYTHON": sys.executable,
