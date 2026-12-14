@@ -708,9 +708,17 @@ main {
     box-shadow: inset 0 3px var(--highlight);
   }
   .agent-frame .visit-action-bar {
+    position: fixed;
+    inset-inline-start: 50%;
+    inline-size: calc(100vw - 1.7rem);
     bottom: var(--mobile-nav-space);
     flex-wrap: wrap;
+    margin: 0;
     padding-block-end: calc(0.65rem + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+  }
+  .agent-frame .visit-completion {
+    padding-block-end: 10rem;
   }
   .agent-frame .visit-transfer {
     flex: 1 1 100%;
