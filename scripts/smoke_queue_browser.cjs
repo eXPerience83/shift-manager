@@ -460,12 +460,13 @@ async function verifyQueuePriority(page, queueUrl) {
 async function verifyFocusedQueue(browser, page, queueUrl, subject) {
   const peer = await browser.newPage({ serviceWorkers: "block" });
   try {
-    smokeStage = "focus regression: authenticate peer and create tickets";
+    smokeStage = "focus regression: authenticate peer";
     await signIn(peer, new URL(queueUrl).origin, {
       username: required("SHIFT_SMOKE_PEER_USERNAME"),
       password: required("SHIFT_SMOKE_PEER_PASSWORD"),
       seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
     });
+    smokeStage = "focus regression: load peer queue";
     await peer.goto(queueUrl);
 
     const add = async () => {
@@ -476,7 +477,9 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
       return number;
     };
     const call = (tab, number) => tab.getByRole("button", { name: `Call ticket ${number}` });
+    smokeStage = "focus regression: add first ticket";
     const first = await add();
+    smokeStage = "focus regression: add second ticket";
     const second = await add();
     await refreshQueue(page);
     await call(page, second).waitFor();
