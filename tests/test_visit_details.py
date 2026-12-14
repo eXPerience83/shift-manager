@@ -303,6 +303,8 @@ def test_transfer_keeps_old_intervention_without_exposing_closing_details(scenar
 def test_active_visit_form_offers_one_finish_and_transfer_keeps_unsaved_details_local(scenario):
     store, other, actor, colleague = scenario
     client = sign_in(actor)
+    colleague.set_password("Synthetic-sign-in-only-for-transfer-tests")
+    colleague.save(update_fields=["password"])
     sign_in(colleague)
     outsider = User.objects.create_user(username="synthetic-outside-agent")
     LocationGrant.objects.create(user=outsider, location=other, role=LocationGrant.Role.AGENT)
