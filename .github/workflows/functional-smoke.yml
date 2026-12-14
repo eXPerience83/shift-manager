@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/functional-smoke.yml
       - scripts/run_functional_smoke.py
+      - scripts/smoke_queue_browser.cjs
+      - package-lock.json
 
 permissions:
   contents: read
