@@ -893,7 +893,8 @@ async function smoke() {
         recovery: required("SHIFT_SMOKE_REAUTH_RECOVERY"),
       });
     }
-    await page.goto(url.origin);
+    await page.goto(queueUrl);
+    await page.setViewportSize({ width: 667, height: 375 });
     await signOut(page);
     const redirected = await page.goto(queueUrl);
     assert.equal(new URL(redirected.url()).pathname, "/sign-in/");

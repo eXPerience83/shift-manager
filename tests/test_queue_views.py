@@ -582,6 +582,8 @@ def test_queue_shortcuts_and_long_wait_marker_follow_the_viewers_scope(signed_ag
     snapshot = client.get(f"{path}snapshot/", secure=True)
     assert b"My completed interventions" not in snapshot.content
     assert b"Reports" in snapshot.content
+    report_url = reverse("daily-report", args=[store.pk])
+    assert f'href="{report_url}" data-queue-focus="daily-report"'.encode() in snapshot.content
 
 
 @pytest.mark.django_db
