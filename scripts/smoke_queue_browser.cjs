@@ -332,7 +332,24 @@ async function verifyQueuePriority(page, queueUrl) {
     .filter({ hasText: /extended category description/ });
   const longValue = await longCategory.getAttribute("value");
   await category.selectOption(longValue);
-  await create.click();
+  const created = page.waitForResponse(
+    (response) => response.url() === queueUrl && response.request().method() === "POST",
+  );
+  const prevented = await create.evaluate((button) => {
+    const attempts = [];
+    const observe = (event) => attempts.push(event.defaultPrevented);
+    document.addEventListener("submit", observe);
+    try {
+      button.form.requestSubmit(button);
+      button.form.requestSubmit(button);
+      return attempts;
+    } finally {
+      document.removeEventListener("submit", observe);
+    }
+  });
+  assert.deepEqual(prevented, [false, true], "Prevent a second submit in the same tab");
+  assert.equal((await created).status(), 302);
+  await callNext.waitFor();
   const waiting = await boardNumbers();
   assert.equal(waiting.length, 1);
   assert.equal(await category.inputValue(), "");
