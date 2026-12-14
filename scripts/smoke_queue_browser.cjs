@@ -823,23 +823,24 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     smokeStage = `B03 form actions at ${width}x${height}`;
     await page.setViewportSize({ width, height });
     const bounds = await finishAction.boundingBox();
-    assert(
-      bounds && bounds.x >= 0 && bounds.y >= 0,
-      `Unexpected Finish bounds: ${JSON.stringify(bounds)}`,
-    );
-    assert(
-      bounds.x + bounds.width <= width && bounds.y + bounds.height <= height,
-      `Finish outside ${width}x${height}: ${JSON.stringify(bounds)}`,
-    );
+    if (!bounds || bounds.x < 0 || bounds.y < 0) {
+      smokeStage += `: Finish bounds ${JSON.stringify(bounds)}`;
+    }
+    assert(bounds && bounds.x >= 0 && bounds.y >= 0);
+    if (bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
+      smokeStage += `: Finish outside viewport ${JSON.stringify(bounds)}`;
+    }
+    assert(bounds.x + bounds.width <= width && bounds.y + bounds.height <= height);
     const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    assert(scrollWidth <= width, `Horizontal overflow at ${width}px: ${scrollWidth}px`);
+    if (scrollWidth > width) smokeStage += `: horizontal overflow ${scrollWidth}px`;
+    assert(scrollWidth <= width);
     const navBounds = await navigation.boundingBox();
     if (navBounds && width < 992) {
       const barBounds = await actionBar.boundingBox();
-      assert(
-        barBounds && barBounds.y + barBounds.height <= navBounds.y,
-        `Visit actions overlap mobile navigation: ${JSON.stringify({ barBounds, navBounds })}`,
-      );
+      if (!barBounds || barBounds.y + barBounds.height > navBounds.y) {
+        smokeStage += `: action/nav overlap ${JSON.stringify({ barBounds, navBounds })}`;
+      }
+      assert(barBounds && barBounds.y + barBounds.height <= navBounds.y);
     }
   }
   smokeStage = "B03 action bar with mobile keyboard viewport";
