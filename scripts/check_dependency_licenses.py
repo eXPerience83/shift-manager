@@ -243,10 +243,10 @@ def main():
         print(
             f"DEVELOPMENT NOTICE REVIEW REQUIRED: {name}: "
             f"expected={reviewed[name]['notice_sha256']}, "
-            f"actual={notices[name]['notice_sha256']}; inspect trusted evidence before merge"
+            f"actual={notices[name]['notice_sha256']}; review or reuse exact prior disposition"
         )
     if pending:
-        print(f"License checks: {args.scope}: notice review pending for {', '.join(pending)}")
+        print(f"License checks: {args.scope}: notice drift reported for {', '.join(pending)}")
     else:
         print(f"License admission: {args.scope}: {len(expected)} installed distributions verified")
 
