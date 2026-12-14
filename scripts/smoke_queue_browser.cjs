@@ -820,6 +820,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     [1024, 768],
     [1440, 900],
   ]) {
+    smokeStage = `B03 form actions at ${width}x${height}`;
     await page.setViewportSize({ width, height });
     const bounds = await finishAction.boundingBox();
     assert(bounds && bounds.x >= 0 && bounds.y >= 0);
@@ -834,6 +835,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
       assert(barBounds && barBounds.y + barBounds.height <= navBounds.y);
     }
   }
+  smokeStage = "B03 action bar with mobile keyboard viewport";
   await page.setViewportSize({ width: 390, height: 390 });
   await page.getByLabel("Notes").focus();
   await page.waitForFunction(() =>
@@ -863,6 +865,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await page.getByLabel("Follow-up pending").check();
   const phone = page.getByLabel("Phone", { exact: true });
   const invalidNote = "Confirm the synthetic delivery date.";
+  smokeStage = "B03 invalid follow-up retains values and focuses error";
   await phone.fill("synthetic-invalid-phone");
   await notes.fill(invalidNote);
   const invalidSubmission = page.waitForResponse(
@@ -877,6 +880,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   const other = await context.newPage();
   let peer;
   try {
+    smokeStage = "B03 two-tab draft protection";
     peer = await browser.newPage({ serviceWorkers: "block" });
     await signIn(peer, new URL(queueUrl).origin, {
       username: required("SHIFT_SMOKE_PEER_USERNAME"),
@@ -907,6 +911,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     await other.close();
   }
 
+  smokeStage = "B03 start transfer visit";
   await createTicket(page);
   await page.getByRole("button", { name: "Call next" }).click();
   const transferDraft = "Fictional details to discard after confirmed transfer";
@@ -915,6 +920,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     .getByLabel("Transfer to")
     .selectOption({ label: required("SHIFT_SMOKE_PEER_USERNAME") });
   const transfer = page.getByRole("button", { name: "Transfer", exact: true });
+  smokeStage = "B03 cancel transfer and retain entered values";
   const cancelled = page.waitForEvent("dialog").then(async (dialog) => {
     assert.equal(dialog.type(), "confirm");
     await dialog.dismiss();
@@ -924,6 +930,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   assert.equal(await page.getByLabel("Name or business name").inputValue(), transferDraft);
   assert.equal(await transfer.count(), 1);
 
+  smokeStage = "B03 confirm transfer and resume with recipient";
   const accepted = page.waitForEvent("dialog").then(async (dialog) => {
     assert.equal(dialog.type(), "confirm");
     assert.match(dialog.message(), /changes.*discarded/i);
