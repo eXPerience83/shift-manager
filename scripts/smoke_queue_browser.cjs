@@ -823,16 +823,23 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     smokeStage = `B03 form actions at ${width}x${height}`;
     await page.setViewportSize({ width, height });
     const bounds = await finishAction.boundingBox();
-    assert(bounds && bounds.x >= 0 && bounds.y >= 0);
-    assert(bounds.x + bounds.width <= width && bounds.y + bounds.height <= height);
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true,
+    assert(
+      bounds && bounds.x >= 0 && bounds.y >= 0,
+      `Unexpected Finish bounds: ${JSON.stringify(bounds)}`,
     );
+    assert(
+      bounds.x + bounds.width <= width && bounds.y + bounds.height <= height,
+      `Finish outside ${width}x${height}: ${JSON.stringify(bounds)}`,
+    );
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert(scrollWidth <= width, `Horizontal overflow at ${width}px: ${scrollWidth}px`);
     const navBounds = await navigation.boundingBox();
     if (navBounds && width < 992) {
       const barBounds = await actionBar.boundingBox();
-      assert(barBounds && barBounds.y + barBounds.height <= navBounds.y);
+      assert(
+        barBounds && barBounds.y + barBounds.height <= navBounds.y,
+        `Visit actions overlap mobile navigation: ${JSON.stringify({ barBounds, navBounds })}`,
+      );
     }
   }
   smokeStage = "B03 action bar with mobile keyboard viewport";
@@ -843,7 +850,10 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   );
   assert.equal(await navigation.evaluate((nav) => getComputedStyle(nav).visibility), "hidden");
   const keyboardActionBounds = await actionBar.boundingBox();
-  assert(keyboardActionBounds && keyboardActionBounds.y + keyboardActionBounds.height <= 390);
+  assert(
+    keyboardActionBounds && keyboardActionBounds.y + keyboardActionBounds.height <= 390,
+    `Visit actions outside keyboard viewport: ${JSON.stringify(keyboardActionBounds)}`,
+  );
 
   await page.setViewportSize({ width: 390, height: 844 });
   const date = page.getByLabel("Next contact date");
