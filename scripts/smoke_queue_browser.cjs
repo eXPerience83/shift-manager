@@ -876,13 +876,16 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await page.getByLabel("Follow-up pending").check();
   const phone = page.getByLabel("Phone", { exact: true });
   const invalidNote = "Confirm the synthetic delivery date.";
-  smokeStage = "B03 invalid follow-up retains values and focuses error";
+  smokeStage = "B03 enter synthetic invalid phone";
   await phone.fill("synthetic-invalid-phone");
+  smokeStage = "B03 enter follow-up note";
   await notes.fill(invalidNote);
+  smokeStage = "B03 submit invalid follow-up";
   const invalidSubmission = page.waitForResponse(
     (response) => response.url() === closeUrl && response.request().method() === "POST",
   );
   await finishAction.click();
+  smokeStage = "B03 wait for invalid follow-up response";
   const invalidResponse = await invalidSubmission;
   if (invalidResponse.status() !== 400) {
     smokeStage = `B03 invalid follow-up response status ${invalidResponse.status()}`;
