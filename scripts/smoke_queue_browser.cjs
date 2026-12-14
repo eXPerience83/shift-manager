@@ -876,6 +876,8 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await page.getByLabel("Follow-up pending").check();
   const phone = page.getByLabel("Phone", { exact: true });
   const invalidNote = "Confirm the synthetic delivery date.";
+  smokeStage = "B03 bring phone into view above fixed actions";
+  await phone.evaluate((field) => field.scrollIntoView({ block: "center" }));
   smokeStage = "B03 enter synthetic invalid phone";
   await phone.fill("synthetic-invalid-phone");
   smokeStage = "B03 enter follow-up note";
