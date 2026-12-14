@@ -21,7 +21,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
-from shift_manager.accounts.models import LocationGrant, Organization, VisitExportRestriction
+from shift_manager.accounts.models import LocationGrant, Organization, User, VisitExportRestriction
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import (
@@ -43,7 +43,13 @@ from shift_manager.queue.models import (
     ServiceCategory,
     VisitDetails,
 )
-from shift_manager.queue.service import QueueConflict, _location, complete_service
+from shift_manager.queue.service import (
+    QueueConflict,
+    _location,
+    complete_service,
+    transfer_recipients,
+    transfer_service,
+)
 
 FIELD_LABELS = {
     "customer_type": gettext_lazy("Customer type"),
@@ -163,6 +169,24 @@ class VisitForm(forms.ModelForm):
             if not has_action_note(data, self.hidden_visit_fields):
                 self.add_error(None, _("For follow-up, describe the next action in Notes."))
         return data
+
+
+class VisitTransferForm(forms.Form):
+    recipient = forms.ModelChoiceField(
+        queryset=User.objects.none(),
+        required=False,
+        label=gettext_lazy("Transfer to"),
+    )
+
+    def __init__(self, *args, user, location, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["recipient"].queryset = transfer_recipients(user, location)
+
+    def clean_recipient(self):
+        recipient = self.cleaned_data.get("recipient")
+        if recipient is None:
+            raise ValidationError(_("Choose an agent"))
+        return recipient
 
 
 class VisitSearchForm(forms.Form):
@@ -333,7 +357,35 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
         organization=organization,
         writing=writing,
     )
-    if writing and form.is_valid():
+    action = request.POST.get("action", "finish") if writing else "finish"
+    transfer_form = VisitTransferForm(
+        request.POST if writing and action == "transfer" else None,
+        user=request.user,
+        location=store,
+    )
+    transfer_available = transfer_form.fields["recipient"].queryset.exists()
+    status = 200
+    if writing and action == "transfer":
+        if transfer_form.is_valid():
+            try:
+                transfer_service(
+                    request.user,
+                    store.pk,
+                    entry_id=entry_id,
+                    interaction_id=interaction_id,
+                    recipient_id=transfer_form.cleaned_data["recipient"].pk,
+                )
+            except QueueConflict as error:
+                transfer_form.add_error("recipient", error)
+                status = 409
+            except ValidationError as error:
+                transfer_form.add_error(None, error)
+                status = 400
+            else:
+                return redirect("location-queue", location_id)
+        else:
+            status = 400
+    elif writing and action == "finish" and form.is_valid():
         try:
             complete_service(
                 request.user,
@@ -352,19 +404,26 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
                 form.instance.entry = visit
                 form.save()
             return redirect("location-queue", location_id)
+    elif writing:
+        form.add_error(None, _("Check the form and try again."))
+        status = 400
     return render(
         request,
         "queue/visit_detail_form.html",
         {
             "store": store,
             "ticket": active.entry,
+            "interaction": active,
             "form": form,
+            "transfer_form": transfer_form,
+            "transfer_available": transfer_available,
             "revision": revision,
+            "captured_at": timezone.now(),
             "language_return_url": reverse(
                 "close-visit-details", args=[location_id, entry_id, interaction_id]
             ),
         },
-        status=400 if writing else 200,
+        status=400 if writing and form.errors else (status if writing else 200),
     )
 
 

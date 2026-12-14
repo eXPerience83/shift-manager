@@ -806,9 +806,44 @@ async function verifyDiagnostics(page, context) {
   assert(await add.isEnabled());
 }
 
-async function verifyVisitDraft(page, context) {
+async function verifyVisitDraft(browser, page, context, queueUrl) {
   await createTicket(page);
   await page.getByRole("button", { name: "Call next" }).click();
+  const finishAction = page.getByRole("button", { name: "Finish", exact: true });
+  const actionBar = page.locator(".visit-action-bar");
+  const navigation = page.locator(".agent-frame .sidebar nav");
+  for (const [width, height] of [
+    [320, 568],
+    [360, 800],
+    [390, 844],
+    [768, 1024],
+    [1024, 768],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const bounds = await finishAction.boundingBox();
+    assert(bounds && bounds.x >= 0 && bounds.y >= 0);
+    assert(bounds.x + bounds.width <= width && bounds.y + bounds.height <= height);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true,
+    );
+    const navBounds = await navigation.boundingBox();
+    if (navBounds && width < 992) {
+      const barBounds = await actionBar.boundingBox();
+      assert(barBounds && barBounds.y + barBounds.height <= navBounds.y);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 390 });
+  await page.getByLabel("Notes").focus();
+  await page.waitForFunction(() =>
+    document.querySelector(".agent-frame").hasAttribute("data-visit-focused"),
+  );
+  assert.equal(await navigation.evaluate((nav) => getComputedStyle(nav).visibility), "hidden");
+  const keyboardActionBounds = await actionBar.boundingBox();
+  assert(keyboardActionBounds && keyboardActionBounds.y + keyboardActionBounds.height <= 390);
+
+  await page.setViewportSize({ width: 390, height: 844 });
   const date = page.getByLabel("Next contact date");
   await page.getByRole("button", { name: "Today", exact: true }).click();
   const selectedDate = await date.inputValue();
@@ -825,13 +860,37 @@ async function verifyVisitDraft(page, context) {
   const notes = page.getByLabel("Notes");
   const draft = "Fictional active visit draft";
   await notes.fill(draft);
+  await page.getByLabel("Follow-up pending").check();
+  const phone = page.getByLabel("Phone", { exact: true });
+  const invalidNote = "Confirm the synthetic delivery date.";
+  await phone.fill("synthetic-invalid-phone");
+  await notes.fill(invalidNote);
+  const invalidSubmission = page.waitForResponse(
+    (response) => response.url() === closeUrl && response.request().method() === "POST",
+  );
+  await finishAction.click();
+  assert.equal((await invalidSubmission).status(), 400);
+  assert.equal(await phone.inputValue(), "synthetic-invalid-phone");
+  assert.equal(await notes.inputValue(), invalidNote);
+  assert(await phone.evaluate((field) => field === document.activeElement));
+
   const other = await context.newPage();
+  let peer;
   try {
+    peer = await browser.newPage({ serviceWorkers: "block" });
+    await signIn(peer, new URL(queueUrl).origin, {
+      username: required("SHIFT_SMOKE_PEER_USERNAME"),
+      password: required("SHIFT_SMOKE_PEER_PASSWORD"),
+      seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
+    });
+    await peer.goto(queueUrl);
     await other.goto(closeUrl);
-    assert.equal(await notes.inputValue(), draft);
+    assert.equal(await notes.inputValue(), invalidNote);
     assert.equal(await other.getByLabel("Notes").inputValue(), "");
     await page.getByLabel("Next contact date").fill("");
     await page.getByLabel("Follow-up pending").uncheck();
+    await phone.fill("");
+    await notes.fill("");
     const stale = await other
       .locator("[data-visit-form]")
       .evaluate((form) => [...new FormData(form)]);
@@ -847,6 +906,37 @@ async function verifyVisitDraft(page, context) {
   } finally {
     await other.close();
   }
+
+  await createTicket(page);
+  await page.getByRole("button", { name: "Call next" }).click();
+  const transferDraft = "Fictional details to discard after confirmed transfer";
+  await page.getByLabel("Name or business name").fill(transferDraft);
+  await page
+    .getByLabel("Transfer to")
+    .selectOption({ label: required("SHIFT_SMOKE_PEER_USERNAME") });
+  const transfer = page.getByRole("button", { name: "Transfer", exact: true });
+  const cancelled = page.waitForEvent("dialog").then(async (dialog) => {
+    assert.equal(dialog.type(), "confirm");
+    await dialog.dismiss();
+  });
+  const transferClick = transfer.click();
+  await Promise.all([cancelled, transferClick]);
+  assert.equal(await page.getByLabel("Name or business name").inputValue(), transferDraft);
+  assert.equal(await transfer.count(), 1);
+
+  const accepted = page.waitForEvent("dialog").then(async (dialog) => {
+    assert.equal(dialog.type(), "confirm");
+    assert.match(dialog.message(), /changes.*discarded/i);
+    await dialog.accept();
+  });
+  const acceptedClick = transfer.click();
+  await Promise.all([accepted, acceptedClick]);
+  await page.waitForURL(queueUrl);
+  await peer.goto(queueUrl);
+  await peer.getByRole("link", { name: /Resume ticket/ }).click();
+  assert.equal(await peer.getByLabel("Name or business name").inputValue(), "");
+  await finishVisit(peer);
+  await peer.close();
 }
 
 async function verifyContactDate(page, queueUrl) {
@@ -1071,6 +1161,8 @@ async function smoke() {
       await verifyQueuePriority(page, queueUrl);
       smokeStage = "absence, recovery and manual selection";
       await verifyQueueLifecycle(page, queueUrl);
+      smokeStage = "B03 draft protection and transfer from the active visit form";
+      await verifyVisitDraft(browser, page, context, queueUrl);
       smokeStage = "focus and permission invalidation";
       await verifyFocusedQueue(browser, page, queueUrl, username);
     }
@@ -1078,7 +1170,7 @@ async function smoke() {
     if (regression === "transfer") await verifyTransfer(browser, page, queueUrl);
     if (regression === "diagnostics") await verifyDiagnostics(page, context);
     if (regression === "contact-date") await verifyContactDate(page, queueUrl);
-    if (regression === "draft") await verifyVisitDraft(page, context);
+    if (regression === "draft") await verifyVisitDraft(browser, page, context, queueUrl);
     if (regression === "csrf") {
       await verifySameUserReauthentication(page, queueUrl, {
         username,

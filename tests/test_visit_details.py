@@ -300,6 +300,66 @@ def test_transfer_keeps_old_intervention_without_exposing_closing_details(scenar
 
 
 @pytest.mark.django_db
+def test_active_visit_form_offers_one_finish_and_transfer_keeps_unsaved_details_local(scenario):
+    store, other, actor, colleague = scenario
+    client = sign_in(actor)
+    sign_in(colleague)
+    outsider = User.objects.create_user(username="synthetic-outside-agent")
+    LocationGrant.objects.create(user=outsider, location=other, role=LocationGrant.Role.AGENT)
+    sign_in(outsider)
+    ticket = enqueue_synthetic(actor, store.pk)
+    interaction = start_synthetic(actor, store.pk)
+    path = reverse("close-visit-details", args=[store.pk, ticket.pk, interaction.pk])
+
+    page = client.get(path, secure=True)
+    assert page.status_code == 200
+    assert page.content.count(b">Finish</button>") == 1
+    assert b'name="recipient"' in page.content
+    assert b'name="action" value="transfer"' in page.content
+    assert b'name="action" value="finish"' in page.content
+    assert b"synthetic-outside-agent" not in page.content
+    revision = page.context["revision"]
+
+    rejected = client.post(
+        path,
+        {
+            "action": "transfer",
+            "revision": revision,
+            "recipient": outsider.pk,
+            "category": visit_reason(store).pk,
+            "customer_name": "Fictional unsaved name",
+            "notes": "Fictional unsaved note",
+        },
+        secure=True,
+    )
+    assert rejected.status_code == 400
+    assert rejected.context["form"]["customer_name"].value() == "Fictional unsaved name"
+    assert rejected.context["form"]["notes"].value() == "Fictional unsaved note"
+    interaction.refresh_from_db()
+    assert interaction.ended_at is None
+    assert not VisitDetails.objects.filter(entry=ticket).exists()
+
+    transferred = client.post(
+        path,
+        {
+            "action": "transfer",
+            "revision": revision,
+            "recipient": colleague.pk,
+            "category": visit_reason(store).pk,
+            "customer_name": "Fictional unsaved name",
+            "notes": "Fictional unsaved note",
+        },
+        secure=True,
+    )
+    assert transferred.status_code == 302
+    interaction.refresh_from_db()
+    current = ticket.interactions.get(ended_at__isnull=True)
+    assert interaction.transferred and current.agent_id == colleague.pk
+    assert not VisitDetails.objects.filter(entry=ticket).exists()
+    assert client.get(path, secure=True).status_code == 404
+
+
+@pytest.mark.django_db
 def test_only_platform_admin_configures_fields_and_capture_obeys_current_configuration(scenario):
     store, other, actor, _ = scenario
     root = User.objects.create_user(username="synthetic-root", is_superuser=True)

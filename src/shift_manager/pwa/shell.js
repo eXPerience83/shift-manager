@@ -399,6 +399,17 @@ if (connection) {
 const visitForm = document.querySelector("[data-visit-form]");
 if (visitForm) {
   let submitting = false;
+  const agentFrame = visitForm.closest(".agent-frame");
+  visitForm.addEventListener("focusin", () => {
+    agentFrame?.setAttribute("data-visit-focused", "");
+  });
+  visitForm.addEventListener("focusout", (event) => {
+    if (!visitForm.contains(event.relatedTarget)) {
+      agentFrame?.removeAttribute("data-visit-focused");
+    }
+  });
+  const invalidField = visitForm.querySelector('[aria-invalid="true"]');
+  if (invalidField) invalidField.focus();
   const warnBeforeLeaving = (event) => {
     event.preventDefault();
     event.returnValue = "";
@@ -412,6 +423,11 @@ if (visitForm) {
   if (visitForm.hasAttribute("data-returned-draft")) draftChanged();
   visitForm.addEventListener("submit", (event) => {
     if (submitting) {
+      event.preventDefault();
+      return;
+    }
+    const confirmation = event.submitter?.dataset.confirm;
+    if (confirmation && !window.confirm(confirmation)) {
       event.preventDefault();
       return;
     }
