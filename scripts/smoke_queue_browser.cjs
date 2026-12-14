@@ -345,12 +345,16 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert(await callNext.evaluate((button) => button === document.activeElement));
 
     // The operator keeps a coordinator grant so the same queue stays visible.
+    await peer.locator(".user-menu summary").click();
     await peer.getByRole("link", { name: "Manage agents" }).click();
+    await callNext.focus();
+    const reloaded = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame());
     await peer.getByRole("button", { name: `Remove ${subject} from this location` }).click();
     await peer.getByRole("button", { name: `Remove ${subject} from this location` }).waitFor({
       state: "detached",
     });
     await refreshQueue(page);
+    await reloaded;
     await callNext.waitFor({ state: "detached", timeout: 5000 });
     await page.getByRole("button", { name: "Create ticket" }).waitFor({ state: "detached" });
     assert(await fallback.evaluate((link) => link === document.activeElement));
@@ -748,6 +752,12 @@ async function smoke() {
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     await verifyNavigationRefresh(page, queueUrl);
     await verifyPalettePreferences(page);
+    await page.setViewportSize({ width: 667, height: 375 });
+    const shortMenu = page.locator(".user-menu");
+    await shortMenu.locator("summary").click();
+    // Trial clicks verify pointer reachability without signing out mid-test.
+    await shortMenu.getByRole("button", { name: "Sign out" }).click({ trial: true });
+    await shortMenu.locator("summary").click();
     const navigation = page.getByRole("navigation", { name: "Main navigation" });
     for (const [width, height] of [
       [320, 568],

@@ -676,6 +676,11 @@ main {
       calc(5.5rem + env(safe-area-inset-bottom, 0px))
     );
   }
+  .agent-frame .menu-panel {
+    z-index: 4;
+    max-block-size: calc(100dvh - var(--mobile-nav-space));
+    overflow-y: auto;
+  }
   .agent-frame .sidebar nav {
     position: fixed;
     inset: auto 0 0;

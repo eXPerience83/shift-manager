@@ -167,6 +167,15 @@ const connection = document.querySelector("[data-connection]");
 if (connection) {
   const snapshot = document.querySelector("[data-queue-snapshot]");
   const updateLink = snapshot.querySelector("[data-queue-refresh]");
+  const refreshFocusKey = "shift-manager-queue-refresh-focus";
+  const refreshFocusTarget = JSON.stringify([updateLink.href, snapshot.dataset.queueSnapshot]);
+  try {
+    const target = sessionStorage.getItem(refreshFocusKey);
+    sessionStorage.removeItem(refreshFocusKey);
+    if (target === refreshFocusTarget && location.href === updateLink.href) updateLink.focus();
+  } catch {
+    // Queue refresh also works when session storage is unavailable.
+  }
   const endpoint = new URL(connection.dataset.snapshotUrl, location.href);
   endpoint.searchParams.set("lifecycle", "1");
   endpoint.searchParams.set("transfer", "1");
@@ -250,6 +259,16 @@ if (connection) {
         response.headers.get("Content-Language") !== document.documentElement.lang
       ) {
         // Reload when identity, navigation, scope, user-menu or language state changes.
+        if (
+          next.dataset.queueSnapshot === snapshot.dataset.queueSnapshot &&
+          snapshot.contains(document.activeElement)
+        ) {
+          try {
+            sessionStorage.setItem(refreshFocusKey, refreshFocusTarget);
+          } catch {
+            // Reload even if focus cannot be carried to the new document.
+          }
+        }
         reloadQueue();
         return;
       }
