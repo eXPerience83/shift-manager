@@ -874,7 +874,14 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   const draft = "Fictional active visit draft";
   await notes.fill(draft);
   await page.getByLabel("Follow-up pending").check();
-  const phone = page.getByLabel("Phone", { exact: true });
+  const phone = page.locator("#id_phone");
+  const phoneCount = await phone.count();
+  if (phoneCount !== 1) {
+    smokeStage = `B03 phone field count ${phoneCount}; labels ${JSON.stringify(await page.locator(".visit-fields label").allTextContents())}`;
+  }
+  assert.equal(phoneCount, 1);
+  if (!(await phone.isVisible())) smokeStage = "B03 phone field is not visible";
+  assert(await phone.isVisible());
   const invalidNote = "Confirm the synthetic delivery date.";
   smokeStage = "B03 bring phone into view above fixed actions";
   await phone.evaluate((field) => field.scrollIntoView({ block: "center" }));
