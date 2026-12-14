@@ -191,7 +191,10 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
   }
   await page.getByLabel(/^Code:?$/).fill(code);
   await page.locator("main form").evaluate((form) => form.requestSubmit());
-  await page.waitForURL((url) => url.origin === origin && /^\/queue\/\d+\/$/.test(url.pathname));
+  await page.waitForURL(
+    (url) =>
+      url.origin === origin && (url.pathname === "/" || /^\/queue\/\d+\/$/.test(url.pathname)),
+  );
 }
 
 async function verifyPalettePreferences(page) {
@@ -693,7 +696,11 @@ async function smoke() {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
     const page = await context.newPage();
     await signIn(page, url.origin, { username, password, seed });
-    assert.equal((await page.locator(".active-store").textContent()).trim(), location);
+    if (new URL(page.url()).pathname === "/") {
+      const locations = page.locator(".location-list .store-card");
+      await locations.filter({ has: page.getByText(location, { exact: true }) }).click();
+    }
+    assert.equal((await page.locator(".active-store-name").textContent()).trim(), location);
     const queueUrl = page.url();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     await verifyPalettePreferences(page);

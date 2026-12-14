@@ -46,9 +46,9 @@
       <header class="topbar">
         {% if shell_store %}
           {% if shell_choose_scope and shell_has_stores %}
-            <a class="active-store" href="{% url 'queue-locations' %}">{{ shell_store.name }} <span aria-hidden="true">⌄</span><span class="sr"> · {% translate "Change store" %}</span></a>
+            <a class="active-store" href="{% url 'queue-locations' %}"><span class="active-store-name">{{ shell_store.name }}</span> <span aria-hidden="true">⌄</span><span class="sr"> · {% translate "Change store" %}</span></a>
           {% else %}
-            <span class="active-store">{{ shell_store.name }}</span>
+            <span class="active-store"><span class="active-store-name">{{ shell_store.name }}</span></span>
           {% endif %}
         {% elif shell_has_stores %}
           <a class="active-store" href="{% url 'queue-locations' %}">{% translate "Choose a store" %}</a>

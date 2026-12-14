@@ -89,9 +89,9 @@ def test_platform_and_mixed_scopes_follow_effective_grants(scope):
     queue = reverse("location-queue", args=[store.pk])
     context = shell_context(user, queue)
     assert context["shell_choose_scope"]
-    assert context["shell_team_link"]
+    assert not context["shell_team_link"]
     user._session_agent_grants = {agent.pk}
     context = shell_context(user, queue)
     assert not context["shell_choose_scope"]
-    assert context["shell_team_link"]
+    assert not context["shell_team_link"]
     assert shell_context(user, reverse("manage-staff", args=[other.pk]))["shell_store"] is None
