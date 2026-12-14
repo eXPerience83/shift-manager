@@ -155,7 +155,7 @@ def test_reminder_database_error_does_not_break_queue(scenario, monkeypatch):
     response = client.get(reverse("location-queue", args=[store.pk]), secure=True)
     assert response.status_code == 200
     assert response.context["reminder"] is None
-    assert b"My active visits" in response.content
+    assert b'name="action" value="enqueue"' in response.content
 
 
 @pytest.mark.django_db

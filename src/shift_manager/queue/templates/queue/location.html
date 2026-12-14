@@ -8,10 +8,16 @@
   <p class="muted">{{ store.name }} · {{ store.organization.name }}</p>
 </header>
 <div class="connection" role="status" data-connection
+     data-recovered="{% translate 'Connection restored. Queue is up to date.' %}"
      data-offline="{% translate 'Offline. Queue actions are paused.' %}"
      data-reconnected="{% translate 'Queue out of date. Refreshing before actions resume.' %}"
      data-snapshot-url="{% url 'queue-snapshot' store.pk %}" hidden></div>
 {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+
+<p class="problem" role="status" data-queue-category-notice
+   data-message="{% translate 'The selected category is no longer available. Choose another category.' %}" hidden></p>
+
+{% include "queue/snapshot.html" %}
 
 {% if reminder or can_manage_staff %}
   <nav class="actions" aria-label="{% translate 'Follow-up navigation' %}">
@@ -39,7 +45,6 @@
   {% endif %}
 {% endif %}
 
-{% include "queue/snapshot.html" %}
 {% if queue_diagnostics %}
 <details class="panel" data-queue-diagnostics
          data-version="{{ app_version }}"

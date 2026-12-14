@@ -80,6 +80,7 @@ def seed(profile):
 
     from shift_manager.accounts.factors import enroll
     from shift_manager.accounts.models import Location, LocationGrant, User
+    from shift_manager.queue.models import ServiceCategory
 
     if connection.introspection.table_names():
         raise RuntimeError("The synthetic database must be empty before migrations.")
@@ -103,6 +104,10 @@ def seed(profile):
     roles = LocationGrant.Role
     grants = [(users[1], roles.AGENT)]
     if profile == "focus":
+        ServiceCategory.objects.create(
+            organization=location.organization,
+            name="Synthetic consultation with an extended category description for tablet layout",
+        )
         grants.extend([(users[0], roles.COORDINATOR), (users[1], roles.LOCATION_ADMIN)])
     else:
         grants.append((users[0], roles.LOCATION_ADMIN))

@@ -306,7 +306,7 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:6"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:7"' in response.text
     assert 'data-shell-agent="yes"' in response.text
     assert 'data-shell-agenda="yes"' in response.text
     assert 'data-shell-pending="yes"' in response.text
@@ -587,7 +587,10 @@ def test_queue_shortcuts_and_long_wait_marker_follow_the_viewers_scope(signed_ag
 
 
 @pytest.mark.django_db
-def test_category_visibility_applies_to_every_queue_region_and_preserves_history(signed_agent):
+@pytest.mark.parametrize("busy", [False, True])
+def test_category_visibility_applies_to_every_queue_region_and_preserves_history(
+    signed_agent, busy
+):
     client, actor = signed_agent
     organization = Organization.objects.create(name="Fictional Stores")
     store = Location.objects.create(organization=organization, name="Synthetic North")
@@ -600,7 +603,8 @@ def test_category_visibility_applies_to_every_queue_region_and_preserves_history
         category.name = f"New {category.pk}"
         category.save(update_fields=["name"])
     active, _, absent = tickets
-    start_synthetic(actor, store.pk, entry_id=active.pk)
+    if busy:
+        start_synthetic(actor, store.pk, entry_id=active.pk)
     change_queue_disposition(actor, store.pk, entry_id=absent.pk, action="absent")
     path = f"/queue/{store.pk}/"
 
@@ -609,8 +613,11 @@ def test_category_visibility_applies_to_every_queue_region_and_preserves_history
             separator = "&" if "?" in suffix else "?"
             page = client.get(path + suffix, secure=True)
             assert page.status_code == 200
-            assert page.content.count(labels[0].encode()) == int(visible)  # Own active visit.
-            assert page.content.count(labels[1].encode()) == 2 * visible  # Next and active board.
+            # First ticket appears on the board and in the FIFO summary when free,
+            # or only in the own-visit card when busy.
+            assert page.content.count(labels[0].encode()) == (1 if busy else 2) * visible
+            assert page.content.count(labels[1].encode()) == int(visible)
+            assert (b'data-queue-focus="start-next"' in page.content) is not busy
             assert b'name="category"' in page.content
             absent_page = client.get(path + suffix + separator + "view=absent", secure=True)
             assert absent_page.status_code == 200
