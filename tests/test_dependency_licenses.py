@@ -131,6 +131,62 @@ class DependencyLicenseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "metadata differs"):
                 check_installed(reviewed, {"example"}, [dist])
 
+    def test_dev_notice_drift_is_reported_not_approved(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "example-2.dist-info" / "licenses" / "LICENSE"
+            path.parent.mkdir(parents=True)
+            original = b"reviewed notice"
+            path.write_bytes(b"changed notice requires human review")
+            m = Message()
+            m["Name"] = "example"
+            m["License-Expression"] = "MIT"
+            m["License-File"] = "LICENSE"
+            dist = SimpleNamespace(
+                metadata=m,
+                version="2",
+                files=[path.relative_to(root)],
+                locate_file=lambda relative: root / relative,
+            )
+            entry = {
+                "scope": "dev",
+                "license": "MIT",
+                "version": "2",
+                "reviewed_version": "1",
+                "metadata": {
+                    "expression": "MIT",
+                    "license": None,
+                    "classifiers": [],
+                    "files": ["LICENSE"],
+                },
+                "notice_sha256": {"LICENSE": hashlib.sha256(original).hexdigest()},
+            }
+            result = check_installed({"example": entry}, {"example"}, [dist])["example"]
+            self.assertTrue(result["notice_review_required"])
+            self.assertEqual(
+                result["notice_sha256"]["LICENSE"], hashlib.sha256(path.read_bytes()).hexdigest()
+            )
+            for strict in (
+                {**entry, "scope": "runtime"},
+                {**entry, "reviewed_version": "2"},
+                {**entry, "reviewed_notice_refreshes": {"2": entry["notice_sha256"]}},
+                {**entry, "legacy_evidence": "legacy"},
+                {**entry, "exception": "version-specific exception"},
+            ):
+                with self.subTest(entry=strict):
+                    with self.assertRaisesRegex(ValueError, "notice content differs"):
+                        check_installed({"example": strict}, {"example"}, [dist])
+            path.write_bytes(original)
+            result = check_installed({"example": entry}, {"example"}, [dist])["example"]
+            self.assertNotIn("notice_review_required", result)
+            m.replace_header("License-Expression", "GPL-3.0-only")
+            with self.assertRaisesRegex(ValueError, "metadata differs"):
+                check_installed({"example": entry}, {"example"}, [dist])
+            m.replace_header("License-Expression", "MIT")
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing or ambiguous installed license file"):
+                check_installed({"example": entry}, {"example"}, [dist])
+
     def test_exact_reviewed_notice_refresh(self):
         entry = next(p for p in self.policy["packages"] if p["name"] == "django")
         base = (ROOT / "third_party/notices/django/6.1.3/AUTHORS").read_bytes()
