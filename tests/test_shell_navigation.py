@@ -49,6 +49,8 @@ def test_location_navigation(scope, role, routes):
     queue = reverse("location-queue", args=[store.pk])
     context = shell_context(user, queue)
     assert context["shell_agent"] == (role == Role.AGENT)
+    assert context["shell_agenda_visible"] == (role in {Role.AGENT, Role.LOCATION_ADMIN})
+    assert context["shell_pending_visible"] == (role == Role.AGENT)
     assert context["shell_store"] == store
     assert [
         resolve(link["href"].split("?")[0]).url_name for link in context["shell_links"]
@@ -71,9 +73,17 @@ def test_single_agent_home_and_pending_visibility(scope):
 
     store.organization.hidden_visit_fields = ["next_contact"]
     store.organization.save()
-    links = shell_context(user, pending)["shell_links"]
+    context = shell_context(user, pending)
+    links = context["shell_links"]
+    assert not context["shell_agenda_visible"]
+    assert context["shell_pending_visible"]
     assert pending in {link["href"] for link in links}
     assert reverse("my-follow-up-agenda", args=[store.pk]) not in {link["href"] for link in links}
+    store.organization.hidden_visit_fields = ["follow_up"]
+    store.organization.save()
+    context = shell_context(user, pending)
+    assert not context["shell_agenda_visible"]
+    assert not context["shell_pending_visible"]
 
 
 def test_platform_and_mixed_scopes_follow_effective_grants(scope):

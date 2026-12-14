@@ -247,6 +247,8 @@ if (connection) {
       if (
         next.dataset.queueSnapshot !== snapshot.dataset.queueSnapshot ||
         next.dataset.shellAgent !== snapshot.dataset.shellAgent ||
+        next.dataset.shellAgenda !== snapshot.dataset.shellAgenda ||
+        next.dataset.shellPending !== snapshot.dataset.shellPending ||
         next.dataset.manageStaff !== snapshot.dataset.manageStaff ||
         response.headers.get("Content-Language") !== document.documentElement.lang
       ) {

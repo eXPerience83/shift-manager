@@ -73,6 +73,8 @@ def navigation(request):
         "store-follow-up-agenda",
     }
     agent = role.AGENT in roles and not administrative
+    show_agenda = False
+    show_pending = False
     links = []
 
     def add(name, label, icon, *, active=None, query="", location=False):
@@ -104,12 +106,16 @@ def navigation(request):
                 location=True,
                 active=route in {"manage-staff", "invite-agent", "revoke-agent"},
             )
-        if not {"follow_up", "next_contact"}.intersection(hidden):
+        show_agenda = not {"follow_up", "next_contact"}.intersection(hidden) and (
+            agent or role.LOCATION_ADMIN in roles
+        )
+        if show_agenda:
             if agent:
                 add("my-follow-up-agenda", _("Agenda"), "□", location=True)
-            elif role.LOCATION_ADMIN in roles:
+            else:
                 add("store-follow-up-agenda", _("Agenda"), "□", location=True)
-        if agent and "follow_up" not in hidden:
+        show_pending = agent and "follow_up" not in hidden
+        if show_pending:
             add(
                 "my-visits",
                 pgettext("primary navigation", "Pending follow-ups"),
@@ -141,6 +147,8 @@ def navigation(request):
         "shell_links": links,
         "shell_store": store if operational else None,
         "shell_agent": agent,
+        "shell_agenda_visible": show_agenda,
+        "shell_pending_visible": show_pending,
         "shell_choose_scope": len(locations) > 1
         or user.is_superuser
         or (agent and role.LOCATION_ADMIN in roles),

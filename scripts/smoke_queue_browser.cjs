@@ -776,6 +776,7 @@ async function smoke() {
     await page.evaluate(() => {
       document.documentElement.style.removeProperty("font-size");
     });
+    await page.setViewportSize({ width: 360, height: 800 });
 
     const createButton = page.getByRole("button", { name: "Create ticket" });
     const createBounds = await createButton.boundingBox();

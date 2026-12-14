@@ -306,8 +306,10 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:4"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:5"' in response.text
     assert 'data-shell-agent="yes"' in response.text
+    assert 'data-shell-agenda="yes"' in response.text
+    assert 'data-shell-pending="yes"' in response.text
     assert client.session[VERIFIED]["seen"] == seen
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 405
     assert not store.queueentry_set.exists()
@@ -322,6 +324,34 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     grant.save()
     now += 1
     assert client.get(path, secure=True).status_code == 302
+
+
+@pytest.mark.django_db
+def test_snapshot_tracks_navigation_visibility_when_field_policy_changes(signed_agent):
+    client, actor = signed_agent
+    organization = Organization.objects.create(name="Synthetic policy store")
+    store = Location.objects.create(organization=organization, name="Synthetic policy location")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/snapshot/"
+
+    def visible_links():
+        response = client.get(path, secure=True)
+        assert response.status_code == 200
+        return (
+            'data-shell-agenda="yes"' in response.text,
+            'data-shell-pending="yes"' in response.text,
+        )
+
+    assert visible_links() == (True, True)
+    organization.hidden_visit_fields = ["next_contact"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert visible_links() == (False, True)
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert visible_links() == (False, False)
+    organization.hidden_visit_fields = []
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert visible_links() == (True, True)
 
 
 @pytest.mark.django_db
