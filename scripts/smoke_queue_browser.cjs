@@ -46,11 +46,7 @@ async function measureStores(browser, origin, rounds, concurrency) {
     const context = await browser.newContext({ serviceWorkers: "block" });
     const page = await context.newPage();
     await signIn(page, origin, agent);
-    await page.getByRole("link", { name: "Open the queue" }).click();
-    const links = page.locator(".location-list .store-card");
-    assert.equal(await links.count(), 1, "Each capacity agent must have exactly one store.");
-    const target = new URL(await links.first().getAttribute("href"), origin);
-    assert.equal(target.origin, origin);
+    const target = new URL(page.url());
     assert.match(target.pathname, /^\/queue\/\d+\/$/);
     const cookie = (await context.cookies(origin)).find((item) => item.name === "csrftoken");
     assert(cookie, "Signed-in session has no CSRF cookie.");
@@ -190,7 +186,7 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
   }
   await page.getByLabel(/^Code:?$/).fill(code);
   await page.locator("main form").evaluate((form) => form.requestSubmit());
-  await page.waitForURL(new URL("/", origin).href);
+  await page.waitForURL((url) => url.origin === origin && /^\/queue\/\d+\/$/.test(url.pathname));
 }
 
 async function verifyPalettePreferences(page) {
@@ -692,14 +688,39 @@ async function smoke() {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
     const page = await context.newPage();
     await signIn(page, url.origin, { username, password, seed });
-    await page.getByRole("link", { name: "Open the queue" }).click();
-    await page
-      .locator(".store-card")
-      .filter({ has: page.getByText(location, { exact: true }) })
-      .click();
+    assert.equal((await page.locator(".active-store").textContent()).trim(), location);
     const queueUrl = page.url();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     await verifyPalettePreferences(page);
+    const navigation = page.getByRole("navigation", { name: "Main navigation" });
+    for (const [width, height] of [
+      [320, 568],
+      [360, 800],
+      [390, 844],
+      [768, 1024],
+      [1024, 768],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const links = navigation.getByRole("link");
+      assert.equal(await links.count(), 4);
+      assert.equal(await navigation.locator('[aria-current="page"]').count(), 1);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      for (const link of await links.all()) {
+        const bounds = await link.boundingBox();
+        assert(bounds && bounds.height >= 44 && bounds.x >= 0);
+        assert(bounds.x + bounds.width <= width);
+      }
+    }
+    const sidebarToggle = page.getByRole("button", { name: "Toggle navigation" });
+    await sidebarToggle.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await sidebarToggle.getAttribute("aria-expanded"), "false");
+    assert.equal(await navigation.getByRole("link", { name: "Queue", exact: true }).count(), 1);
+    await page.reload();
+    assert.equal(await sidebarToggle.getAttribute("aria-expanded"), "false");
+    await sidebarToggle.click();
+    await page.setViewportSize({ width: 360, height: 800 });
 
     const createButton = page.getByRole("button", { name: "Create ticket" });
     const createBounds = await createButton.boundingBox();

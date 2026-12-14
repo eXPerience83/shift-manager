@@ -57,6 +57,16 @@ def test_queue_reads_and_transitions_are_guarded(signed_agent):
     assert b"Synthetic North" in response.content
     assert b"Synthetic South" not in response.content
     assert "no-store" in response.headers["Cache-Control"]
+    landing = client.get("/", secure=True)
+    assert landing.status_code == 302
+    assert landing.url == path
+    queue = client.get(path, secure=True)
+    assert queue.context["shell_agent"]
+    assert queue.context["shell_store"] == store
+    for route in ("my-follow-up-agenda", "my-visits", "daily-report"):
+        forbidden = client.get(reverse(route, args=[other.pk]), secure=True)
+        assert forbidden.status_code == 403
+
     assert client.get(remote, secure=True).status_code == 403
     assert client.post(remote, {"action": "enqueue"}, secure=True).status_code == 403
 

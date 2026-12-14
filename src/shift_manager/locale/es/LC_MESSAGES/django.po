@@ -1065,3 +1065,12 @@ msgstr "Espera desde el regreso:"
 
 msgid "Completed walk-ins started with tickets waiting"
 msgstr "Atenciones sin turno finalizadas que empezaron con clientes esperando"
+
+msgid "Queue management"
+msgstr "Gestión de turnos"
+
+msgid "Agenda"
+msgstr "Agenda"
+
+msgid "Reports"
+msgstr "Informes"

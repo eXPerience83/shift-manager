@@ -5,7 +5,7 @@
 <html lang="{{ current_language }}" data-theme="system" data-palette="{{ branding_palette }}" data-default-palette="{{ branding_palette }}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#143329">
   <title>{% block title %}Shift Manager{% endblock %}</title>
   <link rel="manifest" href="{% url 'manifest' %}">
@@ -15,12 +15,12 @@
 </head>
 <body>
   <a class="skip" href="#content">{% translate "Skip to content" %}</a>
-  <div class="frame{% if not user.is_authenticated %} guest{% endif %}">
+  <div class="frame{% if not user.is_authenticated %} guest{% endif %}{% if shell_agent %} agent-frame{% endif %}">
     <aside class="sidebar" id="sidebar">
       <div class="brand-row">
         <a class="brand" href="{% url 'home' %}" aria-label="Shift Manager">
           <img src="{{ asset_base }}/icon-192.png" width="36" height="36" alt="">
-          <span>Shift Manager</span>
+          <span class="brand-name">Shift Manager <small>{% translate "Queue management" %}</small></span>
         </a>
         {% if user.is_authenticated %}
           <button type="button" class="sidebar-toggle" aria-controls="primary-nav" aria-expanded="true" aria-label="{% translate 'Toggle navigation' %}" hidden>☰</button>
@@ -28,16 +28,12 @@
       </div>
       {% if user.is_authenticated %}
         <nav id="primary-nav" aria-label="{% translate 'Main navigation' %}">
-          <a href="{% url 'queue-locations' %}" {% if request.resolver_match.url_name == 'queue-locations' %}aria-current="page"{% endif %}>{% translate "Stores" %}</a>
-          {% if user.is_superuser %}
-            <a href="{% url 'platform-organizations' %}" {% if request.resolver_match.url_name == 'platform-organizations' %}aria-current="page"{% endif %}>{% translate "Organizations" %}</a>
-          {% endif %}
-          {% if store %}
-            <a href="{% url 'location-queue' store.pk %}" {% if request.resolver_match.url_name == 'location-queue' %}aria-current="page"{% endif %}>{% translate "Queue" %}</a>
-            {% if can_manage_staff or request.resolver_match.url_name == 'manage-staff' %}
-              <a href="{% url 'manage-staff' store.pk %}" {% if request.resolver_match.url_name == 'manage-staff' %}aria-current="page"{% endif %}>{% translate "Manage agents" %}</a>
-            {% endif %}
-          {% endif %}
+          {% for link in shell_links %}
+            <a href="{{ link.href }}"{% if link.current %} aria-current="page"{% endif %}>
+              <span class="nav-icon" aria-hidden="true">{{ link.icon }}</span>
+              <span class="nav-label">{{ link.label }}</span>
+            </a>
+          {% endfor %}
         </nav>
       {% else %}
         <div class="guest-intro">
@@ -48,8 +44,14 @@
     </aside>
     <div class="workspace">
       <header class="topbar">
-        {% if user.is_authenticated %}
-          <a class="active-store" href="{% url 'queue-locations' %}">{% if store %}{{ store.name }} <span aria-hidden="true">⌄</span><span class="sr"> · {% translate "Change store" %}</span>{% else %}{% translate "Choose a store" %}{% endif %}</a>
+        {% if shell_store %}
+          {% if shell_choose_scope and shell_has_stores %}
+            <a class="active-store" href="{% url 'queue-locations' %}">{{ shell_store.name }} <span aria-hidden="true">⌄</span><span class="sr"> · {% translate "Change store" %}</span></a>
+          {% else %}
+            <span class="active-store">{{ shell_store.name }}</span>
+          {% endif %}
+        {% elif shell_has_stores %}
+          <a class="active-store" href="{% url 'queue-locations' %}">{% translate "Choose a store" %}</a>
         {% endif %}
         <details class="user-menu">
           <summary>{% if user.is_authenticated %}<span class="avatar" aria-hidden="true">{{ user.get_username|first|upper }}</span><span>{{ user.get_username }}</span><span class="sr">{% translate "User menu" %}</span>{% else %}{% translate "Preferences" %}{% endif %}<span aria-hidden="true">⌄</span></summary>
@@ -83,6 +85,12 @@
               </div>
             </form>
             {% if user.is_authenticated %}
+              {% if shell_team_link %}
+                <a href="{% url 'manage-staff' shell_store.pk %}">{% translate "Manage agents" %}</a>
+              {% endif %}
+              {% if shell_agent and user.is_superuser %}
+                <a href="{% url 'platform-organizations' %}">{% translate "Organizations" %}</a>
+              {% endif %}
               <a href="{% url 'trusted-devices' %}">{% translate "Trusted devices" %}</a>
               <a href="{% url 'change-staff-password' %}">{% translate "Change password" %}</a>
               <form method="post" action="{% url 'sign-out' %}">
@@ -98,9 +106,9 @@
           <section class="panel stack" aria-labelledby="heading">
             <p class="eyebrow">{% translate "Store operations" %}</p>
             <h1 id="heading">Shift Manager</h1>
-            {% if user.is_authenticated %}
+            {% if shell_has_stores %}
               <a class="button primary" href="{% url 'queue-locations' %}">{% translate "Open the queue" %}</a>
-            {% else %}
+            {% elif not user.is_authenticated %}
               <a class="button primary" href="{% url 'sign-in' %}">{% translate "Staff sign-in" %}</a>
             {% endif %}
           </section>
