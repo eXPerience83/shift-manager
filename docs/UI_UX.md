@@ -60,6 +60,16 @@ Los objetivos son reducir desplazamientos, localizar rápidamente la atención a
 
 El descriptor funcional será **Gestión de turnos**, localizado y separado del nombre configurable de la aplicación.
 
+### B01 delivery scope
+
+The owner authorized B01 in the SOL assignment referencing the detailed ASTRA
+plan and `BLOCK_B_VISUAL_PROPOSAL_READY_FOR_OWNER`. The shared navigation links
+to existing views. Pure commercial accounts with one effective store land on
+its queue, and mixed accounts use existing store and administration destinations.
+Agenda and Pending follow-ups are shown according to the current field policy.
+Queue, service form, agenda and reports retain their existing layouts and actions
+until their respective assignments. Track B01 review and integration in #7.
+
 ## Sistema visual
 
 | Elemento | Especificación |

@@ -57,6 +57,16 @@ def test_queue_reads_and_transitions_are_guarded(signed_agent):
     assert b"Synthetic North" in response.content
     assert b"Synthetic South" not in response.content
     assert "no-store" in response.headers["Cache-Control"]
+    landing = client.get("/", secure=True)
+    assert landing.status_code == 302
+    assert landing.url == path
+    queue = client.get(path, secure=True)
+    assert queue.context["shell_agent"]
+    assert queue.context["shell_store"] == store
+    for route in ("my-follow-up-agenda", "my-visits", "daily-report"):
+        forbidden = client.get(reverse(route, args=[other.pk]), secure=True)
+        assert forbidden.status_code == 403
+
     assert client.get(remote, secure=True).status_code == 403
     assert client.post(remote, {"action": "enqueue"}, secure=True).status_code == 403
 
@@ -296,18 +306,94 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:3"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:6"' in response.text
+    assert 'data-shell-agent="yes"' in response.text
+    assert 'data-shell-agenda="yes"' in response.text
+    assert 'data-shell-pending="yes"' in response.text
     assert client.session[VERIFIED]["seen"] == seen
     assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 405
     assert not store.queueentry_set.exists()
-    grant.role = LocationGrant.Role.LOCATION_ADMIN
+    grant.role = LocationGrant.Role.COORDINATOR
     grant.save(update_fields=["role"])
-    assert b"Serve walk-in" not in client.get(path, secure=True).content
+    changed_role = client.get(path, secure=True)
+    assert changed_role.status_code == 200
+    assert 'data-shell-agent="no"' in changed_role.text
+    assert b"Serve walk-in" not in changed_role.content
     grant.delete()
     assert client.get(path, secure=True).status_code == 403
     grant.save()
     now += 1
     assert client.get(path, secure=True).status_code == 302
+
+
+@pytest.mark.django_db
+def test_snapshot_tracks_navigation_visibility_when_field_policy_changes(signed_agent):
+    client, actor = signed_agent
+    organization = Organization.objects.create(name="Synthetic policy store")
+    store = Location.objects.create(organization=organization, name="Synthetic policy location")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/snapshot/"
+
+    def visible_links():
+        response = client.get(path, secure=True)
+        assert response.status_code == 200
+        return (
+            'data-shell-agenda="yes"' in response.text,
+            'data-shell-pending="yes"' in response.text,
+        )
+
+    assert visible_links() == (True, True)
+    organization.hidden_visit_fields = ["next_contact"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert visible_links() == (False, True)
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert visible_links() == (False, False)
+    organization.hidden_visit_fields = []
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert visible_links() == (True, True)
+
+
+@pytest.mark.django_db
+def test_snapshot_state_tracks_scope_and_menu_grant_changes(signed_agent):
+    client, actor = signed_agent
+    organization = Organization.objects.create(name="Synthetic scope organization")
+    store = Location.objects.create(organization=organization, name="Synthetic active store")
+    other = Location.objects.create(organization=organization, name="Synthetic other store")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/snapshot/"
+
+    def current_state():
+        response = client.get(path, secure=True)
+        assert response.status_code == 200
+        return (
+            response.text.split('data-shell-state="', 1)[1].split('"', 1)[0],
+            response.context["shell_choose_scope"],
+            response.context["shell_team_link"],
+        )
+
+    original = current_state()
+    assert current_state() == original
+
+    other_grant = LocationGrant.objects.create(
+        user=actor, location=other, role=LocationGrant.Role.COORDINATOR
+    )
+    scoped = current_state()
+    assert scoped[0] != original[0]
+    assert scoped[1]
+    assert not scoped[2]
+    other_grant.delete()
+    assert current_state() == original
+
+    menu_grant = LocationGrant.objects.create(
+        user=actor, location=store, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    menu = current_state()
+    assert menu[0] != original[0]
+    assert menu[1]
+    assert menu[2]
+    menu_grant.delete()
+    assert current_state() == original
 
 
 @pytest.mark.django_db
@@ -495,7 +581,9 @@ def test_queue_shortcuts_and_long_wait_marker_follow_the_viewers_scope(signed_ag
     grant.save(update_fields=["role"])
     snapshot = client.get(f"{path}snapshot/", secure=True)
     assert b"My completed interventions" not in snapshot.content
-    assert b"Daily operations" in snapshot.content
+    assert b"Reports" in snapshot.content
+    report_url = reverse("daily-report", args=[store.pk])
+    assert f'href="{report_url}" data-queue-focus="daily-report"'.encode() in snapshot.content
 
 
 @pytest.mark.django_db

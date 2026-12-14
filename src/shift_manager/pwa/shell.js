@@ -86,6 +86,25 @@ if (toggle) {
   syncNavigation();
 }
 
+const agentFrame = document.querySelector(".agent-frame");
+const agentNavigation = agentFrame?.querySelector(".sidebar nav");
+if (agentFrame && agentNavigation) {
+  const updateMobileNavigationSpace = () => {
+    if (desktop.matches) return;
+    const navigationHeight = agentNavigation.getBoundingClientRect().height;
+    const textSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const reservedSpace = Math.ceil(navigationHeight + textSize);
+    const mobileNavigationSpace = `calc(${reservedSpace}px + env(safe-area-inset-bottom, 0px))`;
+    agentFrame.style.setProperty("--mobile-nav-space", mobileNavigationSpace);
+    document.documentElement.style.setProperty("--mobile-nav-space", mobileNavigationSpace);
+  };
+  updateMobileNavigationSpace();
+  window.addEventListener("resize", updateMobileNavigationSpace, { passive: true });
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(updateMobileNavigationSpace).observe(agentNavigation);
+  }
+}
+
 function queueDiagnostics(panel, connectionState) {
   if (!panel) return () => {};
 
@@ -148,6 +167,15 @@ const connection = document.querySelector("[data-connection]");
 if (connection) {
   const snapshot = document.querySelector("[data-queue-snapshot]");
   const updateLink = snapshot.querySelector("[data-queue-refresh]");
+  const refreshFocusKey = "shift-manager-queue-refresh-focus";
+  const refreshFocusTarget = JSON.stringify([updateLink.href, snapshot.dataset.queueSnapshot]);
+  try {
+    const target = sessionStorage.getItem(refreshFocusKey);
+    sessionStorage.removeItem(refreshFocusKey);
+    if (target === refreshFocusTarget && location.href === updateLink.href) updateLink.focus();
+  } catch {
+    // Queue refresh also works when session storage is unavailable.
+  }
   const endpoint = new URL(connection.dataset.snapshotUrl, location.href);
   endpoint.searchParams.set("lifecycle", "1");
   endpoint.searchParams.set("transfer", "1");
@@ -227,10 +255,20 @@ if (connection) {
       if (!next) throw new Error("Missing queue snapshot");
       if (
         next.dataset.queueSnapshot !== snapshot.dataset.queueSnapshot ||
-        next.dataset.manageStaff !== snapshot.dataset.manageStaff ||
+        next.dataset.shellState !== snapshot.dataset.shellState ||
         response.headers.get("Content-Language") !== document.documentElement.lang
       ) {
-        // Reload the shell when identity, navigation permissions or language change.
+        // Reload when identity, navigation, scope, user-menu or language state changes.
+        if (
+          next.dataset.queueSnapshot === snapshot.dataset.queueSnapshot &&
+          snapshot.contains(document.activeElement)
+        ) {
+          try {
+            sessionStorage.setItem(refreshFocusKey, refreshFocusTarget);
+          } catch {
+            // Reload even if focus cannot be carried to the new document.
+          }
+        }
         reloadQueue();
         return;
       }

@@ -133,7 +133,7 @@ msgid "Open queue"
 msgstr "Abrir cola"
 
 msgid "Open the queue"
-msgstr "Abrir la cola"
+msgstr "Abrir turnos"
 
 #, python-format
 msgid "Page %(current)s of %(total)s"
@@ -173,7 +173,7 @@ msgid "Staff sign-in"
 msgstr "Iniciar sesión"
 
 msgid "Store operations"
-msgstr "Operativa de tienda"
+msgstr "Gestión de turnos"
 
 msgid "Stores"
 msgstr "Tiendas"
@@ -579,7 +579,7 @@ msgid "Only my interventions"
 msgstr "Solo mis intervenciones"
 
 msgid "Daily operations"
-msgstr "Operativa diaria"
+msgstr "Informes"
 
 msgid "View report"
 msgstr "Ver informe"
@@ -1065,3 +1065,20 @@ msgstr "Espera desde el regreso:"
 
 msgid "Completed walk-ins started with tickets waiting"
 msgstr "Atenciones sin turno finalizadas que empezaron con clientes esperando"
+
+msgid "Queue management"
+msgstr "Gestión de turnos"
+
+msgid "Agenda"
+msgstr "Agenda"
+
+msgid "Reports"
+msgstr "Informes"
+
+msgctxt "primary navigation"
+msgid "Queue"
+msgstr "Turnos"
+
+msgctxt "primary navigation"
+msgid "Pending follow-ups"
+msgstr "Pendientes"

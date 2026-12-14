@@ -46,12 +46,13 @@ async function measureStores(browser, origin, rounds, concurrency) {
     const context = await browser.newContext({ serviceWorkers: "block" });
     const page = await context.newPage();
     await signIn(page, origin, agent);
-    await page.getByRole("link", { name: "Open the queue" }).click();
-    const links = page.locator(".location-list .store-card");
-    assert.equal(await links.count(), 1, "Each capacity agent must have exactly one store.");
-    const target = new URL(await links.first().getAttribute("href"), origin);
-    assert.equal(target.origin, origin);
+    const target = new URL(page.url());
     assert.match(target.pathname, /^\/queue\/\d+\/$/);
+    const locations = await context.request.get(new URL("/queue/", origin).href);
+    assert.equal(locations.status(), 200);
+    const locationHTML = await locations.text();
+    const storeCards = [...locationHTML.matchAll(/class="panel store-card"/g)];
+    assert.equal(storeCards.length, 1, "Each capacity agent must have exactly one store.");
     const cookie = (await context.cookies(origin)).find((item) => item.name === "csrftoken");
     assert(cookie, "Signed-in session has no CSRF cookie.");
     sessions.push({ target: target.href, page, context, csrf: cookie.value });
@@ -190,7 +191,10 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
   }
   await page.getByLabel(/^Code:?$/).fill(code);
   await page.locator("main form").evaluate((form) => form.requestSubmit());
-  await page.waitForURL(new URL("/", origin).href);
+  await page.waitForURL(
+    (url) =>
+      url.origin === origin && (url.pathname === "/" || /^\/queue\/\d+\/$/.test(url.pathname)),
+  );
 }
 
 async function verifyPalettePreferences(page) {
@@ -225,6 +229,52 @@ async function refreshQueue(page) {
     // Request the same immediate refresh as returning to a visible queue.
     document.dispatchEvent(new Event("visibilitychange"));
   });
+}
+
+async function verifyNavigationRefresh(page, queueUrl) {
+  const snapshotPath = new URL("snapshot/", queueUrl).pathname;
+  let mainFrameNavigations = 0;
+  const countNavigation = (frame) => {
+    if (frame === page.mainFrame()) mainFrameNavigations += 1;
+  };
+  page.on("framenavigated", countNavigation);
+  try {
+    const stablePoll = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === snapshotPath,
+      { timeout: 5000 },
+    );
+    await refreshQueue(page);
+    await stablePoll;
+    await page.waitForTimeout(100);
+    assert.equal(
+      mainFrameNavigations,
+      0,
+      "An unchanged navigation scope must not reload the queue",
+    );
+
+    await page.route(`**${snapshotPath}*`, async (route) => {
+      const response = await route.fetch();
+      const originalBody = await response.text();
+      const body = originalBody.replace(
+        /data-shell-state="[a-f0-9]{64}"/,
+        'data-shell-state="changed-synthetic-scope"',
+      );
+      assert.notEqual(body, originalBody, "Snapshot should expose the shell state marker");
+      await route.fulfill({ response, body });
+    });
+    const reload = page.waitForEvent("framenavigated", {
+      predicate: (frame) => frame === page.mainFrame(),
+      timeout: 10000,
+    });
+    await refreshQueue(page);
+    await reload;
+    await page.waitForLoadState("load", { timeout: 10000 });
+    assert.equal(page.url(), queueUrl);
+    await page.unroute(`**${snapshotPath}*`);
+  } finally {
+    page.off("framenavigated", countNavigation);
+    await page.unroute(`**${snapshotPath}*`);
+  }
 }
 
 async function createTicket(page) {
@@ -299,12 +349,20 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert(await callNext.evaluate((button) => button === document.activeElement));
 
     // The operator keeps a coordinator grant so the same queue stays visible.
+    await peer.locator(".user-menu summary").click();
     await peer.getByRole("link", { name: "Manage agents" }).click();
+    await callNext.focus();
+    const reloaded = page.waitForEvent("framenavigated", {
+      predicate: (frame) => frame === page.mainFrame(),
+      timeout: 10000,
+    });
     await peer.getByRole("button", { name: `Remove ${subject} from this location` }).click();
     await peer.getByRole("button", { name: `Remove ${subject} from this location` }).waitFor({
       state: "detached",
     });
     await refreshQueue(page);
+    await reloaded;
+    await page.waitForLoadState("load", { timeout: 10000 });
     await callNext.waitFor({ state: "detached", timeout: 5000 });
     await page.getByRole("button", { name: "Create ticket" }).waitFor({ state: "detached" });
     assert(await fallback.evaluate((link) => link === document.activeElement));
@@ -706,16 +764,103 @@ async function smoke() {
     smokeStage = "password and TOTP";
     await signIn(page, url.origin, { username, password, seed });
     smokeStage = "store selection";
-    await page.getByRole("link", { name: "Open the queue" }).click();
-    await page
-      .locator(".store-card")
-      .filter({ has: page.getByText(location, { exact: true }) })
-      .click();
-    smokeStage = "empty queue";
+    if (new URL(page.url()).pathname === "/") {
+      await page.getByRole("link", { name: "Open the queue", exact: true }).click();
+      const locations = page.locator(".location-list .store-card");
+      await locations.filter({ has: page.getByText(location, { exact: true }) }).click();
+    }
+    assert.equal((await page.locator(".active-store-name").textContent()).trim(), location);
     const queueUrl = page.url();
+    smokeStage = "empty queue and navigation refresh";
     await page.getByText("No active tickets.", { exact: true }).waitFor();
+    await verifyNavigationRefresh(page, queueUrl);
     smokeStage = "palette preferences";
     await verifyPalettePreferences(page);
+    await page.setViewportSize({ width: 667, height: 375 });
+    const shortMenu = page.locator(".user-menu");
+    await shortMenu.locator("summary").click();
+    // Trial clicks verify pointer reachability without signing out mid-test.
+    await shortMenu.getByRole("button", { name: "Sign out" }).click({ trial: true });
+    await shortMenu.locator("summary").click();
+    const navigation = page.getByRole("navigation", { name: "Main navigation" });
+    for (const name of ["Agenda", "Pending follow-ups"]) {
+      assert.equal(
+        await navigation.getByRole("link", { name, exact: true }).count(),
+        1,
+        `The synthetic browser fixture must expose ${name}; check its follow-up field policy`,
+      );
+    }
+    for (const [width, height] of [
+      [320, 568],
+      [360, 800],
+      [390, 844],
+      [768, 1024],
+      [1024, 768],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const links = navigation.getByRole("link");
+      assert.equal(await links.count(), 4);
+      assert.equal(await navigation.locator('[aria-current="page"]').count(), 1);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      for (const link of await links.all()) {
+        const bounds = await link.boundingBox();
+        assert(bounds && bounds.height >= 44 && bounds.x >= 0);
+        assert(bounds.x + bounds.width <= width);
+      }
+    }
+    const sidebarToggle = page.getByRole("button", { name: "Toggle navigation" });
+    await sidebarToggle.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await sidebarToggle.getAttribute("aria-expanded"), "false");
+    assert.equal(await navigation.getByRole("link", { name: "Queue", exact: true }).count(), 1);
+    await page.reload();
+    assert.equal(await sidebarToggle.getAttribute("aria-expanded"), "false");
+    await sidebarToggle.click();
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await page.waitForFunction(() => {
+      const frame = document.querySelector(".agent-frame");
+      const nav = frame.querySelector(".sidebar nav");
+      const requiredSpace =
+        nav.getBoundingClientRect().height +
+        parseFloat(getComputedStyle(document.documentElement).fontSize);
+      return (
+        parseFloat(getComputedStyle(frame).paddingBlockEnd) >= requiredSpace &&
+        parseFloat(getComputedStyle(document.documentElement).scrollPaddingBlockEnd) >=
+          requiredSpace
+      );
+    });
+    const mobileNavigation = await page.evaluate(() => {
+      const frame = document.querySelector(".agent-frame");
+      const nav = frame.querySelector(".sidebar nav");
+      return {
+        reserved: parseFloat(getComputedStyle(frame).paddingBlockEnd),
+        navigation: nav.getBoundingClientRect().height,
+        textSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
+        scrollPadding: parseFloat(getComputedStyle(document.documentElement).scrollPaddingBlockEnd),
+        links: Array.from(nav.querySelectorAll("a"), (link) => {
+          const bounds = link.getBoundingClientRect();
+          return { height: bounds.height, left: bounds.left, right: bounds.right };
+        }),
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    assert(mobileNavigation.reserved >= mobileNavigation.navigation + mobileNavigation.textSize);
+    assert(
+      mobileNavigation.scrollPadding >= mobileNavigation.navigation + mobileNavigation.textSize,
+    );
+    assert.equal(mobileNavigation.links.length, 4);
+    assert(mobileNavigation.links.every((link) => link.height >= 44 && link.left >= 0));
+    assert(mobileNavigation.links.at(-1).right <= 320);
+    assert.equal(mobileNavigation.scrollWidth, 320);
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty("font-size");
+    });
+    await page.setViewportSize({ width: 360, height: 800 });
 
     smokeStage = "ticket lifecycle";
     const createButton = page.getByRole("button", { name: "Create ticket" });
@@ -771,8 +916,9 @@ async function smoke() {
         recovery: required("SHIFT_SMOKE_REAUTH_RECOVERY"),
       });
     }
-    smokeStage = "logout and cache";
-    await page.goto(url.origin);
+    smokeStage = "landscape logout and cache";
+    await page.goto(queueUrl);
+    await page.setViewportSize({ width: 667, height: 375 });
     await signOut(page);
     const redirected = await page.goto(queueUrl);
     assert.equal(new URL(redirected.url()).pathname, "/sign-in/");

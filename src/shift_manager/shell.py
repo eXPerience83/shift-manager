@@ -1,17 +1,23 @@
 """Public shell and its explicitly published local assets."""
 
+import json
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
 from django.conf import settings
 from django.http import FileResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from shift_manager.accounts.models import Palette
+from shift_manager.accounts.models import LocationGrant, Palette
+from shift_manager.accounts.permissions import grants_for
 from shift_manager.build_identity import installed_identity
+from shift_manager.queue.service import QUEUE_READ_ROLES
 
 ASSETS = Path(__file__).with_name("pwa")
 PUBLIC_ASSETS = {
@@ -46,8 +52,132 @@ ASSET_BASE = f"/assets/{ASSET_REVISION}"
 BUILD_IDENTITY = installed_identity()
 
 
-def site_metadata(_request):
+def navigation(request):
+    """Build shell links from the same effective grants as the destinations."""
+    user = request.user
+    if not user.is_authenticated:
+        return {}
+    match = request.resolver_match
+    route = match.url_name if match else None
+    location_id = match.kwargs.get("location_id") if match else None
+    grants = list(grants_for(user).select_related("location__organization"))
+    role = LocationGrant.Role
+    locations = {grant.location_id for grant in grants if grant.role in QUEUE_READ_ROLES}
+    scoped = [grant for grant in grants if grant.location_id == location_id]
+    roles = {grant.role for grant in scoped}
+    store = scoped[0].location if scoped else None
+    operational = bool(roles.intersection(QUEUE_READ_ROLES))
+    administrative = route in {
+        "manage-staff",
+        "invite-agent",
+        "revoke-agent",
+        "store-follow-up-agenda",
+    }
+    agent = role.AGENT in roles and not administrative
+    show_agenda = False
+    show_pending = False
+    links = []
+
+    def add(name, label, icon, *, active=None, query="", location=False):
+        href = reverse(name, args=[location_id] if location else None)
+        links.append(
+            {
+                "href": href + query,
+                "label": label,
+                "icon": icon,
+                "current": route == name if active is None else active,
+            }
+        )
+
+    if operational:
+        hidden = store.organization.hidden_visit_fields
+        pending = request.GET.get("pending") == "1"
+        add(
+            "location-queue",
+            pgettext("primary navigation", "Queue"),
+            "▤",
+            location=True,
+            active=route in {"location-queue", "close-visit-details"},
+        )
+        if role.LOCATION_ADMIN in roles and not agent:
+            add(
+                "manage-staff",
+                _("Manage agents"),
+                "♙",
+                location=True,
+                active=route in {"manage-staff", "invite-agent", "revoke-agent"},
+            )
+        show_agenda = not {"follow_up", "next_contact"}.intersection(hidden) and (
+            agent or role.LOCATION_ADMIN in roles
+        )
+        if show_agenda:
+            if agent:
+                add("my-follow-up-agenda", _("Agenda"), "□", location=True)
+            else:
+                add("store-follow-up-agenda", _("Agenda"), "□", location=True)
+        show_pending = agent and "follow_up" not in hidden
+        if show_pending:
+            add(
+                "my-visits",
+                pgettext("primary navigation", "Pending follow-ups"),
+                "◷",
+                location=True,
+                query="?pending=1",
+                active=route == "my-visits" and pending,
+            )
+        add(
+            "daily-report",
+            _("Reports"),
+            "▥",
+            location=True,
+            active=route == "daily-report"
+            or route == "my-visit"
+            or (route == "my-visits" and not pending),
+        )
+    if not agent:
+        if locations:
+            add("queue-locations", _("Stores"), "▦")
+        if user.is_superuser:
+            add(
+                "platform-organizations",
+                _("Organizations"),
+                "▣",
+                active=route in {"platform-organizations", "platform-stores"},
+            )
+    choose_scope = (
+        len(locations) > 1 or user.is_superuser or (agent and role.LOCATION_ADMIN in roles)
+    )
+    has_stores = bool(locations)
+    team_link = role.LOCATION_ADMIN in roles
+    navigation_state = {
+        # Snapshot and full-page routes differ in their active-link marker, so
+        # compare the rendered destinations but not route-specific current state.
+        "links": [(link["href"], link["label"], link["icon"]) for link in links],
+        # These values drive the scope selector, user-menu destinations and palette.
+        "store": (store.pk, store.name) if store else None,
+        "scope": (choose_scope, has_stores),
+        "menu": (agent, team_link, user.is_superuser, user.get_username()),
+        "palette": store.organization.appearance_palette if store else None,
+    }
+    refresh_state = sha256(
+        json.dumps(navigation_state, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     return {
+        "shell_links": links,
+        "shell_store": store if operational else None,
+        "shell_agent": agent,
+        "shell_agenda_visible": show_agenda,
+        "shell_pending_visible": show_pending,
+        "shell_choose_scope": choose_scope,
+        "shell_has_stores": has_stores,
+        "shell_team_link": team_link,
+        "shell_navigation_state": refresh_state,
+    }
+
+
+def site_metadata(request):
+    return {
+        **navigation(request),
         "app_version": settings.APP_VERSION,
         "build_identity": BUILD_IDENTITY,
         "palettes": Palette.choices,
@@ -58,6 +188,10 @@ def site_metadata(_request):
 @require_safe
 @never_cache
 def home(request):
+    if request.user.is_authenticated and not request.user.is_superuser:
+        grants = list(grants_for(request.user).values_list("role", "location_id"))
+        if len(grants) == 1 and grants[0][0] == LocationGrant.Role.AGENT:
+            return redirect("location-queue", grants[0][1])
     return render(request, "shell.html")
 
 
