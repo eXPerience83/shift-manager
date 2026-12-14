@@ -37,7 +37,7 @@
         </nav>
       {% else %}
         <div class="guest-intro">
-          <p class="eyebrow">{% translate "Store operations" %}</p>
+          <p class="eyebrow">{% translate "Queue management" %}</p>
           <p class="guest-title">{% translate "Tickets and service" %}</p>
         </div>
       {% endif %}
@@ -85,10 +85,10 @@
               </div>
             </form>
             {% if user.is_authenticated %}
-              {% if shell_team_link %}
+              {% if shell_store and shell_team_link %}
                 <a href="{% url 'manage-staff' shell_store.pk %}">{% translate "Manage agents" %}</a>
               {% endif %}
-              {% if shell_agent and user.is_superuser %}
+              {% if shell_store and shell_agent and user.is_superuser %}
                 <a href="{% url 'platform-organizations' %}">{% translate "Organizations" %}</a>
               {% endif %}
               <a href="{% url 'trusted-devices' %}">{% translate "Trusted devices" %}</a>
@@ -104,7 +104,7 @@
       <main id="content" tabindex="-1">
         {% block content %}
           <section class="panel stack" aria-labelledby="heading">
-            <p class="eyebrow">{% translate "Store operations" %}</p>
+            <p class="eyebrow">{% translate "Queue management" %}</p>
             <h1 id="heading">Shift Manager</h1>
             {% if shell_has_stores %}
               <a class="button primary" href="{% url 'queue-locations' %}">{% translate "Open the queue" %}</a>

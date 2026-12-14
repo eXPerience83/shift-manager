@@ -1,10 +1,10 @@
 {% extends "shell.html" %}
 {% load i18n queue_display %}
-{% block title %}{% translate "Daily operations" %} · Shift Manager{% endblock %}
+{% block title %}{% translate "Reports" %} · Shift Manager{% endblock %}
 {% block content %}
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>
-  <h1>{% translate "Daily operations" %}</h1>
+  <h1>{% translate "Reports" %}</h1>
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
 </header>
 <section class="panel stack">

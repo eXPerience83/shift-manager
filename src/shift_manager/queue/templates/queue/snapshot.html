@@ -24,7 +24,7 @@
       {% if can_serve %}
         <a class="button" href="{% url 'my-visits' store.pk %}" data-queue-focus="my-visits">{% translate "My completed interventions" %}</a>
       {% endif %}
-      <a class="button" href="{% url 'daily-report' store.pk %}" data-queue-focus="daily-report">{% translate "Daily operations" %}</a>
+      <a class="button" href="{% url 'daily-report' store.pk %}" data-queue-focus="daily-report">{% translate "Reports" %}</a>
     </nav>
     {% if can_serve %}
       <section class="panel my-service" aria-labelledby="mine">

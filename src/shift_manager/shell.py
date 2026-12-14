@@ -145,7 +145,7 @@ def navigation(request):
         or user.is_superuser
         or (agent and role.LOCATION_ADMIN in roles),
         "shell_has_stores": bool(locations),
-        "shell_team_link": agent and role.LOCATION_ADMIN in roles,
+        "shell_team_link": role.LOCATION_ADMIN in roles,
     }
 
 

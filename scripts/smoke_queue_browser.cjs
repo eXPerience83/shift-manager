@@ -48,6 +48,11 @@ async function measureStores(browser, origin, rounds, concurrency) {
     await signIn(page, origin, agent);
     const target = new URL(page.url());
     assert.match(target.pathname, /^\/queue\/\d+\/$/);
+    const locations = await context.request.get(new URL("/queue/", origin).href);
+    assert.equal(locations.status(), 200);
+    const locationHTML = await locations.text();
+    const storeCards = [...locationHTML.matchAll(/class="panel store-card"/g)];
+    assert.equal(storeCards.length, 1, "Each capacity agent must have exactly one store.");
     const cookie = (await context.cookies(origin)).find((item) => item.name === "csrftoken");
     assert(cookie, "Signed-in session has no CSRF cookie.");
     sessions.push({ target: target.href, page, context, csrf: cookie.value });
