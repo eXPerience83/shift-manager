@@ -460,6 +460,7 @@ async function verifyQueuePriority(page, queueUrl) {
 async function verifyFocusedQueue(browser, page, queueUrl, subject) {
   const peer = await browser.newPage({ serviceWorkers: "block" });
   try {
+    smokeStage = "focus regression: authenticate peer and create tickets";
     await signIn(peer, new URL(queueUrl).origin, {
       username: required("SHIFT_SMOKE_PEER_USERNAME"),
       password: required("SHIFT_SMOKE_PEER_PASSWORD"),
@@ -481,12 +482,14 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     await call(page, second).waitFor();
     await call(page, first).focus();
 
+    smokeStage = "focus regression: claim another ticket and preserve queue focus";
     await call(peer, second).click();
     await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
     await call(page, second).waitFor({ state: "detached", timeout: 5000 });
     assert(await call(page, first).evaluate((button) => button === document.activeElement));
     await resumeAndFinish(peer);
+    smokeStage = "focus regression: claim the focused ticket and recover queue focus";
     await call(peer, first).click();
     await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
@@ -495,6 +498,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert(await fallback.evaluate((link) => link === document.activeElement));
     await resumeAndFinish(peer);
 
+    smokeStage = "focus regression: polling and queue focus with an active peer";
     await add();
     const next = await add();
     await refreshQueue(page);
@@ -512,6 +516,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert(await callNext.evaluate((button) => button === document.activeElement));
 
     // The operator keeps a coordinator grant so the same queue stays visible.
+    smokeStage = "focus regression: permission revocation reload and fallback focus";
     await peer.locator(".user-menu summary").click();
     await peer.getByRole("link", { name: "Manage agents" }).click();
     await callNext.focus();
@@ -531,6 +536,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert(await fallback.evaluate((link) => link === document.activeElement));
     assert.equal(page.url(), queueUrl);
 
+    smokeStage = "focus regression: peer resumes and finishes after revocation";
     await peer.getByRole("link", { name: "Back to queue" }).click();
     const resume = peer.getByRole("link", { name: /^Resume ticket / });
     assert.equal(await resume.count(), 1);
