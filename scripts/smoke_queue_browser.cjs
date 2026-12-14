@@ -698,16 +698,19 @@ async function smoke() {
     const page = await context.newPage();
     smokeStage = "password and TOTP";
     await signIn(page, url.origin, { username, password, seed });
-    smokeStage = "common queue and PWA";
+    smokeStage = "store selection";
     await page.getByRole("link", { name: "Open the queue" }).click();
     await page
       .locator(".store-card")
       .filter({ has: page.getByText(location, { exact: true }) })
       .click();
+    smokeStage = "empty queue";
     const queueUrl = page.url();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
+    smokeStage = "palette preferences";
     await verifyPalettePreferences(page);
 
+    smokeStage = "ticket lifecycle";
     const createButton = page.getByRole("button", { name: "Create ticket" });
     const createBounds = await createButton.boundingBox();
     assert(
@@ -724,6 +727,7 @@ async function smoke() {
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+    smokeStage = "PWA and offline recovery";
     await page.waitForFunction(
       async () => Boolean((await navigator.serviceWorker.getRegistration())?.active),
       null,
@@ -756,6 +760,7 @@ async function smoke() {
         recovery: required("SHIFT_SMOKE_REAUTH_RECOVERY"),
       });
     }
+    smokeStage = "logout and cache";
     await page.goto(url.origin);
     await signOut(page);
     const redirected = await page.goto(queueUrl);
