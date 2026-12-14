@@ -665,7 +665,9 @@ async function smoke() {
     Number.isInteger(stores) && stores >= 1 && stores <= 34,
     "Invalid synthetic location count.",
   );
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({
+    chromiumSandbox: process.env.SHIFT_SMOKE_CHROMIUM_SANDBOX === "1",
+  });
   try {
     if (rounds) {
       await measureStores(browser, url.origin, rounds, stores);

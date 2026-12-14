@@ -160,3 +160,14 @@ CodeQL engine remains on hold under #9. The SAST pilot #10 is a separate impleme
 Ordinary lock updates continue to use exact installed metadata and reviewed notice hashes. If any notice bytes change, do not classify arbitrary text as harmless authorship: a name-like line with contact details can contain legal restrictions. For a reviewed version-specific refresh, record the complete notice digest set in `reviewed_notice_refreshes` in the dependency policy and preserve the original evidence. The gate selects only the exact approved version-specific alternative; the current reviewed baseline is advanced to the newest reviewed notice, and is required for subsequent ordinary updates. Older known locks may retain their exact prior digest set. The gate keeps the full metadata and notice-set checks and fails closed for altered bytes, unknown formats or unreviewed changes. This policy must be changed through a separate reviewed PR, not by a routine lock-only proposal.
 
 Django 6.1.3 and 6.1.4 official AUTHORS files are retained under `third_party/notices/django/`; upstream Git blobs `2b5d0addb252bd31fb0899c69027c4d396436c9a` and `33e9f8d802b0bbf1f6520ac5e07e50b16532a20c` match the reviewed baseline and installed candidate SHA-256 values, respectively. The exact diff adds three contributor entries, with no removal or legal prose changes. CI must also verify all remaining installed notices and metadata. No blanket AUTHORS exception and no distribution/commercial clearance. Broader automated candidate evidence collection remains tracked in #150.
+
+### Functional browser tooling
+
+The optional functional workflow uses `playwright` and `playwright-core`
+1.66.0 (Apache-2.0) with registry integrity recorded in the npm lock. Its
+Chromium headless shell revision is selected by that locked Playwright release
+and comes from Playwright's browser distribution. Chromium includes multiple
+third-party licenses. Record the actual browser revision, upstream notices and
+runner package provenance in #222 before admitting the pilot. Review that
+evidence with subsequent Renovate updates. Neither the browser nor its
+supporting tools are shipped in the application image.
