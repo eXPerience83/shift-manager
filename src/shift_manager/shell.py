@@ -9,6 +9,7 @@ from django.http import FileResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
@@ -90,7 +91,7 @@ def navigation(request):
         pending = request.GET.get("pending") == "1"
         add(
             "location-queue",
-            _("Queue"),
+            pgettext("primary navigation", "Queue"),
             "▤",
             location=True,
             active=route in {"location-queue", "close-visit-details"},
@@ -111,7 +112,7 @@ def navigation(request):
         if agent and "follow_up" not in hidden:
             add(
                 "my-visits",
-                _("Pending follow-ups"),
+                pgettext("primary navigation", "Pending follow-ups"),
                 "◷",
                 location=True,
                 query="?pending=1",

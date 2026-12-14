@@ -1074,3 +1074,11 @@ msgstr "Agenda"
 
 msgid "Reports"
 msgstr "Informes"
+
+msgctxt "primary navigation"
+msgid "Queue"
+msgstr "Turnos"
+
+msgctxt "primary navigation"
+msgid "Pending follow-ups"
+msgstr "Pendientes"
