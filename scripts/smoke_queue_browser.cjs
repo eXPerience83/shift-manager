@@ -169,17 +169,21 @@ async function assertOfflineQueue(page, queueUrl) {
 }
 
 async function signIn(page, origin, { username, password, seed, recovery }) {
+  smokeStage = "authentication: load sign-in page";
   await page.goto(new URL("/sign-in/", origin).href);
   await assertCredentialOrigin(page, origin, "/sign-in/");
+  smokeStage = "authentication: enter synthetic credentials";
   await page.getByLabel("Username").fill(username);
   await page.getByLabel(/^Password:?$/).fill(password);
   await page.locator("main form").evaluate((form) => form.requestSubmit());
 
+  smokeStage = "authentication: load MFA challenge";
   await assertCredentialOrigin(page, origin, "/sign-in/verify/");
   let code = recovery;
   if (recovery) {
     await page.getByRole("checkbox", { name: /^Use a recovery code/ }).check();
   } else {
+    smokeStage = "authentication: generate synthetic MFA code";
     // Start near the beginning of a TOTP period to leave time for submission.
     const age = Math.floor(Date.now() / 1000) % 30;
     if (age >= 25) await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
@@ -189,8 +193,10 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
       { input: seed, encoding: "utf8" },
     ).trim();
   }
+  smokeStage = "authentication: submit MFA challenge";
   await page.getByLabel(/^Code:?$/).fill(code);
   await page.locator("main form").evaluate((form) => form.requestSubmit());
+  smokeStage = "authentication: wait for authorized destination";
   await page.waitForURL(
     (url) =>
       url.origin === origin && (url.pathname === "/" || /^\/queue\/\d+\/$/.test(url.pathname)),
