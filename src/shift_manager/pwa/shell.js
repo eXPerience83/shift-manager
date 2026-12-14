@@ -167,6 +167,7 @@ const connection = document.querySelector("[data-connection]");
 if (connection) {
   const snapshot = document.querySelector("[data-queue-snapshot]");
   const updateLink = snapshot.querySelector("[data-queue-refresh]");
+  const categoryNotice = document.querySelector("[data-queue-category-notice]");
   const refreshFocusKey = "shift-manager-queue-refresh-focus";
   const refreshFocusTarget = JSON.stringify([updateLink.href, snapshot.dataset.queueSnapshot]);
   try {
@@ -209,10 +210,15 @@ if (connection) {
   let pending;
   let wake = false;
   const visibleOnline = () => !document.hidden && navigator.onLine;
-  const showConnection = () => {
+  const showConnection = (recovered = false) => {
     reportConnection();
-    connection.hidden = !needsRefresh;
-    const message = navigator.onLine ? connection.dataset.reconnected : connection.dataset.offline;
+    connection.hidden = !needsRefresh && !recovered;
+    connection.toggleAttribute("data-current", recovered);
+    const message = recovered
+      ? connection.dataset.recovered
+      : navigator.onLine
+        ? connection.dataset.reconnected
+        : connection.dataset.offline;
     if (connection.textContent !== message) connection.textContent = message;
     for (const control of snapshot.querySelectorAll("[data-queue-write] button")) {
       control.disabled = needsRefresh;
@@ -233,6 +239,7 @@ if (connection) {
   async function refresh() {
     if (pending || submitting || !visibleOnline()) return;
     wake = false;
+    let recovered = false;
     const controller = new AbortController();
     pending = controller;
     const timeout = setTimeout(() => controller.abort(), 8_000);
@@ -243,7 +250,7 @@ if (connection) {
         redirect: "manual",
         signal: controller.signal,
       });
-      if (response.type === "opaqueredirect" || response.status === 403) {
+      if (response.type === "opaqueredirect" || [403, 404].includes(response.status)) {
         reloadQueue();
         return;
       }
@@ -305,6 +312,11 @@ if (connection) {
           select.value = previous;
         }
       }
+      const previousCategory = selection.get("category");
+      if (previousCategory && snapshot.querySelector("#category")?.value !== previousCategory) {
+        categoryNotice.hidden = false;
+        categoryNotice.textContent = categoryNotice.dataset.message;
+      }
       if (focused && !focused.isConnected) {
         const key = focused.dataset.queueFocus;
         const replacement =
@@ -312,17 +324,28 @@ if (connection) {
         if (replacement) replacement.focus({ preventScroll: true });
         else updateLink.focus();
       }
+      if (selection.get("category") && !snapshot.querySelector("#category")) {
+        categoryNotice.hidden = false;
+        categoryNotice.textContent = categoryNotice.dataset.message;
+      }
+      recovered = needsRefresh;
       needsRefresh = false;
     } catch {
       if (!controller.signal.aborted || (visibleOnline() && !submitting)) needsRefresh = true;
     } finally {
       clearTimeout(timeout);
       pending = undefined;
-      showConnection();
+      showConnection(recovered);
       schedule(wake ? 0 : undefined);
     }
   }
 
+  snapshot.addEventListener("change", (event) => {
+    if (event.target.id === "category" && event.target.value) {
+      categoryNotice.hidden = true;
+      categoryNotice.textContent = "";
+    }
+  });
   document.addEventListener("submit", (event) => {
     if (!event.target.matches("[data-queue-write]")) return;
     if (needsRefresh || submitting || !navigator.onLine) {

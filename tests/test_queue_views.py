@@ -306,7 +306,7 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:6"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:7"' in response.text
     assert 'data-shell-agent="yes"' in response.text
     assert 'data-shell-agenda="yes"' in response.text
     assert 'data-shell-pending="yes"' in response.text

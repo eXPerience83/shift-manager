@@ -193,7 +193,8 @@ def test_postgresql_walk_in_and_fifo_keep_waiting_order(stores):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_postgresql_withdrawn_category_rejects_waiting_walk_in(stores):
+@pytest.mark.parametrize("immediate", [False, True])
+def test_postgresql_withdrawn_category_rejects_waiting_creation(stores, immediate):
     from shift_manager.queue import service
 
     store, _, _ = stores
@@ -207,10 +208,12 @@ def test_postgresql_withdrawn_category_rejects_waiting_walk_in(stores):
         reached_entry.set()
         return new_entry(*args)
 
-    def walk_in():
+    def create():
         close_old_connections()
         try:
-            return start_service(agent, store.pk, immediate=True, category=str(reason.pk))
+            if immediate:
+                return start_service(agent, store.pk, immediate=True, category=str(reason.pk))
+            return enqueue(agent, store.pk, category=str(reason.pk))
         finally:
             connections.close_all()
 
@@ -219,7 +222,7 @@ def test_postgresql_withdrawn_category_rejects_waiting_walk_in(stores):
             with transaction.atomic():
                 # This is the same organization lock used by catalog withdrawal.
                 Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
-                attempted = pool.submit(walk_in)
+                attempted = pool.submit(create)
                 assert reached_entry.wait(10)
                 ServiceCategory.objects.filter(pk=reason.pk).update(active=False)
             with pytest.raises(ValidationError):

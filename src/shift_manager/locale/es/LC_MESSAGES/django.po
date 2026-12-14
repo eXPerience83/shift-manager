@@ -1082,3 +1082,12 @@ msgstr "Turnos"
 msgctxt "primary navigation"
 msgid "Pending follow-ups"
 msgstr "Pendientes"
+
+msgid "No agents are available for transfer."
+msgstr "No hay comerciales disponibles para la transferencia."
+
+msgid "Connection restored. Queue is up to date."
+msgstr "Conexión restablecida. La cola está actualizada."
+
+msgid "The selected category is no longer available. Choose another category."
+msgstr "La categoría seleccionada ya no está disponible. Elige otra categoría."
