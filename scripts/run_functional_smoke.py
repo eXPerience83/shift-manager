@@ -42,14 +42,24 @@ def certificates(directory):
             .not_valid_after(now + timedelta(hours=1))
         )
 
+    issuer_key = x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key())
     ca = (
         builder(issuer, ca_key)
         .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(issuer_key, critical=False)
+        .add_extension(
+            x509.KeyUsage(False, False, False, False, False, True, True, False, False),
+            critical=True,
+        )
         .sign(ca_key, hashes.SHA256())
     )
     server = (
         builder(subject, server_key)
         .add_extension(x509.SubjectAlternativeName([x509.IPAddress(host)]), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(issuer_key),
+            critical=False,
+        )
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         .sign(ca_key, hashes.SHA256())
     )
@@ -173,7 +183,9 @@ def run(profile):
                     try:
                         with client.open(f"{origin}/sign-in/", timeout=1):
                             break
-                    except URLError:
+                    except URLError as error:
+                        if isinstance(error.reason, ssl.SSLCertVerificationError):
+                            raise
                         time.sleep(0.25)
                 else:
                     raise RuntimeError("The synthetic HTTPS listener did not become ready.")
