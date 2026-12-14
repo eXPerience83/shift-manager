@@ -138,7 +138,11 @@ def run(profile):
             for key, value in os.environ.items()
             if key in {"PATH", "PLAYWRIGHT_BROWSERS_PATH", "LANG"}
         }
-        browser_env.update(HOME=tmp, SHIFT_SMOKE_CHROMIUM_SANDBOX="1")
+        browser_env.update(
+            HOME=tmp,
+            NODE_EXTRA_CA_CERTS=str(directory / "ca.pem"),
+            SHIFT_SMOKE_CHROMIUM_SANDBOX="1",
+        )
         nss = directory / ".pki" / "nssdb"
         nss.mkdir(parents=True)
         database = f"sql:{nss}"
