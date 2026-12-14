@@ -1,8 +1,10 @@
 # Development handoff — 2026-12-12
 
+B01 landed in `5385bafbfd192dae11279485fd4ec30aa4d80eaf` via [#219](https://github.com/eXPerience83/shift-manager/pull/219). The [authenticated candidate run](https://github.com/eXPerience83/shift-manager/actions/runs/49362658143) passed focus, transfer, landscape logout at 667 × 375, MFA, PWA recovery and HTTPS trust checks. The optional [INF-01 workflow](https://github.com/eXPerience83/shift-manager/issues/222) is available for later blocks. Record successful exact-SHA runs and retain the workflow as optional pending its promotion criteria. [#7](https://github.com/eXPerience83/shift-manager/issues/7) tracks B01 evidence and the remaining Block B work. Physical acceptance and DEMO 1 remain pending.
+
 ## Immediate roadmap checkpoint
 
-The integrated starting point is `9b6cfc8cd057f5ccd5c426de4d3a48bbf6457fb9`
+The A01 starting point was `9b6cfc8cd057f5ccd5c426de4d3a48bbf6457fb9`
 ([A01 #186](https://github.com/eXPerience83/shift-manager/pull/186)).
 P00 #189, S01 #184 and W01 #174 were already integrated. A01's reviewed
 candidate was `a0024eb62aefea324a55dd8d3e9d2a7fa6325111`. Its four technical
