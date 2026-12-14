@@ -883,9 +883,22 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     (response) => response.url() === closeUrl && response.request().method() === "POST",
   );
   await finishAction.click();
-  assert.equal((await invalidSubmission).status(), 400);
+  const invalidResponse = await invalidSubmission;
+  if (invalidResponse.status() !== 400) {
+    smokeStage = `B03 invalid follow-up response status ${invalidResponse.status()}`;
+  }
+  assert.equal(invalidResponse.status(), 400);
+  if ((await phone.inputValue()) !== "synthetic-invalid-phone") {
+    smokeStage = "B03 invalid follow-up did not retain the phone field";
+  }
   assert.equal(await phone.inputValue(), "synthetic-invalid-phone");
+  if ((await notes.inputValue()) !== invalidNote) {
+    smokeStage = "B03 invalid follow-up did not retain Notes";
+  }
   assert.equal(await notes.inputValue(), invalidNote);
+  if (!(await phone.evaluate((field) => field === document.activeElement))) {
+    smokeStage = "B03 invalid follow-up did not focus the invalid field";
+  }
   assert(await phone.evaluate((field) => field === document.activeElement));
 
   const other = await context.newPage();
