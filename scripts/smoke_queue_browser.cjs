@@ -197,10 +197,15 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
   await page.getByLabel(/^Code:?$/).fill(code);
   await page.locator("main form").evaluate((form) => form.requestSubmit());
   smokeStage = "authentication: wait for authorized destination";
-  await page.waitForURL(
-    (url) =>
-      url.origin === origin && (url.pathname === "/" || /^\/queue\/\d+\/$/.test(url.pathname)),
-  );
+  try {
+    await page.waitForURL(
+      (url) =>
+        url.origin === origin && (url.pathname === "/" || /^\/queue\/\d+\/$/.test(url.pathname)),
+    );
+  } catch {
+    smokeStage = `authentication: unexpected destination ${new URL(page.url()).pathname}`;
+    throw new Error("Synthetic MFA did not reach an authorized destination.");
+  }
 }
 
 async function verifyPalettePreferences(page) {
