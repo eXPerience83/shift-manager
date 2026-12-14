@@ -186,12 +186,17 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
     smokeStage = "authentication: generate synthetic MFA code";
     // Start near the beginning of a TOTP period to leave time for submission.
     const age = Math.floor(Date.now() / 1000) % 30;
-    if (age >= 20) await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
+    const currentStep = Math.floor(Date.now() / 30_000);
+    if (age >= 20 || lastTotpStep.get(username) === currentStep) {
+      await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
+    }
+    const step = Math.floor(Date.now() / 30_000);
     code = execFileSync(
       process.env.SHIFT_SMOKE_PYTHON || ".venv/bin/python",
       ["-c", "import sys, pyotp; print(pyotp.TOTP(sys.stdin.read().strip()).now())"],
       { input: seed, encoding: "utf8" },
     ).trim();
+    lastTotpStep.set(username, step);
   }
   smokeStage = "authentication: submit MFA challenge";
   await page.getByLabel(/^Code:?$/).fill(code);
@@ -1030,6 +1035,7 @@ async function verifyContactDate(page, queueUrl) {
 }
 
 let smokeStage = "configuration";
+const lastTotpStep = new Map();
 
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
