@@ -1,10 +1,10 @@
 {% load i18n l10n tz %}
 {# Bump the version when snapshot changes need a new shell; older shells reload on mismatch. #}
-<div data-queue-snapshot="{{ user.pk|unlocalize }}:5"
+<div data-queue-snapshot="{{ user.pk|unlocalize }}:6"
      data-shell-agent="{{ shell_agent|yesno:'yes,no' }}"
      data-shell-agenda="{{ shell_agenda_visible|yesno:'yes,no' }}"
      data-shell-pending="{{ shell_pending_visible|yesno:'yes,no' }}"
-     data-manage-staff="{{ can_manage_staff|yesno:'yes,no' }}"
+     data-shell-state="{{ shell_navigation_state }}"
      data-csrf-token="{{ csrf_token }}">
   <div class="queue-overview" data-queue-region>
     {% if can_create and categories %}

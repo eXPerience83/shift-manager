@@ -231,6 +231,48 @@ async function refreshQueue(page) {
   });
 }
 
+async function verifyNavigationRefresh(page, queueUrl) {
+  const snapshotPath = new URL("snapshot/", queueUrl).pathname;
+  let mainFrameNavigations = 0;
+  const countNavigation = (frame) => {
+    if (frame === page.mainFrame()) mainFrameNavigations += 1;
+  };
+  page.on("framenavigated", countNavigation);
+  try {
+    const stablePoll = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === snapshotPath,
+      { timeout: 5000 },
+    );
+    await refreshQueue(page);
+    await stablePoll;
+    await page.waitForTimeout(100);
+    assert.equal(
+      mainFrameNavigations,
+      0,
+      "An unchanged navigation scope must not reload the queue",
+    );
+
+    await page.route(`**${snapshotPath}*`, async (route) => {
+      const response = await route.fetch();
+      const originalBody = await response.text();
+      const body = originalBody.replace(
+        /data-shell-state="[a-f0-9]{64}"/,
+        'data-shell-state="changed-synthetic-scope"',
+      );
+      assert.notEqual(body, originalBody, "Snapshot should expose the shell state marker");
+      await route.fulfill({ response, body });
+    });
+    const reload = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame());
+    await refreshQueue(page);
+    await reload;
+    assert.equal(page.url(), queueUrl);
+    await page.unroute(`**${snapshotPath}*`);
+  } finally {
+    page.off("framenavigated", countNavigation);
+    await page.unroute(`**${snapshotPath}*`);
+  }
+}
+
 async function createTicket(page) {
   const reason = page.getByLabel("Reason for the visit", { exact: true });
   await reason.selectOption({ index: 1 });
@@ -704,6 +746,7 @@ async function smoke() {
     assert.equal((await page.locator(".active-store-name").textContent()).trim(), location);
     const queueUrl = page.url();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
+    await verifyNavigationRefresh(page, queueUrl);
     await verifyPalettePreferences(page);
     const navigation = page.getByRole("navigation", { name: "Main navigation" });
     for (const [width, height] of [

@@ -246,13 +246,10 @@ if (connection) {
       if (!next) throw new Error("Missing queue snapshot");
       if (
         next.dataset.queueSnapshot !== snapshot.dataset.queueSnapshot ||
-        next.dataset.shellAgent !== snapshot.dataset.shellAgent ||
-        next.dataset.shellAgenda !== snapshot.dataset.shellAgenda ||
-        next.dataset.shellPending !== snapshot.dataset.shellPending ||
-        next.dataset.manageStaff !== snapshot.dataset.manageStaff ||
+        next.dataset.shellState !== snapshot.dataset.shellState ||
         response.headers.get("Content-Language") !== document.documentElement.lang
       ) {
-        // Reload the shell when identity, navigation permissions or language change.
+        // Reload when identity, navigation, scope, user-menu or language state changes.
         reloadQueue();
         return;
       }

@@ -1,5 +1,6 @@
 """Public shell and its explicitly published local assets."""
 
+import json
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -143,17 +144,34 @@ def navigation(request):
                 "▣",
                 active=route in {"platform-organizations", "platform-stores"},
             )
+    choose_scope = (
+        len(locations) > 1 or user.is_superuser or (agent and role.LOCATION_ADMIN in roles)
+    )
+    has_stores = bool(locations)
+    team_link = role.LOCATION_ADMIN in roles
+    navigation_state = {
+        # Snapshot and full-page routes differ in their active-link marker, so
+        # compare the rendered destinations but not route-specific current state.
+        "links": [(link["href"], link["label"], link["icon"]) for link in links],
+        # These values drive the scope selector, user-menu destinations and palette.
+        "store": (store.pk, store.name) if store else None,
+        "scope": (choose_scope, has_stores),
+        "menu": (agent, team_link, user.is_superuser, user.get_username()),
+        "palette": store.organization.appearance_palette if store else None,
+    }
+    refresh_state = sha256(
+        json.dumps(navigation_state, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     return {
         "shell_links": links,
         "shell_store": store if operational else None,
         "shell_agent": agent,
         "shell_agenda_visible": show_agenda,
         "shell_pending_visible": show_pending,
-        "shell_choose_scope": len(locations) > 1
-        or user.is_superuser
-        or (agent and role.LOCATION_ADMIN in roles),
-        "shell_has_stores": bool(locations),
-        "shell_team_link": role.LOCATION_ADMIN in roles,
+        "shell_choose_scope": choose_scope,
+        "shell_has_stores": has_stores,
+        "shell_team_link": team_link,
+        "shell_navigation_state": refresh_state,
     }
 
 

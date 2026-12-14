@@ -306,7 +306,7 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:5"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:6"' in response.text
     assert 'data-shell-agent="yes"' in response.text
     assert 'data-shell-agenda="yes"' in response.text
     assert 'data-shell-pending="yes"' in response.text
@@ -352,6 +352,48 @@ def test_snapshot_tracks_navigation_visibility_when_field_policy_changes(signed_
     organization.hidden_visit_fields = []
     organization.save(update_fields=["hidden_visit_fields"])
     assert visible_links() == (True, True)
+
+
+@pytest.mark.django_db
+def test_snapshot_state_tracks_scope_and_menu_grant_changes(signed_agent):
+    client, actor = signed_agent
+    organization = Organization.objects.create(name="Synthetic scope organization")
+    store = Location.objects.create(organization=organization, name="Synthetic active store")
+    other = Location.objects.create(organization=organization, name="Synthetic other store")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/snapshot/"
+
+    def current_state():
+        response = client.get(path, secure=True)
+        assert response.status_code == 200
+        return (
+            response.text.split('data-shell-state="', 1)[1].split('"', 1)[0],
+            response.context["shell_choose_scope"],
+            response.context["shell_team_link"],
+        )
+
+    original = current_state()
+    assert current_state() == original
+
+    other_grant = LocationGrant.objects.create(
+        user=actor, location=other, role=LocationGrant.Role.COORDINATOR
+    )
+    scoped = current_state()
+    assert scoped[0] != original[0]
+    assert scoped[1]
+    assert not scoped[2]
+    other_grant.delete()
+    assert current_state() == original
+
+    menu_grant = LocationGrant.objects.create(
+        user=actor, location=store, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    menu = current_state()
+    assert menu[0] != original[0]
+    assert menu[1]
+    assert menu[2]
+    menu_grant.delete()
+    assert current_state() == original
 
 
 @pytest.mark.django_db
