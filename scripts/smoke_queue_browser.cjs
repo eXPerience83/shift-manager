@@ -655,6 +655,8 @@ async function verifyContactDate(page, queueUrl) {
   await page.waitForURL(queueUrl);
 }
 
+let smokeStage = "configuration";
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -665,6 +667,7 @@ async function smoke() {
     Number.isInteger(stores) && stores >= 1 && stores <= 34,
     "Invalid synthetic location count.",
   );
+  smokeStage = "Chromium launch";
   const browser = await chromium.launch({
     chromiumSandbox: process.env.SHIFT_SMOKE_CHROMIUM_SANDBOX === "1",
   });
@@ -693,7 +696,9 @@ async function smoke() {
     );
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
     const page = await context.newPage();
+    smokeStage = "password and TOTP";
     await signIn(page, url.origin, { username, password, seed });
+    smokeStage = "common queue and PWA";
     await page.getByRole("link", { name: "Open the queue" }).click();
     await page
       .locator(".store-card")
@@ -737,6 +742,7 @@ async function smoke() {
     assert.equal(recovered.status(), 200);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
 
+    smokeStage = regression || "logout";
     if (regression === "focus") await verifyFocusedQueue(browser, page, queueUrl, username);
     if (regression === "lifecycle") await verifyQueueLifecycle(page, queueUrl);
     if (regression === "transfer") await verifyTransfer(browser, page, queueUrl);
@@ -788,6 +794,6 @@ async function smoke() {
 
 smoke().catch(() => {
   // Avoid logging selectors, form input or browser state containing credentials.
-  console.error("Synthetic browser smoke failed. Inspect the authorized test instance privately.");
+  console.error(`Synthetic browser smoke failed at ${smokeStage}.`);
   process.exitCode = 1;
 });

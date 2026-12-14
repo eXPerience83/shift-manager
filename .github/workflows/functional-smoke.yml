@@ -17,7 +17,7 @@ concurrency:
 jobs:
   browser:
     name: Browser smoke (${{ matrix.profile }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
