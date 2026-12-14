@@ -301,6 +301,11 @@
       },
       "notice_sha256": {
         "LICENSE": "2597d854122b77ddc71971564ca2350a37608575ce324adc5650a2b2051c8f18"
+      },
+      "reviewed_notice_refreshes": {
+        "0.17.7": {
+          "LICENSE": "f8cefa12192e013795946d1156753043cf70aeaf21995c2e0679e6abb7bed54e"
+        }
       }
     },
     {
