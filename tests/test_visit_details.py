@@ -358,7 +358,7 @@ def test_active_visit_form_offers_one_finish_and_transfer_keeps_unsaved_details_
     current = ticket.interactions.get(ended_at__isnull=True)
     assert interaction.transferred and current.agent_id == colleague.pk
     assert not VisitDetails.objects.filter(entry=ticket).exists()
-    assert client.get(path, secure=True).status_code == 404
+    assert client.get(path, secure=True).status_code == 409
 
 
 @pytest.mark.django_db
