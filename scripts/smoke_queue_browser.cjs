@@ -234,7 +234,7 @@ async function createTicket(page) {
 }
 
 async function finishVisit(page) {
-  const reason = page.getByLabel("Service reason", { exact: true });
+  const reason = page.getByLabel(/^Service reason:?$/);
   if (!(await reason.inputValue())) await reason.selectOption({ index: 1 });
   await page.getByRole("button", { name: "Finish", exact: true }).click();
 }
@@ -655,6 +655,8 @@ async function verifyContactDate(page, queueUrl) {
   await page.waitForURL(queueUrl);
 }
 
+let smokeStage = "configuration";
+
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
   assert.equal(url.protocol, "https:", "Use the approved HTTPS test origin.");
@@ -665,8 +667,18 @@ async function smoke() {
     Number.isInteger(stores) && stores >= 1 && stores <= 34,
     "Invalid synthetic location count.",
   );
-  const browser = await chromium.launch();
+  smokeStage = "Chromium launch";
+  const browser = await chromium.launch({
+    chromiumSandbox: process.env.SHIFT_SMOKE_CHROMIUM_SANDBOX === "1",
+  });
   try {
+    if (process.argv.includes("--reject-untrusted")) {
+      smokeStage = "untrusted certificate rejection";
+      const page = await browser.newPage();
+      await assert.rejects(() => page.goto(url.origin), /net::ERR_CERT_AUTHORITY_INVALID/);
+      console.log("Chromium rejected the untrusted synthetic HTTPS certificate.");
+      return;
+    }
     if (rounds) {
       await measureStores(browser, url.origin, rounds, stores);
       return;
@@ -691,32 +703,42 @@ async function smoke() {
     );
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
     const page = await context.newPage();
+    smokeStage = "password and TOTP";
     await signIn(page, url.origin, { username, password, seed });
+    smokeStage = "store selection";
     await page.getByRole("link", { name: "Open the queue" }).click();
     await page
       .locator(".store-card")
       .filter({ has: page.getByText(location, { exact: true }) })
       .click();
+    smokeStage = "empty queue";
     const queueUrl = page.url();
     await page.getByText("No active tickets.", { exact: true }).waitFor();
+    smokeStage = "palette preferences";
     await verifyPalettePreferences(page);
 
+    smokeStage = "ticket lifecycle";
     const createButton = page.getByRole("button", { name: "Create ticket" });
     const createBounds = await createButton.boundingBox();
     assert(
       createBounds && createBounds.y >= 0 && createBounds.y + createBounds.height <= 800,
       "Create ticket must fit inside the initial 360 × 800 mobile viewport",
     );
+    smokeStage = "ticket creation";
     await createTicket(page);
     assert.equal(await page.getByLabel("Reason for the visit", { exact: true }).inputValue(), "");
+    smokeStage = "waiting ticket";
     await page.getByText("Waiting", { exact: true }).waitFor();
+    smokeStage = "FIFO claim and return";
     await page.getByRole("button", { name: "Call next" }).click();
     await returnToQueueAfterClaim(page);
-    await page.getByText("In service", { exact: true }).waitFor();
+    smokeStage = "active ticket and finish";
+    await page.locator(".my-service").getByText("In service", { exact: true }).waitFor();
     await resumeAndFinish(page);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+    smokeStage = "PWA and offline recovery";
     await page.waitForFunction(
       async () => Boolean((await navigator.serviceWorker.getRegistration())?.active),
       null,
@@ -735,6 +757,7 @@ async function smoke() {
     assert.equal(recovered.status(), 200);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
 
+    smokeStage = regression || "logout";
     if (regression === "focus") await verifyFocusedQueue(browser, page, queueUrl, username);
     if (regression === "lifecycle") await verifyQueueLifecycle(page, queueUrl);
     if (regression === "transfer") await verifyTransfer(browser, page, queueUrl);
@@ -748,6 +771,7 @@ async function smoke() {
         recovery: required("SHIFT_SMOKE_REAUTH_RECOVERY"),
       });
     }
+    smokeStage = "logout and cache";
     await page.goto(url.origin);
     await signOut(page);
     const redirected = await page.goto(queueUrl);
@@ -786,6 +810,6 @@ async function smoke() {
 
 smoke().catch(() => {
   // Avoid logging selectors, form input or browser state containing credentials.
-  console.error("Synthetic browser smoke failed. Inspect the authorized test instance privately.");
+  console.error(`Synthetic browser smoke failed at ${smokeStage}.`);
   process.exitCode = 1;
 });
