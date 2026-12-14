@@ -717,11 +717,15 @@ async function smoke() {
       createBounds && createBounds.y >= 0 && createBounds.y + createBounds.height <= 800,
       "Create ticket must fit inside the initial 360 × 800 mobile viewport",
     );
+    smokeStage = "ticket creation";
     await createTicket(page);
     assert.equal(await page.getByLabel("Reason for the visit", { exact: true }).inputValue(), "");
+    smokeStage = "waiting ticket";
     await page.getByText("Waiting", { exact: true }).waitFor();
+    smokeStage = "FIFO claim and return";
     await page.getByRole("button", { name: "Call next" }).click();
     await returnToQueueAfterClaim(page);
+    smokeStage = "active ticket and finish";
     await page.getByText("In service", { exact: true }).waitFor();
     await resumeAndFinish(page);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
