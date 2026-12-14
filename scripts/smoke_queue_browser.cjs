@@ -262,9 +262,13 @@ async function verifyNavigationRefresh(page, queueUrl) {
       assert.notEqual(body, originalBody, "Snapshot should expose the shell state marker");
       await route.fulfill({ response, body });
     });
-    const reload = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame());
+    const reload = page.waitForEvent("framenavigated", {
+      predicate: (frame) => frame === page.mainFrame(),
+      timeout: 10000,
+    });
     await refreshQueue(page);
     await reload;
+    await page.waitForLoadState("load", { timeout: 10000 });
     assert.equal(page.url(), queueUrl);
     await page.unroute(`**${snapshotPath}*`);
   } finally {
@@ -348,13 +352,17 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     await peer.locator(".user-menu summary").click();
     await peer.getByRole("link", { name: "Manage agents" }).click();
     await callNext.focus();
-    const reloaded = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame());
+    const reloaded = page.waitForEvent("framenavigated", {
+      predicate: (frame) => frame === page.mainFrame(),
+      timeout: 10000,
+    });
     await peer.getByRole("button", { name: `Remove ${subject} from this location` }).click();
     await peer.getByRole("button", { name: `Remove ${subject} from this location` }).waitFor({
       state: "detached",
     });
     await refreshQueue(page);
     await reloaded;
+    await page.waitForLoadState("load", { timeout: 10000 });
     await callNext.waitFor({ state: "detached", timeout: 5000 });
     await page.getByRole("button", { name: "Create ticket" }).waitFor({ state: "detached" });
     assert(await fallback.evaluate((link) => link === document.activeElement));
@@ -759,6 +767,13 @@ async function smoke() {
     await shortMenu.getByRole("button", { name: "Sign out" }).click({ trial: true });
     await shortMenu.locator("summary").click();
     const navigation = page.getByRole("navigation", { name: "Main navigation" });
+    for (const name of ["Agenda", "Pending follow-ups"]) {
+      assert.equal(
+        await navigation.getByRole("link", { name, exact: true }).count(),
+        1,
+        `The synthetic browser fixture must expose ${name}; check its follow-up field policy`,
+      );
+    }
     for (const [width, height] of [
       [320, 568],
       [360, 800],
