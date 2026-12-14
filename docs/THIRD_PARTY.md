@@ -164,10 +164,17 @@ Django 6.1.3 and 6.1.4 official AUTHORS files are retained under `third_party/no
 ### Functional browser tooling
 
 The optional functional workflow uses `playwright` and `playwright-core`
-1.66.0 (Apache-2.0) with registry integrity recorded in the npm lock. Its
-Chromium headless shell revision is selected by that locked Playwright release
-and comes from Playwright's browser distribution. Chromium includes multiple
-third-party licenses. Record the actual browser revision, upstream notices and
-runner package provenance in #222 before admitting the pilot. Review that
-evidence with subsequent Renovate updates. Neither the browser nor its
-supporting tools are shipped in the application image.
+1.66.0 (Apache-2.0) with registry integrity recorded in the npm lock. For
+Linux x86-64, the locked browser manifest selects Chrome Headless Shell
+160.0.8195.19 (revision 1259) and the installer also fetches the separate
+Playwright FFmpeg helper (revision 1013). The browser archive redirects to
+Google's Chrome for Testing distribution and contains Chromium and bundled
+third-party notices in `LICENSE.headless_shell`. The FFmpeg helper archive
+ships `COPYING.LGPLv2.1`. NSS `certutil` comes from authenticated Ubuntu
+packages (`libnss3-tools` 2:3.98-0ubuntu0.22.04.5 in the pilot).
+
+See #222 for exact archive and notice identities. Scope is ephemeral
+development and CI use. The workflow retains the upstream notices in the
+temporary installs and does not redistribute the tool archives or binaries.
+Review the evidence with subsequent Renovate updates. The production image
+only consumes the application's Python dependencies and source.
