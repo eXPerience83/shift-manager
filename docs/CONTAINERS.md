@@ -164,3 +164,35 @@ An unstamped application reports an unverified revision and channel.
 
 Verify an artifact's identity against its image digest and provenance. Edge,
 Beta and Stable publication policies remain separate.
+
+### Optional automated functional smoke
+
+The **Functional browser smoke** workflow runs focus and transfer in separate
+GitHub-hosted jobs. Each job uses an empty loopback PostgreSQL service, locked
+dependencies, an ephemeral TLS authority and synthetic passwords and TOTP.
+Use the workflow dispatch on the candidate branch after the workflow lands on
+main. The run URL identifies the source SHA and the two job results. The
+workflow is optional and its runtime evidence does not confer image admission.
+
+For an equivalent local run, use the repository's pinned Node and Python
+environments, install the locked dependencies and provide an admitted,
+disposable PostgreSQL instance on loopback. Start with an empty database named
+`shift_test` and set the existing `SHIFT_MANAGER_DB_*` variables. Provision
+`certutil` and the locked Playwright release's Chromium headless shell using
+the environment's approved tooling. Set an absolute
+`PLAYWRIGHT_BROWSERS_PATH` for that installation and run from the repository root:
+
+```sh
+PYTHONPATH=src .venv/bin/python scripts/run_functional_smoke.py focus
+```
+
+Repeat with `transfer` against a newly created empty database. The local
+operator owns teardown of the disposable PostgreSQL instance. The launcher
+removes its temporary credentials and certificate store and stops Gunicorn.
+CI destroys its own database at job teardown. Browser output is limited to
+status messages. Keep database exports, traces and authentication captures out
+of CI artifacts.
+
+The infrastructure pilot and its integration order are tracked in #222. The
+landscape logout assertion for B01 belongs to #219. Revert the infrastructure
+through a PR if needed. The workflow adds no mandatory check or product migration.

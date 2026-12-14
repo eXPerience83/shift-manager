@@ -160,3 +160,21 @@ CodeQL engine remains on hold under #9. The SAST pilot #10 is a separate impleme
 Ordinary lock updates continue to use exact installed metadata and reviewed notice hashes. If any notice bytes change, do not classify arbitrary text as harmless authorship: a name-like line with contact details can contain legal restrictions. For a reviewed version-specific refresh, record the complete notice digest set in `reviewed_notice_refreshes` in the dependency policy and preserve the original evidence. The gate selects only the exact approved version-specific alternative; the current reviewed baseline is advanced to the newest reviewed notice, and is required for subsequent ordinary updates. Older known locks may retain their exact prior digest set. The gate keeps the full metadata and notice-set checks and fails closed for altered bytes, unknown formats or unreviewed changes. This policy must be changed through a separate reviewed PR, not by a routine lock-only proposal.
 
 Django 6.1.3 and 6.1.4 official AUTHORS files are retained under `third_party/notices/django/`; upstream Git blobs `2b5d0addb252bd31fb0899c69027c4d396436c9a` and `33e9f8d802b0bbf1f6520ac5e07e50b16532a20c` match the reviewed baseline and installed candidate SHA-256 values, respectively. The exact diff adds three contributor entries, with no removal or legal prose changes. CI must also verify all remaining installed notices and metadata. No blanket AUTHORS exception and no distribution/commercial clearance. Broader automated candidate evidence collection remains tracked in #150.
+
+### Functional browser tooling
+
+The optional functional workflow uses `playwright` and `playwright-core`
+1.66.0 (Apache-2.0) with registry integrity recorded in the npm lock. For
+Linux x86-64, the locked browser manifest selects Chrome Headless Shell
+160.0.8195.19 (revision 1259) and the installer also fetches the separate
+Playwright FFmpeg helper (revision 1013). The browser archive redirects to
+Google's Chrome for Testing distribution and contains Chromium and bundled
+third-party notices in `LICENSE.headless_shell`. The FFmpeg helper archive
+ships `COPYING.LGPLv2.1`. NSS `certutil` comes from authenticated Ubuntu
+packages (`libnss3-tools` 2:3.98-0ubuntu0.22.04.5 in the pilot).
+
+See #222 for exact archive and notice identities. Scope is ephemeral
+development and CI use. The workflow retains the upstream notices in the
+temporary installs and does not redistribute the tool archives or binaries.
+Review the evidence with subsequent Renovate updates. The production image
+only consumes the application's Python dependencies and source.
