@@ -234,7 +234,7 @@ async function createTicket(page) {
 }
 
 async function finishVisit(page) {
-  const reason = page.getByLabel("Service reason", { exact: true });
+  const reason = page.getByLabel(/^Service reason:?$/);
   if (!(await reason.inputValue())) await reason.selectOption({ index: 1 });
   await page.getByRole("button", { name: "Finish", exact: true }).click();
 }
@@ -726,7 +726,7 @@ async function smoke() {
     await page.getByRole("button", { name: "Call next" }).click();
     await returnToQueueAfterClaim(page);
     smokeStage = "active ticket and finish";
-    await page.getByText("In service", { exact: true }).waitFor();
+    await page.locator(".my-service").getByText("In service", { exact: true }).waitFor();
     await resumeAndFinish(page);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
