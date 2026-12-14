@@ -186,7 +186,7 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
     smokeStage = "authentication: generate synthetic MFA code";
     // Start near the beginning of a TOTP period to leave time for submission.
     const age = Math.floor(Date.now() / 1000) % 30;
-    if (age >= 25) await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
+    if (age >= 20) await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
     code = execFileSync(
       process.env.SHIFT_SMOKE_PYTHON || ".venv/bin/python",
       ["-c", "import sys, pyotp; print(pyotp.TOTP(sys.stdin.read().strip()).now())"],
