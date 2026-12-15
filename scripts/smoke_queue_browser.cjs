@@ -329,6 +329,24 @@ async function verifyVisualMatrix(page) {
               assert.equal(await html.getAttribute("lang"), language);
               assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
             }
+            const actions =
+              language === "es"
+                ? [
+                    "Categoría",
+                    "Crear turno",
+                    "Llamar siguiente",
+                    /^Motivo de atención:?$/,
+                    "Finalizar",
+                  ]
+                : ["Category", "Create ticket", "Call next", /^Service reason:?$/, "Finish"];
+            const queueUrl = page.url();
+            await page.getByLabel(actions[0], { exact: true }).selectOption({ index: 1 });
+            await page.getByRole("button", { name: actions[1], exact: true }).click();
+            await page.getByRole("button", { name: actions[2], exact: true }).click();
+            const reason = page.getByLabel(actions[3]);
+            if (!(await reason.inputValue())) await reason.selectOption({ index: 1 });
+            await page.getByRole("button", { name: actions[4], exact: true }).click();
+            await page.waitForURL(queueUrl);
             await summary.click();
           }
         }
@@ -342,6 +360,64 @@ async function verifyVisualMatrix(page) {
   await page.setViewportSize(viewport);
   assert.equal(samples, 72);
   console.log("B05: 72 authenticated queue appearance configurations passed.");
+}
+
+async function verifyAdministrativeSurfaces(browser, queueUrl) {
+  const origin = new URL(queueUrl).origin;
+  for (const role of ["STORE_ADMIN", "COORDINATOR", "PLATFORM"]) {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await signIn(page, origin, {
+        username: required(`SHIFT_SMOKE_${role}_USERNAME`),
+        password: required(`SHIFT_SMOKE_${role}_PASSWORD`),
+        seed: required(`SHIFT_SMOKE_${role}_TOTP_SEED`),
+      });
+      const nav = page.locator(".sidebar nav");
+      const follow = async (container, name) => {
+        await container.getByRole("link", { name, exact: true }).click();
+        await page.locator("main h1").waitFor();
+        for (const [width, height] of [
+          [1440, 900],
+          [390, 844],
+          [320, 568],
+        ]) {
+          await page.setViewportSize({ width, height });
+          assert(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            `${role}: ${new URL(page.url()).pathname} at ${width} CSS px`,
+          );
+        }
+      };
+      smokeStage = `B05 authenticated ${role} surfaces`;
+      if (role === "PLATFORM") {
+        await follow(nav, "Organizations");
+        await page.locator("main .store-card").first().click();
+        await page.getByRole("heading", { name: "Organization stores" }).waitFor();
+        await follow(page.locator("main"), "Organization appearance");
+        assert([403, 404].includes((await page.goto(queueUrl)).status()));
+      } else {
+        await follow(nav, "Stores");
+        const stores = page.locator("main .store-card");
+        assert.equal(await stores.count(), role === "COORDINATOR" ? 2 : 1);
+        await stores.filter({ hasText: required("SHIFT_SMOKE_LOCATION") }).click();
+        if (role === "STORE_ADMIN") {
+          await follow(nav, "Manage agents");
+          await follow(nav, "Agenda");
+        } else {
+          assert.equal(await nav.getByRole("link", { name: "Manage agents" }).count(), 0);
+          const staffUrl = new URL("staff/", queueUrl);
+          assert([403, 404].includes((await page.request.get(staffUrl.href)).status()));
+        }
+        await follow(nav, "Reports");
+        assert(
+          [403, 404].includes((await page.goto(new URL("/organizations/", origin).href)).status()),
+        );
+      }
+    } finally {
+      await page.context().close();
+    }
+  }
+  console.log("B05: authenticated store, coordinator and platform surfaces passed.");
 }
 
 async function verifyUnavailableAppearanceStorage(page, queueUrl) {
@@ -1319,6 +1395,7 @@ async function smoke() {
       smokeStage = "B05 queue appearance matrix";
       await verifyVisualMatrix(page);
       await verifyUnavailableAppearanceStorage(page, queueUrl);
+      await verifyAdministrativeSurfaces(browser, queueUrl);
     }
     await page.setViewportSize({ width: 667, height: 375 });
     const shortMenu = page.locator(".user-menu");

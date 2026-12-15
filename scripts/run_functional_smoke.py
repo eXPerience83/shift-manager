@@ -87,9 +87,21 @@ def seed(profile):
     call_command("migrate", interactive=False, verbosity=0)
     credentials = {}
     users = []
-    for prefix, username in (("", "synthetic-main"), ("PEER_", "synthetic-peer")):
+    accounts = [("", "synthetic-main"), ("PEER_", "synthetic-peer")]
+    if profile == "focus":
+        accounts += [
+            ("STORE_ADMIN_", "synthetic-store-admin"),
+            ("COORDINATOR_", "synthetic-coordinator"),
+            ("PLATFORM_", "synthetic-platform-admin"),
+        ]
+    for prefix, username in accounts:
         password = secrets.token_urlsafe(24)
-        user = User.objects.create_user(username=username, password=password)
+        user = User.objects.create_user(
+            username=username,
+            password=password,
+            is_staff=prefix == "PLATFORM_",
+            is_superuser=prefix == "PLATFORM_",
+        )
         users.append(user)
         seed_value, _ = enroll(user)
         credentials.update(
@@ -108,7 +120,18 @@ def seed(profile):
             organization=location.organization,
             name="Synthetic consultation with an extended category description for tablet layout",
         )
-        grants.extend([(users[0], roles.COORDINATOR), (users[1], roles.LOCATION_ADMIN)])
+        grants.extend(
+            [
+                (users[0], roles.COORDINATOR),
+                (users[1], roles.LOCATION_ADMIN),
+                (users[2], roles.LOCATION_ADMIN),
+                (users[3], roles.COORDINATOR),
+            ]
+        )
+        other_location = Location.objects.create(
+            name="Synthetic Store 02", organization=location.organization
+        )
+        LocationGrant.objects.create(user=users[3], location=other_location, role=roles.COORDINATOR)
     else:
         grants.append((users[0], roles.LOCATION_ADMIN))
     for user, role in grants:
