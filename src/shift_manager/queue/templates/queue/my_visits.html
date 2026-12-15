@@ -1,10 +1,10 @@
 {% extends "shell.html" %}
 {% load i18n l10n tz %}
-{% block title %}{% if pending %}{% translate "Pending follow-ups" %}{% else %}{% translate "Reports" %} · {% translate "History" %}{% endif %} · Shift Manager{% endblock %}
+{% block title %}{% if pending %}{% translate "Pending follow-ups" context "primary navigation" %}{% else %}{% translate "Reports" %} · {% translate "History" %}{% endif %} · Shift Manager{% endblock %}
 {% block content %}
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>
-  <h1>{% if pending %}{% translate "Pending follow-ups" %} · {{ page.paginator.count }}{% else %}{% translate "Reports" %}{% endif %}</h1>
+  <h1>{% if pending %}{% translate "Pending follow-ups" context "primary navigation" %} · {{ page.paginator.count }}{% else %}{% translate "Reports" %}{% endif %}</h1>
   {% if not pending %}{% include 'queue/report_navigation.html' with can_serve=True history=True %}{% endif %}
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
   {% if show_follow_up %}
