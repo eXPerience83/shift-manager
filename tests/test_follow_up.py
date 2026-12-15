@@ -426,6 +426,35 @@ def test_follow_up_return_is_canonical_and_preserves_day_period_and_page(scenari
     assert client.get(from_agenda, secure=True).status_code == 403
 
 
+@pytest.mark.django_db
+def test_clearing_contact_date_returns_existing_follow_up_to_unscheduled(scenario, monkeypatch):
+    store, _, actor, _ = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    entry, final = saved_follow_up(store, actor, now, follow_up=True, next_contact=now.date())
+    detail = reverse("my-visit", args=[store.pk, final.pk])
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    visits = reverse("my-visits", args=[store.pk])
+    record = VisitDetails.objects.filter(entry=entry)
+    before = record.values().get()
+    day = now.date().isoformat()
+    assert client.get(agenda, {"day": day}, secure=True).context["day_total"] == 1
+
+    cleared = client.post(
+        detail + f"?origin=agenda&day={day}",
+        {"action": "reschedule", "next_contact": ""},
+        secure=True,
+    )
+
+    assert cleared.status_code == 302
+    assert cleared.url == f"{agenda}?day={day}"
+    assert record.values().get() == {**before, "next_contact": None}
+    assert client.get(agenda, {"day": day}, secure=True).context["day_total"] == 0
+    pending = client.get(visits, {"pending": "1", "period": "unscheduled"}, secure=True)
+    assert final in pending.context["page"].object_list
+
+
 @pytest.mark.django_db(transaction=True)
 def test_pending_and_reports_keep_export_on_history_only(scenario, monkeypatch):
     store, _, actor, _ = scenario
