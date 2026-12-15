@@ -517,10 +517,12 @@ async function createTicket(page) {
   await page.getByRole("button", { name: "Create ticket", exact: true }).click();
 }
 
-async function finishVisit(page) {
+async function finishVisit(page, waitForClose = true) {
+  const original = page.url();
   const reason = page.getByLabel(/^Service reason:?$/);
   if (!(await reason.inputValue())) await reason.selectOption({ index: 1 });
   await page.getByRole("button", { name: "Finish", exact: true }).click();
+  if (waitForClose) await page.waitForURL((url) => url.href !== original);
 }
 
 async function resumeAndFinish(page, name = /^Resume ticket /) {
@@ -1147,13 +1149,38 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await phone.fill("synthetic-invalid-phone");
   smokeStage = "B03 enter follow-up note";
   await notes.fill(invalidNote);
-  smokeStage = "B03 submit invalid follow-up";
+  smokeStage = "B07 prevent editing while the Finish response is held";
+  const validationNetwork = await context.newCDPSession(page);
+  await validationNetwork.send("Fetch.enable", {
+    patterns: [{ urlPattern: closeUrl, requestStage: "Response" }],
+  });
+  const heldValidation = new Promise((resolve) =>
+    validationNetwork.once("Fetch.requestPaused", resolve),
+  );
   const invalidSubmission = page.waitForResponse(
     (response) => response.url() === closeUrl && response.request().method() === "POST",
   );
-  await phone.press("Enter");
-  smokeStage = "B03 wait for invalid follow-up response";
+  let editedWhilePending;
+  try {
+    const [paused] = await Promise.all([heldValidation, phone.press("Enter")]);
+    assert.equal(paused.request.method, "POST");
+    assert.equal(paused.responseStatusCode, 400);
+    await notes.evaluate((field) => field.focus());
+    await page.keyboard.insertText(" synthetic late edit");
+    await page.getByRole("status").filter({ hasText: "Processing visit. Please wait." }).waitFor();
+    assert(await notes.isDisabled());
+    assert(await finishAction.isDisabled());
+    assert(await page.getByRole("button", { name: "Transfer", exact: true }).isDisabled());
+    editedWhilePending = (await notes.inputValue()) !== invalidNote;
+    console.log(
+      `B07 held Finish response: late editing ${editedWhilePending ? "possible" : "blocked"}.`,
+    );
+    await validationNetwork.send("Fetch.continueResponse", { requestId: paused.requestId });
+  } finally {
+    await validationNetwork.detach();
+  }
   const invalidResponse = await invalidSubmission;
+  assert.equal(editedWhilePending, false, "A pending Finish must suppress late edits.");
   if (invalidResponse.status() !== 400) {
     smokeStage = `B03 invalid follow-up response status ${invalidResponse.status()}`;
   }
@@ -1166,10 +1193,10 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     smokeStage = "B03 invalid follow-up did not retain Notes";
   }
   assert.equal(await notes.inputValue(), invalidNote);
-  if (!(await phone.evaluate((field) => field === document.activeElement))) {
-    smokeStage = "B03 invalid follow-up did not focus the invalid field";
-  }
-  assert(await phone.evaluate((field) => field === document.activeElement));
+  await page.waitForFunction(() => document.activeElement?.id === "id_phone");
+  assert(await phone.evaluate((field) => field.getAttribute("aria-invalid") === "true"));
+  assert(await notes.isEnabled());
+  assert(await finishAction.isEnabled());
 
   const other = await context.newPage();
   let peer;
@@ -1188,7 +1215,74 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     await page.getByLabel("Next contact date").fill("");
     await page.getByLabel("Follow-up pending").uncheck();
     await phone.fill("");
-    await notes.fill("");
+    const recoveredDraft = "Synthetic pre-receipt draft";
+    await notes.fill(recoveredDraft);
+    const ticket = (await page.locator(".active-turn").textContent()).trim();
+    const historyUrl = new URL("visits/", queueUrl).href;
+    const history = await context.newPage();
+    await history.goto(historyUrl);
+    const completed = history.getByRole("link", { name: ticket, exact: true });
+    assert.equal(await completed.count(), 0);
+
+    smokeStage = "B07 pre-receipt interruption and double Finish";
+    let posts = 0;
+    let disconnected = true;
+    const abortFirst = async (route) => {
+      if (route.request().method() === "HEAD") {
+        if (disconnected) await route.abort("internetdisconnected");
+        else {
+          assert(await notes.isDisabled());
+          assert(await finishAction.isDisabled());
+          await notes.evaluate((field) => field.focus());
+          await page.keyboard.insertText(" synthetic late edit");
+          assert.equal(await notes.inputValue(), recoveredDraft);
+          await route.fallback();
+        }
+        return;
+      }
+      posts += 1;
+      assert.equal(new URLSearchParams(route.request().postData()).get("notes"), recoveredDraft);
+      await page.evaluate(() => {
+        const form = document.querySelector("[data-visit-form]");
+        form.requestSubmit(form.querySelector('[value="finish"]'));
+      });
+      await route.abort("internetdisconnected");
+    };
+    await page.route(closeUrl, abortFirst);
+    await finishVisit(page, false);
+    await page.getByText("The result could not be verified.", { exact: false }).waitFor();
+    assert.equal(await notes.inputValue(), recoveredDraft);
+    disconnected = false;
+    await finishVisit(page, false);
+    await page
+      .getByText("The visit is still active. Your draft was kept.", { exact: false })
+      .waitFor();
+    assert.equal(posts, 1);
+    assert.equal(page.url(), closeUrl);
+    assert.equal(await notes.inputValue(), recoveredDraft);
+    assert.equal(
+      await page.evaluate(
+        (draft) =>
+          [localStorage, sessionStorage].some((storage) =>
+            Object.values(storage).some((value) => value.includes(draft)),
+          ),
+        recoveredDraft,
+      ),
+      false,
+    );
+    await history.reload();
+    assert.equal(await completed.count(), 0);
+    assert(await notes.isEnabled());
+    assert(await finishAction.isEnabled());
+    const warnOnExit = page.waitForEvent("dialog").then(async (dialog) => {
+      assert.equal(dialog.type(), "beforeunload");
+      await dialog.dismiss();
+    });
+    await Promise.all([warnOnExit, page.getByRole("link", { name: "Back to queue" }).click()]);
+    assert.equal(await notes.inputValue(), recoveredDraft);
+    await page.unroute(closeUrl, abortFirst);
+    console.log("B07 retained the in-page draft and prevented a second POST before manual retry.");
+
     const stale = await other
       .locator("[data-visit-form]")
       .evaluate((form) => [...new FormData(form)]);
@@ -1202,7 +1296,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
         network.once("Fetch.requestPaused", async ({ request, requestId, responseStatusCode }) => {
           try {
             assert.equal(request.method, "POST");
-            assert.equal(responseStatusCode, 302);
+            assert.equal(responseStatusCode, 204);
             await network.send("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" });
             resolve();
           } catch (error) {
@@ -1210,12 +1304,17 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
           }
         });
       });
-      await Promise.all([finishVisit(page), lostResponse]);
+      await Promise.all([finishVisit(page, false), lostResponse]);
     } finally {
       await network.detach();
     }
-    await page.goto(queueUrl);
+    await page.waitForURL(queueUrl);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
+    await history.reload();
+    assert.equal(await completed.count(), 1);
+    await completed.click();
+    await history.getByText(recoveredDraft, { exact: true }).waitFor();
+    await history.close();
 
     const result = await other.evaluate(async (fields) => {
       const response = await fetch(window.location.href, {
@@ -1225,6 +1324,10 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
       return response.status;
     }, stale);
     assert.equal(result, 409);
+    await other.getByLabel("Notes").fill("Synthetic stale draft");
+    await finishVisit(other, false);
+    await other.getByText("This form is out of date.", { exact: false }).waitFor();
+    assert.equal(await other.locator("[data-visit-form]").count(), 0);
     console.log("B07 recovered the committed Finish from the queue and rejected stale replay.");
   } finally {
     await other.close();
@@ -1268,6 +1371,35 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   assert.equal(await peer.locator("#id_email").inputValue(), "");
   await finishVisit(peer);
   await peer.close();
+
+  smokeStage = "B07 session lost during uncertain Finish";
+  await createTicket(page);
+  await page.getByRole("button", { name: "Call next" }).click();
+  const expiredVisit = page.url();
+  await page.getByLabel("Notes").fill("Synthetic expired session draft");
+  await page.route(expiredVisit, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    await context.clearCookies({ name: "sessionid" });
+    await route.abort("internetdisconnected");
+  });
+  await finishVisit(page, false);
+  await page.waitForURL((url) => url.pathname === "/sign-in/");
+  assert.equal(await page.locator("[data-visit-form]").count(), 0);
+  await page.unroute(expiredVisit);
+  await signIn(page, new URL(queueUrl).origin, {
+    username: required("SHIFT_SMOKE_USERNAME"),
+    password: required("SHIFT_SMOKE_PASSWORD"),
+    seed: required("SHIFT_SMOKE_TOTP_SEED"),
+  });
+  await page.goto(queueUrl);
+  await page.getByRole("link", { name: /^Resume ticket / }).click();
+  assert.equal(page.url(), expiredVisit);
+  assert.equal(await page.getByLabel("Notes").inputValue(), "");
+  await finishVisit(page);
+  console.log("B07 discarded the draft after session loss and kept the active visit recoverable.");
 }
 
 async function verifyFollowUpNavigation(page, queueUrl) {

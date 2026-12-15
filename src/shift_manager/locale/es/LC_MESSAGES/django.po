@@ -1152,3 +1152,12 @@ msgstr "Este formulario está desactualizado. Vuelve a abrir la atención activa
 #, python-format
 msgid "Reassign %(username)s"
 msgstr "Reasignar a %(username)s"
+
+msgid "The result could not be verified. Reconnect and select Finish to check the visit."
+msgstr "No se pudo comprobar el resultado. Vuelve a conectarte y pulsa Finalizar para comprobar la atención."
+
+msgid "The visit is still active. Your draft was kept. Select Finish to try again."
+msgstr "La atención sigue activa y el borrador se ha conservado. Pulsa Finalizar para volver a intentarlo."
+
+msgid "Processing visit. Please wait."
+msgstr "Procesando la atención. Espera un momento."

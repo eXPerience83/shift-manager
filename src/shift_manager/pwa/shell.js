@@ -401,6 +401,8 @@ if (connection) {
 const visitForm = document.querySelector("[data-visit-form]");
 if (visitForm) {
   let submitting = false;
+  let checking = false;
+  const finishStatus = visitForm.querySelector("[data-finish-status]");
   const agentFrame = visitForm.closest(".agent-frame");
   visitForm.addEventListener("focusin", (event) => {
     // Keep the action bar stationary when a pointer first focuses a submit button.
@@ -420,14 +422,120 @@ if (visitForm) {
     event.returnValue = "";
   };
   const draftChanged = () => {
-    if (submitting) return;
     window.addEventListener("beforeunload", warnBeforeLeaving);
   };
   visitForm.addEventListener("input", draftChanged);
   visitForm.addEventListener("change", draftChanged);
   if (visitForm.hasAttribute("data-returned-draft")) draftChanged();
-  visitForm.addEventListener("submit", (event) => {
-    if (submitting) {
+  const finishRequest = (method, body) =>
+    fetch(window.location.href, {
+      method,
+      body,
+      headers: { "X-Visit-Completion": "1" },
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout?.(15000),
+    });
+  const clearDraft = () => {
+    window.removeEventListener("beforeunload", warnBeforeLeaving);
+    visitForm.remove();
+  };
+  const leaveVisit = () => {
+    clearDraft();
+    window.location.replace(document.querySelector("[data-visit-queue]").href);
+  };
+  const lostAccess = (response) =>
+    response.type === "opaqueredirect" || [401, 403, 404].includes(response.status);
+  const announceFinish = (message) => {
+    finishStatus.textContent = message;
+    finishStatus.hidden = false;
+    finishStatus.focus();
+  };
+  const showFinishConflict = () => {
+    visitForm.before(finishStatus);
+    clearDraft();
+    announceFinish(finishStatus.dataset.conflict);
+  };
+  const showFinishErrors = (form) => {
+    for (const errors of visitForm.querySelectorAll(".errorlist")) errors.remove();
+    for (const errors of form.querySelectorAll(".errorlist")) {
+      const field = errors.closest(".form-field")?.querySelector("[name]");
+      const target = field && visitForm.elements.namedItem(field.name)?.closest(".form-field");
+      (target || finishStatus.parentElement).prepend(errors);
+    }
+    for (const field of visitForm.querySelectorAll(".visit-fields [name]")) {
+      const returned = form.elements.namedItem(field.name);
+      if (!returned) continue;
+      for (const attribute of ["aria-invalid", "aria-describedby"]) {
+        let value = returned.getAttribute(attribute);
+        if (attribute === "aria-describedby" && field.name === "notes" && noteCounter) {
+          value = [value, noteCounter.id].filter(Boolean).join(" ");
+        }
+        if (value === null) field.removeAttribute(attribute);
+        else field.setAttribute(attribute, value);
+      }
+    }
+    const invalid = visitForm.querySelector('[aria-invalid="true"]');
+    const error = visitForm.querySelector(".errorlist");
+    if (!invalid && error) error.tabIndex = -1;
+    return invalid || error;
+  };
+  const checkFinish = async () => {
+    checking = true;
+    try {
+      const response = await finishRequest("HEAD");
+      const revision = response.headers.get("X-Visit-Revision");
+      if (lostAccess(response) || response.status === 409) {
+        leaveVisit();
+      } else if (
+        response.status === 204 &&
+        revision &&
+        revision !== visitForm.elements.revision.value
+      ) {
+        showFinishConflict();
+      } else if (response.status === 204 && revision) {
+        checking = false;
+        announceFinish(finishStatus.dataset.retry);
+      } else {
+        announceFinish(finishStatus.dataset.check);
+      }
+    } catch {
+      announceFinish(finishStatus.dataset.check);
+    }
+  };
+  const finish = async (fields) => {
+    try {
+      fields.set("action", "finish");
+      const response = await finishRequest("POST", fields);
+      if (
+        lostAccess(response) ||
+        (response.status === 204 && response.headers.get("X-Visit-Completion") === "finished")
+      ) {
+        leaveVisit();
+        return;
+      }
+      if (response.status === 409) {
+        showFinishConflict();
+        return;
+      }
+      if (response.status === 400) {
+        const returned = new DOMParser()
+          .parseFromString(await response.text(), "text/html")
+          .querySelector("[data-visit-form][data-returned-draft]");
+        if (returned) {
+          finishStatus.hidden = true;
+          return showFinishErrors(returned);
+        }
+      }
+    } catch {
+      // The server might already have committed the close. Check before allowing another POST.
+    }
+    await checkFinish();
+    return null;
+  };
+  visitForm.addEventListener("submit", async (event) => {
+    const transfer = event.submitter?.value === "transfer";
+    if (submitting || (checking && transfer)) {
       event.preventDefault();
       return;
     }
@@ -437,7 +545,27 @@ if (visitForm) {
       return;
     }
     submitting = true;
-    window.removeEventListener("beforeunload", warnBeforeLeaving);
+    if (!finishStatus || transfer) {
+      window.removeEventListener("beforeunload", warnBeforeLeaving);
+      return;
+    }
+    event.preventDefault();
+    // Capture successful controls before disabling them, including the current CSRF and revision.
+    const fields = checking ? null : new URLSearchParams(new FormData(visitForm));
+    const controls = visitForm.querySelectorAll(
+      ':is(input:not([type="hidden"]), select, textarea, button):enabled',
+    );
+    for (const control of controls) control.disabled = true;
+    announceFinish(finishStatus.dataset.processing);
+    let errorFocus;
+    try {
+      if (checking) await checkFinish();
+      else errorFocus = await finish(fields);
+    } finally {
+      for (const control of controls) control.disabled = false;
+      submitting = false;
+    }
+    errorFocus?.focus();
   });
   window.addEventListener("pagehide", (event) => {
     if (event.persisted) document.body.hidden = true;
