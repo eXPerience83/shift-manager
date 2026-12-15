@@ -423,7 +423,7 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
                 "close-visit-details", args=[location_id, entry_id, interaction_id]
             ),
         },
-        status=400 if writing and form.errors else (status if writing else 200),
+        status=400 if writing and action == "finish" and form.errors else status,
     )
 
 

@@ -2,6 +2,7 @@
 
 import pytest
 from cryptography.fernet import Fernet
+from django.core.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError, connection
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
@@ -15,7 +16,7 @@ from shift_manager.accounts.models import Location, LocationGrant, Organization,
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.details import FIELD_LABELS, VisitForm
 from shift_manager.queue.models import ServiceCategory, VisitDetails
-from shift_manager.queue.service import transfer_service
+from shift_manager.queue.service import QueueConflict, transfer_service
 
 
 def sign_in(actor, *, age=0):
@@ -305,8 +306,10 @@ def test_active_visit_form_offers_one_finish_and_transfer_keeps_unsaved_details_
     client = sign_in(actor)
     colleague.set_password("Synthetic-sign-in-only-for-transfer-tests")
     colleague.save(update_fields=["password"])
-    sign_in(colleague)
+    recipient_client = sign_in(colleague)
     outsider = User.objects.create_user(username="synthetic-outside-agent")
+    outsider.set_password("Synthetic-outside-transfer-test")
+    outsider.save(update_fields=["password"])
     LocationGrant.objects.create(user=outsider, location=other, role=LocationGrant.Role.AGENT)
     sign_in(outsider)
     ticket = enqueue_synthetic(actor, store.pk)
@@ -347,7 +350,8 @@ def test_active_visit_form_offers_one_finish_and_transfer_keeps_unsaved_details_
             "action": "transfer",
             "revision": revision,
             "recipient": colleague.pk,
-            "category": visit_reason(store).pk,
+            "category": "",
+            "email": "invalid-email",
             "customer_name": "Fictional unsaved name",
             "notes": "Fictional unsaved note",
         },
@@ -359,6 +363,58 @@ def test_active_visit_form_offers_one_finish_and_transfer_keeps_unsaved_details_
     assert interaction.transferred and current.agent_id == colleague.pk
     assert not VisitDetails.objects.filter(entry=ticket).exists()
     assert client.get(path, secure=True).status_code == 409
+    received = recipient_client.get(
+        reverse("close-visit-details", args=[store.pk, ticket.pk, current.pk]), secure=True
+    )
+    assert received.status_code == 200
+    assert b"Fictional unsaved" not in received.content
+    assert b"invalid-email" not in received.content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("error_type", "expected_status"), [(QueueConflict, 409), (ValidationError, 400)]
+)
+def test_transfer_errors_remain_visible_without_recipients(
+    scenario, monkeypatch, error_type, expected_status
+):
+    store, _, actor, colleague = scenario
+    client = sign_in(actor)
+    colleague.set_password("Synthetic-sign-in-only-for-transfer-tests")
+    colleague.save(update_fields=["password"])
+    sign_in(colleague)
+    ticket = enqueue_synthetic(actor, store.pk)
+    interaction = start_synthetic(actor, store.pk)
+    path = reverse("close-visit-details", args=[store.pk, ticket.pk, interaction.pk])
+    revision = client.get(path, secure=True).context["revision"]
+    message = "Synthetic transfer rejection"
+
+    def reject(*args, **kwargs):
+        raise error_type(message)
+
+    data = {
+        "action": "transfer",
+        "revision": revision,
+        "recipient": colleague.pk,
+        "email": "invalid-email",
+        "notes": "Fictional correctable draft",
+    }
+    with monkeypatch.context() as patch:
+        patch.setattr("shift_manager.queue.details.transfer_service", reject)
+        response = client.post(path, data, secure=True)
+    assert response.status_code == expected_status
+    assert message.encode() in response.content
+    assert response.context["form"].errors["email"]
+    assert response.context["form"]["notes"].value() == data["notes"]
+
+    LocationGrant.objects.filter(user=colleague, location=store).delete()
+    response = client.post(path, data, secure=True)
+    assert response.status_code == 400
+    assert not response.context["transfer_available"]
+    assert response.context["transfer_form"].errors["recipient"][0] in response.content.decode()
+    assert b'value="transfer"' not in response.content
+    assert response.context["form"]["notes"].value() == data["notes"]
+    assert not VisitDetails.objects.filter(entry=ticket).exists()
 
 
 @pytest.mark.django_db

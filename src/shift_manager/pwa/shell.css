@@ -668,14 +668,14 @@ main {
     margin-top: 0.15rem;
   }
   .agent-frame {
-    --mobile-nav-space: calc(5.5rem + env(safe-area-inset-bottom, 0px));
     padding-block-end: var(--mobile-nav-space);
   }
   html:has(.agent-frame) {
-    scroll-padding-block-end: var(
-      --mobile-nav-space,
+    --mobile-nav-space: var(
+      --measured-mobile-nav-space,
       calc(5.5rem + env(safe-area-inset-bottom, 0px))
     );
+    scroll-padding-block-end: var(--mobile-nav-space);
   }
   .agent-frame .menu-panel {
     z-index: 4;
@@ -730,7 +730,7 @@ main {
   .agent-frame .visit-finish {
     flex: 1 1 100%;
   }
-  .agent-frame[data-visit-focused] {
+  html:has(.agent-frame[data-visit-focused]) {
     --mobile-nav-space: 0px;
   }
   .agent-frame[data-visit-focused] .sidebar nav {

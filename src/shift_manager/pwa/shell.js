@@ -95,8 +95,7 @@ if (agentFrame && agentNavigation) {
     const textSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const reservedSpace = Math.ceil(navigationHeight + textSize);
     const mobileNavigationSpace = `calc(${reservedSpace}px + env(safe-area-inset-bottom, 0px))`;
-    agentFrame.style.setProperty("--mobile-nav-space", mobileNavigationSpace);
-    document.documentElement.style.setProperty("--mobile-nav-space", mobileNavigationSpace);
+    document.documentElement.style.setProperty("--measured-mobile-nav-space", mobileNavigationSpace);
   };
   updateMobileNavigationSpace();
   window.addEventListener("resize", updateMobileNavigationSpace, { passive: true });

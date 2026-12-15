@@ -875,6 +875,11 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     document.querySelector(".agent-frame").hasAttribute("data-visit-focused"),
   );
   assert.equal(await navigation.evaluate((nav) => getComputedStyle(nav).visibility), "hidden");
+  assert.equal(await actionBar.evaluate((bar) => getComputedStyle(bar).bottom), "0px");
+  assert.equal(
+    await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBlockEnd),
+    "0px",
+  );
   const keyboardActionBounds = await actionBar.boundingBox();
   assert(
     keyboardActionBounds && keyboardActionBounds.y + keyboardActionBounds.height <= 390,
@@ -918,7 +923,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   const invalidSubmission = page.waitForResponse(
     (response) => response.url() === closeUrl && response.request().method() === "POST",
   );
-  await finishAction.click();
+  await phone.press("Enter");
   smokeStage = "B03 wait for invalid follow-up response";
   const invalidResponse = await invalidSubmission;
   if (invalidResponse.status() !== 400) {
@@ -977,6 +982,9 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await page.getByRole("button", { name: "Call next" }).click();
   const transferDraft = "Fictional details to discard after confirmed transfer";
   await page.getByLabel("Name or business name").fill(transferDraft);
+  const email = page.locator("#id_email");
+  await email.fill("invalid-email");
+  assert(await email.evaluate((field) => field.validity.typeMismatch));
   await page
     .getByLabel("Transfer to")
     .selectOption({ label: required("SHIFT_SMOKE_PEER_USERNAME") });
@@ -989,6 +997,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   const transferClick = transfer.click();
   await Promise.all([cancelled, transferClick]);
   assert.equal(await page.getByLabel("Name or business name").inputValue(), transferDraft);
+  assert.equal(await email.inputValue(), "invalid-email");
   assert.equal(await transfer.count(), 1);
 
   smokeStage = "B03 confirm transfer and resume with recipient";
@@ -1003,6 +1012,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await peer.goto(queueUrl);
   await peer.getByRole("link", { name: /Resume ticket/ }).click();
   assert.equal(await peer.getByLabel("Name or business name").inputValue(), "");
+  assert.equal(await peer.locator("#id_email").inputValue(), "");
   await finishVisit(peer);
   await peer.close();
 }
