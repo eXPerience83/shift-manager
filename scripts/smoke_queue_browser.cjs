@@ -1421,6 +1421,66 @@ async function smoke() {
     }
     assert.equal((await page.locator(".active-store-name").textContent()).trim(), location);
     const queueUrl = page.url();
+    if (regression === "focus") {
+      smokeStage = "B07 pre-receipt interruption";
+      await createTicket(page);
+      await page.getByRole("button", { name: "Call next" }).click();
+      const closeUrl = page.url();
+      const ticket = await page.locator(".active-turn").textContent();
+      const notes = page.getByLabel("Notes");
+      const draft = "Synthetic pre-receipt draft";
+      await notes.fill(draft);
+      let intercepted = 0;
+      await page.route(
+        closeUrl,
+        async (route) => {
+          assert.equal(route.request().method(), "POST");
+          assert(route.request().postData().includes("Synthetic+pre-receipt+draft"));
+          intercepted += 1;
+          await route.abort("internetdisconnected");
+        },
+        { times: 1 },
+      );
+      const failed = page.waitForEvent("requestfailed", {
+        predicate: (request) => request.url() === closeUrl && request.method() === "POST",
+      });
+      await Promise.all([finishVisit(page), failed]);
+      assert.equal(intercepted, 1);
+
+      const observer = await context.newPage();
+      const historyUrl = new URL("visits/", queueUrl).href;
+      await observer.goto(historyUrl);
+      const completed = observer.getByRole("link", { name: ticket.trim(), exact: true });
+      assert.equal(await completed.count(), 0);
+
+      await page.goBack();
+      const backDraft = (await notes.count()) === 1 && (await notes.inputValue()) === draft;
+      console.log(
+        `B07 pre-receipt draft on browser Back: ${backDraft ? "retained" : "not retained"}.`,
+      );
+      await page.goto(queueUrl);
+      const resume = page.getByRole("link", { name: /^Resume ticket / });
+      await resume.waitFor();
+      assert.equal(await resume.count(), 1);
+      await resume.click();
+      assert.equal(page.url(), closeUrl);
+      assert.equal(await page.locator(".active-turn").textContent(), ticket);
+      assert.equal(await notes.inputValue(), "");
+      console.log(
+        "B07 pre-receipt: same active visit, no completed record; fresh resume opens without draft.",
+      );
+      await notes.fill(draft);
+      await finishVisit(page);
+      await page.getByText("No active tickets.", { exact: true }).waitFor();
+      await observer.reload();
+      assert.equal(await completed.count(), 1);
+      await completed.click();
+      await observer.getByText(draft, { exact: true }).waitFor();
+      console.log(
+        "B07 pre-receipt: manual retry produced exactly one completed record with re-entered notes.",
+      );
+      return;
+    }
     smokeStage = "empty queue and navigation refresh";
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     await verifyNavigationRefresh(page, queueUrl);
