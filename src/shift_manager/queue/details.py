@@ -299,6 +299,7 @@ def _completion_revision(request, active, organization, details):
 @transaction.atomic
 def _close_with_details(request, location_id, entry_id, interaction_id):
     writing = request.method == "POST"
+    browser_finish = request.headers.get("X-Visit-Completion") == "1"
     store = _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=writing)
     if not privacy_journal.current():
         return render(
@@ -337,6 +338,8 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
         organizations = organizations.select_for_update(no_key=True)
     organization = organizations.get(pk=store.organization_id)
     revision = _completion_revision(request, active, organization, details)
+    if browser_finish and request.method == "HEAD":
+        return HttpResponse(status=204, headers={"X-Visit-Revision": revision})
     if writing and not constant_time_compare(revision, request.POST.get("revision", "")):
         return render(
             request,
@@ -398,6 +401,8 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             )
         except QueueConflict:
             form.add_error(None, _("This intervention is no longer active."))
+            if browser_finish:
+                return HttpResponse(status=409)
         except ValidationError as error:
             form.add_error("category", error)
         else:
@@ -405,6 +410,8 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             if any(value for name, value in form.cleaned_data.items() if name != "category"):
                 form.instance.entry = visit
                 form.save()
+            if browser_finish:
+                return HttpResponse(status=204, headers={"X-Visit-Completion": "finished"})
             return redirect("location-queue", location_id)
     elif writing:
         form.add_error(None, _("Check the form and try again."))

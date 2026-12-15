@@ -517,10 +517,12 @@ async function createTicket(page) {
   await page.getByRole("button", { name: "Create ticket", exact: true }).click();
 }
 
-async function finishVisit(page) {
+async function finishVisit(page, waitForClose = true) {
+  const original = page.url();
   const reason = page.getByLabel(/^Service reason:?$/);
   if (!(await reason.inputValue())) await reason.selectOption({ index: 1 });
   await page.getByRole("button", { name: "Finish", exact: true }).click();
+  if (waitForClose) await page.waitForURL((url) => url.href !== original);
 }
 
 async function resumeAndFinish(page, name = /^Resume ticket /) {
@@ -1166,10 +1168,8 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     smokeStage = "B03 invalid follow-up did not retain Notes";
   }
   assert.equal(await notes.inputValue(), invalidNote);
-  if (!(await phone.evaluate((field) => field === document.activeElement))) {
-    smokeStage = "B03 invalid follow-up did not focus the invalid field";
-  }
-  assert(await phone.evaluate((field) => field === document.activeElement));
+  await page.waitForFunction(() => document.activeElement?.id === "id_phone");
+  assert(await phone.evaluate((field) => field.getAttribute("aria-invalid") === "true"));
 
   const other = await context.newPage();
   let peer;
@@ -1188,7 +1188,53 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     await page.getByLabel("Next contact date").fill("");
     await page.getByLabel("Follow-up pending").uncheck();
     await phone.fill("");
-    await notes.fill("");
+    const recoveredDraft = "Synthetic pre-receipt draft";
+    await notes.fill(recoveredDraft);
+    const ticket = (await page.locator(".active-turn").textContent()).trim();
+    const historyUrl = new URL("visits/", queueUrl).href;
+    const history = await context.newPage();
+    await history.goto(historyUrl);
+    const completed = history.getByRole("link", { name: ticket, exact: true });
+    assert.equal(await completed.count(), 0);
+
+    smokeStage = "B07 pre-receipt interruption and double Finish";
+    let posts = 0;
+    const abortFirst = async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      posts += 1;
+      assert.equal(new URLSearchParams(route.request().postData()).get("notes"), recoveredDraft);
+      await page.evaluate(() => {
+        const form = document.querySelector("[data-visit-form]");
+        form.requestSubmit(form.querySelector('[value="finish"]'));
+      });
+      await route.abort("internetdisconnected");
+    };
+    await page.route(closeUrl, abortFirst);
+    await finishVisit(page, false);
+    await page
+      .getByText("The visit is still active. Your draft was kept.", { exact: false })
+      .waitFor();
+    assert.equal(posts, 1);
+    assert.equal(page.url(), closeUrl);
+    assert.equal(await notes.inputValue(), recoveredDraft);
+    assert.equal(
+      await page.evaluate(
+        (draft) =>
+          [localStorage, sessionStorage].some((storage) =>
+            Object.values(storage).some((value) => value.includes(draft)),
+          ),
+        recoveredDraft,
+      ),
+      false,
+    );
+    await history.reload();
+    assert.equal(await completed.count(), 0);
+    await page.unroute(closeUrl, abortFirst);
+    console.log("B07 retained the in-page draft and prevented a second POST before manual retry.");
+
     const stale = await other
       .locator("[data-visit-form]")
       .evaluate((form) => [...new FormData(form)]);
@@ -1202,7 +1248,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
         network.once("Fetch.requestPaused", async ({ request, requestId, responseStatusCode }) => {
           try {
             assert.equal(request.method, "POST");
-            assert.equal(responseStatusCode, 302);
+            assert.equal(responseStatusCode, 204);
             await network.send("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" });
             resolve();
           } catch (error) {
@@ -1210,12 +1256,17 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
           }
         });
       });
-      await Promise.all([finishVisit(page), lostResponse]);
+      await Promise.all([finishVisit(page, false), lostResponse]);
     } finally {
       await network.detach();
     }
-    await page.goto(queueUrl);
+    await page.waitForURL(queueUrl);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
+    await history.reload();
+    assert.equal(await completed.count(), 1);
+    await completed.click();
+    await history.getByText(recoveredDraft, { exact: true }).waitFor();
+    await history.close();
 
     const result = await other.evaluate(async (fields) => {
       const response = await fetch(window.location.href, {
@@ -1268,6 +1319,35 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   assert.equal(await peer.locator("#id_email").inputValue(), "");
   await finishVisit(peer);
   await peer.close();
+
+  smokeStage = "B07 session lost during uncertain Finish";
+  await createTicket(page);
+  await page.getByRole("button", { name: "Call next" }).click();
+  const expiredVisit = page.url();
+  await page.getByLabel("Notes").fill("Synthetic expired session draft");
+  await page.route(expiredVisit, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    await context.clearCookies({ name: "sessionid" });
+    await route.abort("internetdisconnected");
+  });
+  await finishVisit(page, false);
+  await page.waitForURL((url) => url.pathname === "/sign-in/");
+  assert.equal(await page.locator("[data-visit-form]").count(), 0);
+  await page.unroute(expiredVisit);
+  await signIn(page, new URL(queueUrl).origin, {
+    username: required("SHIFT_SMOKE_USERNAME"),
+    password: required("SHIFT_SMOKE_PASSWORD"),
+    seed: required("SHIFT_SMOKE_TOTP_SEED"),
+  });
+  await page.goto(queueUrl);
+  await page.getByRole("link", { name: /^Resume ticket / }).click();
+  assert.equal(page.url(), expiredVisit);
+  assert.equal(await page.getByLabel("Notes").inputValue(), "");
+  await finishVisit(page);
+  console.log("B07 discarded the draft after session loss and kept the active visit recoverable.");
 }
 
 async function verifyFollowUpNavigation(page, queueUrl) {

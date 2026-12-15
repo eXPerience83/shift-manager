@@ -5,7 +5,7 @@
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>
   <h1>{% translate "Service details" %}</h1>
-  <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
+  <a data-visit-queue href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
 </header>
 <section class="panel stack visit-completion">
   {% if problem %}
@@ -34,6 +34,9 @@
     <form method="post" class="stack" autocomplete="off" id="visit-form" data-visit-form{% if form.is_bound %} data-returned-draft{% endif %}>
       {% csrf_token %}
       <input type="hidden" name="revision" value="{{ revision }}">
+      <p class="problem" role="status" tabindex="-1" hidden data-finish-status
+        data-check="{% translate 'The result could not be verified. Reconnect and select Finish to check the visit.' %}"
+        data-retry="{% translate 'The visit is still active. Your draft was kept. Select Finish to try again.' %}"></p>
       {{ form.non_field_errors }}
       {% for field in form.hidden_fields %}{{ field }}{% endfor %}
       <div class="visit-fields">
