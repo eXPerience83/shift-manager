@@ -235,6 +235,128 @@ async function verifyPalettePreferences(page) {
   assert.equal(await html.getAttribute("data-palette"), defaultPalette);
 }
 
+async function verifyVisualMatrix(page) {
+  const viewport = page.viewportSize();
+  const menu = page.locator(".user-menu");
+  const summary = menu.locator("summary");
+  const html = page.locator("html");
+  let samples = 0;
+  for (const language of ["es", "en"]) {
+    await summary.click();
+    await menu.locator("#language").selectOption(language);
+    await menu
+      .locator("form")
+      .filter({ has: page.locator("#language") })
+      .locator("button")
+      .click();
+    await page.waitForFunction((lang) => document.documentElement.lang === lang, language);
+    await summary.click();
+    for (const palette of ["green", "blue", "orange", "violet", "teal", "graphite"]) {
+      await menu.locator("#palette").selectOption(palette);
+      assert.equal(await html.getAttribute("data-palette"), palette);
+      for (const theme of ["system", "light", "dark"]) {
+        await menu.locator("#theme").selectOption(theme);
+        for (const [width, height] of [
+          [390, 844],
+          [1440, 900],
+        ]) {
+          await page.setViewportSize({ width, height });
+          const systemScheme = width === 390 ? "dark" : "light";
+          await page.emulateMedia({ colorScheme: systemScheme });
+          const sample = await html.evaluate((root) => ({
+            scheme: getComputedStyle(root).colorScheme,
+            reflow: root.scrollWidth <= innerWidth,
+            active: document.querySelectorAll('.sidebar nav [aria-current="page"]').length,
+          }));
+          assert.deepEqual(
+            sample,
+            {
+              scheme: theme === "system" ? systemScheme : theme,
+              reflow: true,
+              active: 1,
+            },
+            `${language}/${palette}/${theme}/${width}`,
+          );
+          const failures = await html.evaluate((root) => {
+            const probe = document.createElement("span");
+            probe.hidden = true;
+            root.querySelector("body").append(probe);
+            const luminance = (token) => {
+              probe.style.color = `var(--${token})`;
+              const channels = getComputedStyle(probe)
+                .color.match(/[\d.]+/g)
+                .map(Number);
+              return channels.slice(0, 3).reduce((sum, channel, index) => {
+                const s = channel / 255;
+                const linear = s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+                return sum + linear * [0.2126, 0.7152, 0.0722][index];
+              }, 0);
+            };
+            const pairs = [
+              ["ink", "surface", 4.5],
+              ["muted", "canvas", 4.5],
+              ["on-accent", "accent", 4.5],
+              ["nav-ink", "nav", 4.5],
+              ["nav-soft", "nav", 4.5],
+              ["highlight-ink", "highlight", 4.5],
+              ["warn", "warn-bg", 4.5],
+              ["focus", "surface", 3],
+              ["field-border", "surface", 3],
+            ];
+            const failures = pairs.filter(([foreground, background, minimum]) => {
+              const values = [luminance(foreground), luminance(background)];
+              return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05) < minimum;
+            });
+            probe.remove();
+            return failures;
+          });
+          assert.deepEqual(failures, [], `Contrast: ${language}/${palette}/${theme}/${width}`);
+          samples++;
+        }
+      }
+    }
+    await menu.locator("#theme").selectOption("system");
+    await menu.locator("#palette").selectOption("organization");
+    await summary.click();
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize(viewport);
+  assert.equal(samples, 72);
+  console.log("B05: 72 authenticated queue appearance configurations passed.");
+}
+
+async function verifyUnavailableAppearanceStorage(page, queueUrl) {
+  const probe = await page.context().newPage();
+  try {
+    await probe.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        get() {
+          throw new DOMException("Test storage unavailable", "SecurityError");
+        },
+      });
+    });
+    const errors = [];
+    probe.on("pageerror", (error) => errors.push(error.message));
+    await probe.goto(queueUrl);
+    const html = probe.locator("html");
+    assert.equal(await html.getAttribute("data-theme"), "system");
+    await probe.keyboard.press("Tab");
+    const skip = probe.locator(".skip");
+    assert(await skip.evaluate((link) => link === document.activeElement));
+    await probe.keyboard.press("Enter");
+    assert.equal(await probe.locator("main").evaluate((main) => main.matches(":focus")), true);
+    const menu = probe.locator(".user-menu");
+    await menu.locator("summary").click();
+    await menu.locator("#theme").selectOption("dark");
+    await menu.locator("#palette").selectOption("graphite");
+    assert.equal(await html.getAttribute("data-theme"), "dark");
+    assert.equal(await html.getAttribute("data-palette"), "graphite");
+    assert.deepEqual(errors, []);
+  } finally {
+    await probe.close();
+  }
+}
+
 async function signOut(page) {
   await page.locator(".user-menu summary").click();
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -1054,6 +1176,21 @@ async function verifyFollowUpNavigation(page, queueUrl) {
   smokeStage = "B04 resolve from the selected agenda day";
   await navigation.getByRole("link", { name: "Agenda", exact: true }).click();
   assert.equal(await page.title(), "My follow-up agenda · Shift Manager");
+  const viewport = page.viewportSize();
+  const days = page.getByRole("navigation", { name: "Days of the week" }).getByRole("link");
+  assert.equal(await days.count(), 7);
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const first = await days.first().boundingBox();
+    const last = await days.last().boundingBox();
+    assert.equal(first.y === last.y, width !== 320);
+    for (const day of await days.all()) {
+      const bounds = await day.boundingBox();
+      assert(bounds && bounds.width >= 44 && bounds.height >= 44);
+    }
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await page.setViewportSize(viewport);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await ticket.click();
   await page.getByRole("button", { name: "Mark follow-up resolved" }).click();
@@ -1158,6 +1295,11 @@ async function smoke() {
     await verifyNavigationRefresh(page, queueUrl);
     smokeStage = "palette preferences";
     await verifyPalettePreferences(page);
+    if (regression === "focus") {
+      smokeStage = "B05 queue appearance matrix";
+      await verifyVisualMatrix(page);
+      await verifyUnavailableAppearanceStorage(page, queueUrl);
+    }
     await page.setViewportSize({ width: 667, height: 375 });
     const shortMenu = page.locator(".user-menu");
     await shortMenu.locator("summary").click();
