@@ -1149,13 +1149,34 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await phone.fill("synthetic-invalid-phone");
   smokeStage = "B03 enter follow-up note";
   await notes.fill(invalidNote);
-  smokeStage = "B03 submit invalid follow-up";
+  smokeStage = "B07 prevent editing while the Finish response is held";
+  const validationNetwork = await context.newCDPSession(page);
+  await validationNetwork.send("Fetch.enable", {
+    patterns: [{ urlPattern: closeUrl, requestStage: "Response" }],
+  });
+  const heldValidation = new Promise((resolve) =>
+    validationNetwork.once("Fetch.requestPaused", resolve),
+  );
   const invalidSubmission = page.waitForResponse(
     (response) => response.url() === closeUrl && response.request().method() === "POST",
   );
-  await phone.press("Enter");
-  smokeStage = "B03 wait for invalid follow-up response";
+  let editedWhilePending;
+  try {
+    const [paused] = await Promise.all([heldValidation, phone.press("Enter")]);
+    assert.equal(paused.request.method, "POST");
+    assert.equal(paused.responseStatusCode, 400);
+    await notes.evaluate((field) => field.focus());
+    await page.keyboard.insertText(" synthetic late edit");
+    editedWhilePending = (await notes.inputValue()) !== invalidNote;
+    console.log(
+      `B07 held Finish response: late editing ${editedWhilePending ? "possible" : "blocked"}.`,
+    );
+    await validationNetwork.send("Fetch.continueResponse", { requestId: paused.requestId });
+  } finally {
+    await validationNetwork.detach();
+  }
   const invalidResponse = await invalidSubmission;
+  assert.equal(editedWhilePending, false, "A pending Finish must suppress late edits.");
   if (invalidResponse.status() !== 400) {
     smokeStage = `B03 invalid follow-up response status ${invalidResponse.status()}`;
   }
