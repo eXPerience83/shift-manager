@@ -26,10 +26,12 @@ from shift_manager.accounts.platform import require_platform_admin, require_rece
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
+    PENDING_PERIODS,
     has_action_note,
     ordinary_interventions,
     pending_interventions,
     resolvable_interventions,
+    visit_return,
 )
 from shift_manager.queue.identifiers import (
     normalize_document,
@@ -467,6 +469,8 @@ def _my_visits(request, location_id, interaction_id):
             raise Http404
         show_next_contact = pending and "next_contact" not in hidden
         period = request.GET.get("period", "") if show_next_contact else ""
+        if period not in PENDING_PERIODS:
+            period = ""
         today = now.astimezone(context["store_timezone"]).date()
         date_filters = {
             "today": {CONTACT_DATE: today},
@@ -517,12 +521,16 @@ def _my_visits(request, location_id, interaction_id):
             search=search,
             searching=searching,
             show_customer_name=searching and "customer_name" in fields,
+            show_category="category" not in hidden,
             show_next_contact=show_next_contact,
             period=period,
+            today=today,
+            report_url=reverse("daily-report", args=[store.pk]),
             list_url=list_url,
             export_form=(
                 None
-                if VisitExportRestriction.denies(store.organization_id, store.pk, request.user.pk)
+                if pending
+                or VisitExportRestriction.denies(store.organization_id, store.pk, request.user.pk)
                 else ExportDateForm(
                     initial={
                         "day": timezone.localdate(timezone=context["store_timezone"]).isoformat()
@@ -532,6 +540,7 @@ def _my_visits(request, location_id, interaction_id):
         )
         return render(request, "queue/my_visits.html", context, status=400 if invalid else 200)
 
+    origin, return_url = visit_return(store, hidden, request.GET)
     selected = get_object_or_404(interventions, pk=interaction_id)
     values = []
     details = None
@@ -569,6 +578,8 @@ def _my_visits(request, location_id, interaction_id):
                 for name, value in updates.items():
                     setattr(details, name, value)
                 details.save(update_fields=updates.keys())
+                if origin:
+                    return redirect(return_url)
                 return redirect("my-visit", location_id, interaction_id)
             status = 400
     elif writing:
@@ -593,6 +604,8 @@ def _my_visits(request, location_id, interaction_id):
         ]
     context.update(
         intervention=selected,
+        return_url=return_url,
+        origin=origin,
         detail_values=values,
         follow_up_form=follow_up_form,
         legacy_follow_up=legacy_follow_up,

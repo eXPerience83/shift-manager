@@ -17,6 +17,7 @@ from django.views.decorators.http import require_safe
 from shift_manager.accounts.models import LocationGrant, Palette
 from shift_manager.accounts.permissions import grants_for
 from shift_manager.build_identity import installed_identity
+from shift_manager.queue.follow_up import visit_return
 from shift_manager.queue.service import QUEUE_READ_ROLES
 
 ASSETS = Path(__file__).with_name("pwa")
@@ -92,6 +93,7 @@ def navigation(request):
     if operational:
         hidden = store.organization.hidden_visit_fields
         pending = request.GET.get("pending") == "1"
+        origin = visit_return(store, hidden, request.GET)[0] if route == "my-visit" else None
         add(
             "location-queue",
             pgettext("primary navigation", "Queue"),
@@ -112,7 +114,13 @@ def navigation(request):
         )
         if show_agenda:
             if agent:
-                add("my-follow-up-agenda", _("Agenda"), "□", location=True)
+                add(
+                    "my-follow-up-agenda",
+                    _("Agenda"),
+                    "□",
+                    location=True,
+                    active=route == "my-follow-up-agenda" or origin == "agenda",
+                )
             else:
                 add("store-follow-up-agenda", _("Agenda"), "□", location=True)
         show_pending = agent and "follow_up" not in hidden
@@ -123,7 +131,7 @@ def navigation(request):
                 "◷",
                 location=True,
                 query="?pending=1",
-                active=route == "my-visits" and pending,
+                active=(route == "my-visits" and pending) or origin == "pending",
             )
         add(
             "daily-report",
@@ -131,7 +139,7 @@ def navigation(request):
             "▥",
             location=True,
             active=route == "daily-report"
-            or route == "my-visit"
+            or (route == "my-visit" and origin not in {"agenda", "pending"})
             or (route == "my-visits" and not pending),
         )
     if not agent:

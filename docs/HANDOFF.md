@@ -231,11 +231,14 @@ Deduplicate by hash and check reachable tags and digests, shared consumers, actu
 
 Read [current order](ROADMAP.md), [contracts and pending gates](ARCHITECTURE.md), the relevant [assignment](EXECUTION_PLAN.md), [layouts](UI_UX.md) and owning issue. Reconcile live main, PR base/head, CI, comments and unresolved threads. Honor latest explicit owner decisions. Resolve conflicting documents in the same assignment. Record detailed evidence on the owning issue or PR and refresh this summary at block boundaries or before handover. Never include private data.
 
-Use the latest owner authorization and the live dependency gates to select the next assignment. The owner retains all approval authority. The agreed role handoff is Astra → Sol → Luna:
+Use the latest owner authorization and the live dependency gates to select the next assignment. The owner retains all approval authority. The current role split follows the latest owner authorization.
 
-- Astra: architecture, detailed visual design, risks, bounded implementation assignments and acceptance criteria. Present decisions requiring approval to the owner; do not start implementation.
-- Sol: implement only approved assignments, write and run tests, perform initial technical review and open focused PRs with exact evidence and dependencies.
-- Luna: manage authorized long-running integration work, required CI, risk-appropriate independent review and CodeRabbit when applicable, validate findings, make minor corrections, refresh stale branches, resolve justified threads and perform guarded squash only after all applicable gates pass. Escalate complex implementation to Sol and architectural or functional-contract changes to Astra and the owner. Never bypass reviews, merge dependent slices against stale bases or treat a skipped check as a pass. Follow [AGENTS.md](../AGENTS.md); no automerge or implicit release/deployment authority.
+- ASTRA handles architecture, contracts, complex design and specialist audits.
+- SOL implements approved slices, prepares fixtures, runs tests and CI, performs the initial review, corrects verified findings and requests CodeRabbit when authorized and eligible.
+- ChatGPT coordinates delivery, independently reviews functional changes, verifies CI, branch protections and CodeRabbit, and performs guarded integration with owner authorization.
+- LUNA handles routine maintenance, documentation and bounded assignments.
+
+Apply [AGENTS.md](../AGENTS.md) to review, CI and integration. The owner retains release and deployment authority.
 
 ### Block B design checkpoint — 2026-12-13 (historical)
 
@@ -243,7 +246,7 @@ Use the latest owner authorization and the live dependency gates to select the n
 
 ### Block B delivery checkpoint — 2026-12-14
 
-B01 #219 is integrated at `5385bafbfd192dae11279485fd4ec30aa4d80eaf`; B02 #225 is integrated in main at `275991cf84677db590c3e09c15aa4d97a81e88af`. The five post-merge workflows passed and main SARIF publication succeeded. INF-01 run [49403432752](https://github.com/eXPerience83/shift-manager/actions/runs/49403432752) passed both authenticated synthetic browser profiles on the exact B02 main SHA. INF-01 remains optional. These runs do not constitute physical acceptance or DEMO 1. B03 W-05–W-07 is the active owner-authorized slice; B04–B07 remain separate future assignments. #7 and #117 stay open.
+B01 #219 is integrated at `5385bafbfd192dae11279485fd4ec30aa4d80eaf`; B02 #225 is integrated in main at `275991cf84677db590c3e09c15aa4d97a81e88af`. The five post-merge workflows passed and main SARIF publication succeeded. INF-01 run [49403432752](https://github.com/eXPerience83/shift-manager/actions/runs/49403432752) passed both authenticated synthetic browser profiles on the exact B02 main SHA. INF-01 remains optional. These runs do not constitute physical acceptance or DEMO 1. B03 #226 landed at `0d443dd153742428e5fed64ce3747e8c64f00f72`. Its [five post-merge workflows](https://github.com/eXPerience83/shift-manager/actions?query=sha%3A0d443dd153742428e5fed64ce3747e8c64f00f72) passed, including [SARIF publication](https://github.com/eXPerience83/shift-manager/actions/runs/49474045929). [INF-01](https://github.com/eXPerience83/shift-manager/actions/runs/49476342966) passed the authenticated focus and transfer profiles on that exact SHA. B04 W-09–W-11 is in progress. B06 remains integrated through #191 with regression coverage only. #7, #111, #108 and #140 stay open.
 
 E04: #207 and #209–#215 integrated. At d25df90606ec1d939be02adafea38bd310fdccaf five push workflows passed. [#10 readback](https://github.com/eXPerience83/shift-manager/issues/10#issuecomment-7676908346) records six required main checks; observe the next ordinary PR. [#150 owner-supplied policy readback](https://github.com/eXPerience83/shift-manager/issues/150#issuecomment-7677399682) records the exact complementary event policies; actual native candidate execution and evidence remain pending. Clean SARIF ingestion is verified, nonempty alert lifecycle observationally pending. Keep CodeQL on hold; preserve maturity, licensing and artifact admission gates. No policy changes are part of this checkpoint.
 

@@ -101,12 +101,6 @@ def location_queue(request, location_id):
             status, problem = 400, gettext("Check the ticket and category, then try again.")
 
     context = _queue_context(request, store, entries)
-    if context["can_serve"]:
-        try:
-            context["reminder"] = reminder(request, store.pk)
-        except DatabaseError:
-            # A count timeout must leave the operational queue usable.
-            context["reminder"] = None
     context["problem"] = problem
     context["queue_diagnostics"] = settings.QUEUE_DIAGNOSTICS
     return render(request, "queue/location.html", context, status=status)
@@ -155,9 +149,17 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         waiting=Count("pk", filter=Q(first_service_at__isnull=True)),
         serving=Count("pk", filter=Q(active_agent_id__isnull=False)),
     )
+    follow_up_reminder = None
+    if can_serve:
+        try:
+            follow_up_reminder = reminder(request, store.pk)
+        except DatabaseError:
+            # A count timeout must leave the operational queue usable.
+            pass
     captured_at = timezone.now()
     return {
         "store": store,
+        "reminder": follow_up_reminder,
         "page": page,
         "show_absent": show_absent,
         "lifecycle_controls": lifecycle_controls,

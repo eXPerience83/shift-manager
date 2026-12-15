@@ -306,7 +306,7 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:7"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:8"' in response.text
     assert 'data-shell-agent="yes"' in response.text
     assert 'data-shell-agenda="yes"' in response.text
     assert 'data-shell-pending="yes"' in response.text
@@ -575,15 +575,15 @@ def test_queue_shortcuts_and_long_wait_marker_follow_the_viewers_scope(signed_ag
     organization.save(update_fields=["hidden_visit_fields"])
     snapshot = client.get(f"{path}snapshot/", secure=True)
     assert b"Pending follow-ups" not in snapshot.content
-    assert b"My completed interventions" in snapshot.content
+    assert b"Follow-ups pending:" not in snapshot.content
 
     grant.role = LocationGrant.Role.COORDINATOR
     grant.save(update_fields=["role"])
     snapshot = client.get(f"{path}snapshot/", secure=True)
-    assert b"My completed interventions" not in snapshot.content
-    assert b"Reports" in snapshot.content
+    assert b"Follow-ups pending:" not in snapshot.content
     report_url = reverse("daily-report", args=[store.pk])
-    assert f'href="{report_url}" data-queue-focus="daily-report"'.encode() in snapshot.content
+    queue = client.get(path, secure=True)
+    assert any(link["href"] == report_url for link in queue.context["shell_links"])
 
 
 @pytest.mark.django_db

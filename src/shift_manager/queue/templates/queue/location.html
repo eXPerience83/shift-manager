@@ -19,32 +19,6 @@
 
 {% include "queue/snapshot.html" %}
 
-{% if reminder or can_manage_staff %}
-  <nav class="actions" aria-label="{% translate 'Follow-up navigation' %}">
-    {% if reminder %}
-    <a class="button" href="{% url 'my-visits' store.pk %}?pending=1">{% blocktranslate with count=reminder.total %}Follow-ups pending: {{ count }}{% endblocktranslate %}</a>
-    {% endif %}
-    {% if "follow_up" not in store.organization.hidden_visit_fields and "next_contact" not in store.organization.hidden_visit_fields %}
-      {% if reminder %}
-        <a class="button" href="{% url 'my-follow-up-agenda' store.pk %}">{% translate "My follow-up agenda" %}</a>
-      {% endif %}
-      {% if can_manage_staff %}
-        <a class="button" href="{% url 'store-follow-up-agenda' store.pk %}">{% translate "Store follow-up agenda" %}</a>
-      {% endif %}
-    {% endif %}
-  </nav>
-  {% if reminder.show_notice %}
-    <aside class="panel actions" aria-label="{% translate 'Follow-up reminder' %}">
-      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=today">{% blocktranslate with count=reminder.due %}Due today: {{ count }}{% endblocktranslate %}</a>
-      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=overdue">{% blocktranslate with count=reminder.overdue %}Overdue: {{ count }}{% endblocktranslate %}</a>
-      <form method="post" action="{% url 'dismiss-follow-up-reminder' store.pk %}">
-        {% csrf_token %}
-        <button type="submit">{% translate "Dismiss for today" %}</button>
-      </form>
-    </aside>
-  {% endif %}
-{% endif %}
-
 {% if queue_diagnostics %}
 <details class="panel" data-queue-diagnostics
          data-version="{{ app_version }}"

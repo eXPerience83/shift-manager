@@ -78,11 +78,18 @@ def test_reminders_are_store_local_private_and_dismissal_only_hides_the_notice(
     assert client.get(path, secure=True).context["reminder"]["show_notice"] is False
     assert client.get(path, secure=True).context["reminder"]["total"] == 4
     snapshot = client.get(reverse("queue-snapshot", args=[store.pk]), secure=True)
-    assert "reminder" not in snapshot.context.flatten()
+    assert snapshot.context["reminder"]["total"] == 4
+    assert b"Follow-ups pending: 4" in snapshot.content
     detail = reverse("my-visit", args=[store.pk, final.pk])
     assert client.post(detail, {"action": "resolve"}, secure=True).status_code == 302
     assert client.post(detail, {"action": "resolve"}, secure=True).status_code == 404
     assert client.get(path, secure=True).context["reminder"]["total"] == 3
+    assert (
+        client.get(reverse("queue-snapshot", args=[store.pk]), secure=True).context["reminder"][
+            "total"
+        ]
+        == 3
+    )
 
 
 @pytest.mark.django_db
@@ -156,6 +163,10 @@ def test_reminder_database_error_does_not_break_queue(scenario, monkeypatch):
     assert response.status_code == 200
     assert response.context["reminder"] is None
     assert b'name="action" value="enqueue"' in response.content
+    snapshot = client.get(reverse("queue-snapshot", args=[store.pk]), secure=True)
+    assert snapshot.status_code == 200
+    assert snapshot.context["reminder"] is None
+    assert b'name="action" value="enqueue"' in snapshot.content
 
 
 @pytest.mark.django_db
@@ -371,3 +382,66 @@ def test_existing_shape_valid_document_remains_resolvable_without_rewriting(scen
     url = reverse("my-visit", args=[store.pk, intervention.pk])
     assert client.post(url, {"action": "resolve"}, secure=True).status_code == 302
     assert VisitDetails.objects.get(entry=task).document_number == "00000000A"
+
+
+@pytest.mark.django_db
+def test_follow_up_return_is_canonical_and_preserves_day_period_and_page(scenario, monkeypatch):
+    store, outside, actor, _ = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    _, final = saved_follow_up(store, actor, now, follow_up=True, next_contact=now.date())
+    args = [store.pk]
+    detail = reverse("my-visit", args=[*args, final.pk])
+    agenda = reverse("my-follow-up-agenda", args=args)
+    visits = reverse("my-visits", args=args)
+    from_agenda = detail + "?origin=agenda&day=2028-02-29&page=2"
+    assert client.get(from_agenda, secure=True).context["return_url"] == (
+        agenda + "?day=2028-02-29&page=2"
+    )
+    rejected = client.post(
+        from_agenda, {"action": "reschedule", "next_contact": "invalid"}, secure=True
+    )
+    assert rejected.status_code == 400
+    assert rejected.context["return_url"] == agenda + "?day=2028-02-29&page=2"
+    result = client.post(
+        from_agenda, {"action": "reschedule", "next_contact": "2028-03-01"}, secure=True
+    )
+    assert result.url == agenda + "?day=2028-02-29&page=2"
+    assert client.get(agenda, {"day": "2028-03-01"}, secure=True).context["day_total"] == 1
+
+    from_pending = detail + "?origin=pending&period=upcoming&page=3&return=https://example.test/"
+    response = client.get(from_pending, secure=True)
+    assert response.context["return_url"] == visits + "?pending=1&period=upcoming&page=3"
+    assert client.post(from_pending, {"action": "resolve"}, secure=True).url == (
+        visits + "?pending=1&period=upcoming&page=3"
+    )
+    assert (
+        client.get(detail + "?origin=agenda&day=//example.test", secure=True).context["return_url"]
+        == visits
+    )
+    outside_detail = reverse("my-visit", args=[outside.pk, final.pk])
+    assert client.get(outside_detail + "?origin=agenda", secure=True).status_code == 403
+    LocationGrant.objects.filter(location=store, user=actor).delete()
+    assert client.get(from_agenda, secure=True).status_code == 403
+
+
+@pytest.mark.django_db(transaction=True)
+def test_pending_and_reports_keep_export_on_history_only(scenario, monkeypatch):
+    store, _, actor, _ = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    _, item = saved_follow_up(store, actor, now, follow_up=True)
+    history = reverse("my-visits", args=[store.pk])
+    report = reverse("daily-report", args=[store.pk])
+    export = reverse("export-my-visits", args=[store.pk])
+    pending = client.get(history + "?pending=1&period=unscheduled", secure=True)
+    assert b"<h1>Pending follow-ups" in pending.content
+    assert b'?origin=pending&amp;period=unscheduled&amp;page=1"' in pending.content
+    assert item in pending.context["page"].object_list
+    assert export.encode() not in pending.content
+    assert f'href="{history}">History</a>'.encode() in client.get(report, secure=True).content
+    history_response = client.get(history, secure=True)
+    assert f'action="{export}"'.encode() in history_response.content
+    assert b"Transferred interventions are excluded." in history_response.content

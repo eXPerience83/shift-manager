@@ -1,0 +1,7 @@
+{% load i18n %}
+{% if can_serve %}
+<nav class="actions" aria-label="{% translate 'Reports' %}">
+  <a class="button" href="{{ report_url }}"{% if not history %} aria-current="page"{% endif %}>{% translate "Summary" %}</a>
+  <a class="button" href="{% url 'my-visits' store.pk %}"{% if history %} aria-current="page"{% endif %}>{% translate "History" %}</a>
+</nav>
+{% endif %}
