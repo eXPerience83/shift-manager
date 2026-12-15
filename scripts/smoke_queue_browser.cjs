@@ -250,6 +250,14 @@ async function verifyVisualMatrix(page) {
       .locator("button")
       .click();
     await page.waitForFunction((lang) => document.documentElement.lang === lang, language);
+    const nav = page.locator(".sidebar nav");
+    const names =
+      language === "es"
+        ? ["Turnos", "Agenda", "Pendientes", "Informes"]
+        : ["Queue", "Agenda", "Pending follow-ups", "Reports"];
+    for (const name of names) {
+      assert.equal(await nav.getByRole("link", { name, exact: true }).count(), 1);
+    }
     await summary.click();
     for (const palette of ["green", "blue", "orange", "violet", "teal", "graphite"]) {
       await menu.locator("#palette").selectOption(palette);
@@ -312,6 +320,17 @@ async function verifyVisualMatrix(page) {
           });
           assert.deepEqual(failures, [], `Contrast: ${language}/${palette}/${theme}/${width}`);
           samples++;
+          if (width === 390 && palette === "green" && theme !== "system") {
+            for (const name of [...names.slice(1), names[0]]) {
+              const destination = nav.getByRole("link", { name, exact: true });
+              await destination.click();
+              assert.equal(await destination.getAttribute("aria-current"), "page");
+              assert.equal(await html.getAttribute("data-theme"), theme);
+              assert.equal(await html.getAttribute("lang"), language);
+              assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+            }
+            await summary.click();
+          }
         }
       }
     }
@@ -342,7 +361,8 @@ async function verifyUnavailableAppearanceStorage(page, queueUrl) {
     assert.equal(await html.getAttribute("data-theme"), "system");
     await probe.keyboard.press("Tab");
     const skip = probe.locator(".skip");
-    assert(await skip.evaluate((link) => link === document.activeElement));
+    assert(await skip.evaluate((link) => link.matches(":focus-visible")));
+    assert(await skip.evaluate((link) => getComputedStyle(link).outlineStyle !== "none"));
     await probe.keyboard.press("Enter");
     assert.equal(await probe.locator("main").evaluate((main) => main.matches(":focus")), true);
     const menu = probe.locator(".user-menu");
