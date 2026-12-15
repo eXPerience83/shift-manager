@@ -905,6 +905,25 @@
           "version": "5.40.1-6+deb13u1"
         }
       ]
+    },
+    {
+      "id": "CVE-2026-91094",
+      "rationale": "Debian trixie has no fixed version and marks this a minor issue (no DSA). The affected path is dpkg-source extraction of 3.0 (quilt) source packages; synthetic runtime smoke tests use signed binary packages and do not process untrusted Debian source packages. Residual risk deferred for private synthetic CI only; verify exact scanner source/FixedVersion and installed tool inventory before merge. No startup or distribution admission. Remove when a signed trixie fix becomes available; existing policy expiry unchanged.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-91094",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "dpkg",
+          "version": "1.22.22"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "dpkg",
+          "version": "1.22.22"
+        }
+      ]
     }
   ]
 }
