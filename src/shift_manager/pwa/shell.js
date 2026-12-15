@@ -402,8 +402,11 @@ const visitForm = document.querySelector("[data-visit-form]");
 if (visitForm) {
   let submitting = false;
   const agentFrame = visitForm.closest(".agent-frame");
-  visitForm.addEventListener("focusin", () => {
-    agentFrame?.setAttribute("data-visit-focused", "");
+  visitForm.addEventListener("focusin", (event) => {
+    // Keep the action bar stationary when a pointer first focuses a submit button.
+    if (event.target.matches("input, select, textarea")) {
+      agentFrame?.setAttribute("data-visit-focused", "");
+    }
   });
   visitForm.addEventListener("focusout", (event) => {
     if (!visitForm.contains(event.relatedTarget)) {
