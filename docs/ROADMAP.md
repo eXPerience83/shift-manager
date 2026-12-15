@@ -1,6 +1,6 @@
 # Roadmap
 
-B01 landed in `5385bafbfd192dae11279485fd4ec30aa4d80eaf` via [#219](https://github.com/eXPerience83/shift-manager/pull/219). The [authenticated candidate run](https://github.com/eXPerience83/shift-manager/actions/runs/49362658143) passed focus, transfer, landscape logout at 667 × 375, MFA, PWA recovery and HTTPS trust checks. The optional [INF-01 workflow](https://github.com/eXPerience83/shift-manager/issues/222) is available for later blocks. Record successful exact-SHA runs and retain the workflow as optional pending its promotion criteria. [#7](https://github.com/eXPerience83/shift-manager/issues/7) tracks B01 evidence and the remaining Block B work. Physical acceptance and DEMO 1 remain pending.
+B01 landed in `5385bafbfd192dae11279485fd4ec30aa4d80eaf` via [#219](https://github.com/eXPerience83/shift-manager/pull/219). B02 was squash-merged through [#225](https://github.com/eXPerience83/shift-manager/pull/225) at main commit `275991cf84677db590c3e09c15aa4d97a81e88af`. Its five push workflows passed; [Static security checks](https://github.com/eXPerience83/shift-manager/actions/runs/49402509716) published SARIF from main. The optional [INF-01 workflow](https://github.com/eXPerience83/shift-manager/actions/runs/49403432752) passed authenticated `focus` and `transfer` on that exact main SHA. This is synthetic browser emulation, not physical-device acceptance. Keep INF-01 optional pending its promotion criteria. B03 is now the active authorized slice; #7 and #117 remain open for further work. Physical acceptance and DEMO 1 remain pending.
 
 This document defines the single current execution order for Shift Manager. The owner decisions dated 2026-12-12 supersede conflicting historical requirements, demonstration assumptions and earlier planning sequences.
 
@@ -37,7 +37,7 @@ Ordinary Renovate maintenance is weekly. Review exact maturity and artifact
 admission before integration. See #3 and #9 for the current candidate gates.
 See the latest [handoff](HANDOFF.md) for evidence and remaining acceptance.
 
-2026-12-13: P01/P02 and the nine additional visual decisions are approved in [UI_UX.md](UI_UX.md#dirección-visual-aprobada). ASTRA completed detailed planning and the owner authorized B01. Later slices require their own authorization. Sol implements approved slices and prepares PRs; Luna performs authorized review and integration. B06 is already integrated and needs regression only. The E04 security tooling is integrated through #207/#209–#215; #10 and #150 retain operational acceptance and native evidence follow-up. See their current records and [security checks](SECURITY_CHECKS.md).
+2026-12-14: P01/P02 and the nine additional visual decisions are approved in [UI_UX.md](UI_UX.md#dirección-visual-aprobada). B01 and B02 are integrated; the owner authorized B03 against W-05–W-07. Each later slice still requires its own authorization. B06 is integrated and needs regression only. E04 security tooling is integrated through #207/#209–#215; #10 and #150 retain operational acceptance and native evidence follow-up. See their current records and [security checks](SECURITY_CHECKS.md).
 
 ## Owner-approved operational contract
 

@@ -169,32 +169,48 @@ async function assertOfflineQueue(page, queueUrl) {
 }
 
 async function signIn(page, origin, { username, password, seed, recovery }) {
+  smokeStage = "authentication: load sign-in page";
   await page.goto(new URL("/sign-in/", origin).href);
   await assertCredentialOrigin(page, origin, "/sign-in/");
+  smokeStage = "authentication: enter synthetic credentials";
   await page.getByLabel("Username").fill(username);
   await page.getByLabel(/^Password:?$/).fill(password);
   await page.locator("main form").evaluate((form) => form.requestSubmit());
 
+  smokeStage = "authentication: load MFA challenge";
   await assertCredentialOrigin(page, origin, "/sign-in/verify/");
   let code = recovery;
   if (recovery) {
     await page.getByRole("checkbox", { name: /^Use a recovery code/ }).check();
   } else {
+    smokeStage = "authentication: generate synthetic MFA code";
     // Start near the beginning of a TOTP period to leave time for submission.
     const age = Math.floor(Date.now() / 1000) % 30;
-    if (age >= 25) await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
+    const currentStep = Math.floor(Date.now() / 30_000);
+    if (age >= 20 || lastTotpStep.get(username) === currentStep) {
+      await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
+    }
+    const step = Math.floor(Date.now() / 30_000);
     code = execFileSync(
       process.env.SHIFT_SMOKE_PYTHON || ".venv/bin/python",
       ["-c", "import sys, pyotp; print(pyotp.TOTP(sys.stdin.read().strip()).now())"],
       { input: seed, encoding: "utf8" },
     ).trim();
+    lastTotpStep.set(username, step);
   }
+  smokeStage = "authentication: submit MFA challenge";
   await page.getByLabel(/^Code:?$/).fill(code);
   await page.locator("main form").evaluate((form) => form.requestSubmit());
-  await page.waitForURL(
-    (url) =>
-      url.origin === origin && (url.pathname === "/" || /^\/queue\/\d+\/$/.test(url.pathname)),
-  );
+  smokeStage = "authentication: wait for authorized destination";
+  try {
+    await page.waitForURL(
+      (url) =>
+        url.origin === origin && (url.pathname === "/" || /^\/queue\/\d+\/$/.test(url.pathname)),
+    );
+  } catch {
+    smokeStage = `authentication: unexpected destination ${new URL(page.url()).pathname}`;
+    throw new Error("Synthetic MFA did not reach an authorized destination.");
+  }
 }
 
 async function verifyPalettePreferences(page) {
@@ -460,11 +476,13 @@ async function verifyQueuePriority(page, queueUrl) {
 async function verifyFocusedQueue(browser, page, queueUrl, subject) {
   const peer = await browser.newPage({ serviceWorkers: "block" });
   try {
+    smokeStage = "focus regression: authenticate peer";
     await signIn(peer, new URL(queueUrl).origin, {
       username: required("SHIFT_SMOKE_PEER_USERNAME"),
       password: required("SHIFT_SMOKE_PEER_PASSWORD"),
       seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
     });
+    smokeStage = "focus regression: load peer queue";
     await peer.goto(queueUrl);
 
     const add = async () => {
@@ -475,18 +493,22 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
       return number;
     };
     const call = (tab, number) => tab.getByRole("button", { name: `Call ticket ${number}` });
+    smokeStage = "focus regression: add first ticket";
     const first = await add();
+    smokeStage = "focus regression: add second ticket";
     const second = await add();
     await refreshQueue(page);
     await call(page, second).waitFor();
     await call(page, first).focus();
 
+    smokeStage = "focus regression: claim another ticket and preserve queue focus";
     await call(peer, second).click();
     await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
     await call(page, second).waitFor({ state: "detached", timeout: 5000 });
     assert(await call(page, first).evaluate((button) => button === document.activeElement));
     await resumeAndFinish(peer);
+    smokeStage = "focus regression: claim the focused ticket and recover queue focus";
     await call(peer, first).click();
     await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
@@ -495,6 +517,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert(await fallback.evaluate((link) => link === document.activeElement));
     await resumeAndFinish(peer);
 
+    smokeStage = "focus regression: polling and queue focus with an active peer";
     await add();
     const next = await add();
     await refreshQueue(page);
@@ -512,6 +535,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert(await callNext.evaluate((button) => button === document.activeElement));
 
     // The operator keeps a coordinator grant so the same queue stays visible.
+    smokeStage = "focus regression: permission revocation reload and fallback focus";
     await peer.locator(".user-menu summary").click();
     await peer.getByRole("link", { name: "Manage agents" }).click();
     await callNext.focus();
@@ -531,6 +555,7 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     assert(await fallback.evaluate((link) => link === document.activeElement));
     assert.equal(page.url(), queueUrl);
 
+    smokeStage = "focus regression: peer resumes and finishes after revocation";
     await peer.getByRole("link", { name: "Back to queue" }).click();
     const resume = peer.getByRole("link", { name: /^Resume ticket / });
     assert.equal(await resume.count(), 1);
@@ -806,9 +831,62 @@ async function verifyDiagnostics(page, context) {
   assert(await add.isEnabled());
 }
 
-async function verifyVisitDraft(page, context) {
+async function verifyVisitDraft(browser, page, context, queueUrl) {
   await createTicket(page);
   await page.getByRole("button", { name: "Call next" }).click();
+  const finishAction = page.getByRole("button", { name: "Finish", exact: true });
+  const actionBar = page.locator(".visit-action-bar");
+  const navigation = page.locator(".agent-frame .sidebar nav");
+  for (const [width, height] of [
+    [320, 568],
+    [360, 800],
+    [390, 844],
+    [768, 1024],
+    [1024, 768],
+    [1440, 900],
+  ]) {
+    smokeStage = `B03 form actions at ${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    const bounds = await finishAction.boundingBox();
+    if (!bounds || bounds.x < 0 || bounds.y < 0) {
+      smokeStage += `: Finish bounds ${JSON.stringify(bounds)}`;
+    }
+    assert(bounds && bounds.x >= 0 && bounds.y >= 0);
+    if (bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
+      smokeStage += `: Finish outside viewport ${JSON.stringify(bounds)}`;
+    }
+    assert(bounds.x + bounds.width <= width && bounds.y + bounds.height <= height);
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (scrollWidth > width) smokeStage += `: horizontal overflow ${scrollWidth}px`;
+    assert(scrollWidth <= width);
+    const navBounds = await navigation.boundingBox();
+    if (navBounds && width < 992) {
+      const barBounds = await actionBar.boundingBox();
+      if (!barBounds || barBounds.y + barBounds.height > navBounds.y) {
+        smokeStage += `: action/nav overlap ${JSON.stringify({ barBounds, navBounds })}`;
+      }
+      assert(barBounds && barBounds.y + barBounds.height <= navBounds.y);
+    }
+  }
+  smokeStage = "B03 action bar with mobile keyboard viewport";
+  await page.setViewportSize({ width: 390, height: 390 });
+  await page.getByLabel("Notes").focus();
+  await page.waitForFunction(() =>
+    document.querySelector(".agent-frame").hasAttribute("data-visit-focused"),
+  );
+  assert.equal(await navigation.evaluate((nav) => getComputedStyle(nav).visibility), "hidden");
+  assert.equal(await actionBar.evaluate((bar) => getComputedStyle(bar).bottom), "0px");
+  assert.equal(
+    await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBlockEnd),
+    "0px",
+  );
+  const keyboardActionBounds = await actionBar.boundingBox();
+  assert(
+    keyboardActionBounds && keyboardActionBounds.y + keyboardActionBounds.height <= 390,
+    `Visit actions outside keyboard viewport: ${JSON.stringify(keyboardActionBounds)}`,
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
   const date = page.getByLabel("Next contact date");
   await page.getByRole("button", { name: "Today", exact: true }).click();
   const selectedDate = await date.inputValue();
@@ -825,13 +903,64 @@ async function verifyVisitDraft(page, context) {
   const notes = page.getByLabel("Notes");
   const draft = "Fictional active visit draft";
   await notes.fill(draft);
+  await page.getByLabel("Follow-up pending").check();
+  const phone = page.locator("#id_phone");
+  const phoneCount = await phone.count();
+  if (phoneCount !== 1) {
+    smokeStage = `B03 phone field count ${phoneCount}; labels ${JSON.stringify(await page.locator(".visit-fields label").allTextContents())}`;
+  }
+  assert.equal(phoneCount, 1);
+  if (!(await phone.isVisible())) smokeStage = "B03 phone field is not visible";
+  assert(await phone.isVisible());
+  const invalidNote = "Confirm the synthetic delivery date.";
+  smokeStage = "B03 bring phone into view above fixed actions";
+  await phone.evaluate((field) => field.scrollIntoView({ block: "center" }));
+  smokeStage = "B03 enter synthetic invalid phone";
+  await phone.fill("synthetic-invalid-phone");
+  smokeStage = "B03 enter follow-up note";
+  await notes.fill(invalidNote);
+  smokeStage = "B03 submit invalid follow-up";
+  const invalidSubmission = page.waitForResponse(
+    (response) => response.url() === closeUrl && response.request().method() === "POST",
+  );
+  await phone.press("Enter");
+  smokeStage = "B03 wait for invalid follow-up response";
+  const invalidResponse = await invalidSubmission;
+  if (invalidResponse.status() !== 400) {
+    smokeStage = `B03 invalid follow-up response status ${invalidResponse.status()}`;
+  }
+  assert.equal(invalidResponse.status(), 400);
+  if ((await phone.inputValue()) !== "synthetic-invalid-phone") {
+    smokeStage = "B03 invalid follow-up did not retain the phone field";
+  }
+  assert.equal(await phone.inputValue(), "synthetic-invalid-phone");
+  if ((await notes.inputValue()) !== invalidNote) {
+    smokeStage = "B03 invalid follow-up did not retain Notes";
+  }
+  assert.equal(await notes.inputValue(), invalidNote);
+  if (!(await phone.evaluate((field) => field === document.activeElement))) {
+    smokeStage = "B03 invalid follow-up did not focus the invalid field";
+  }
+  assert(await phone.evaluate((field) => field === document.activeElement));
+
   const other = await context.newPage();
+  let peer;
   try {
+    smokeStage = "B03 two-tab draft protection";
+    peer = await browser.newPage({ serviceWorkers: "block" });
+    await signIn(peer, new URL(queueUrl).origin, {
+      username: required("SHIFT_SMOKE_PEER_USERNAME"),
+      password: required("SHIFT_SMOKE_PEER_PASSWORD"),
+      seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
+    });
+    await peer.goto(queueUrl);
     await other.goto(closeUrl);
-    assert.equal(await notes.inputValue(), draft);
+    assert.equal(await notes.inputValue(), invalidNote);
     assert.equal(await other.getByLabel("Notes").inputValue(), "");
     await page.getByLabel("Next contact date").fill("");
     await page.getByLabel("Follow-up pending").uncheck();
+    await phone.fill("");
+    await notes.fill("");
     const stale = await other
       .locator("[data-visit-form]")
       .evaluate((form) => [...new FormData(form)]);
@@ -847,6 +976,45 @@ async function verifyVisitDraft(page, context) {
   } finally {
     await other.close();
   }
+
+  smokeStage = "B03 start transfer visit";
+  await createTicket(page);
+  await page.getByRole("button", { name: "Call next" }).click();
+  const transferDraft = "Fictional details to discard after confirmed transfer";
+  await page.getByLabel("Name or business name").fill(transferDraft);
+  const email = page.locator("#id_email");
+  await email.fill("invalid-email");
+  assert(await email.evaluate((field) => field.validity.typeMismatch));
+  await page
+    .getByLabel("Transfer to")
+    .selectOption({ label: required("SHIFT_SMOKE_PEER_USERNAME") });
+  const transfer = page.getByRole("button", { name: "Transfer", exact: true });
+  smokeStage = "B03 cancel transfer and retain entered values";
+  const cancelled = page.waitForEvent("dialog").then(async (dialog) => {
+    assert.equal(dialog.type(), "confirm");
+    await dialog.dismiss();
+  });
+  const transferClick = transfer.click();
+  await Promise.all([cancelled, transferClick]);
+  assert.equal(await page.getByLabel("Name or business name").inputValue(), transferDraft);
+  assert.equal(await email.inputValue(), "invalid-email");
+  assert.equal(await transfer.count(), 1);
+
+  smokeStage = "B03 confirm transfer and resume with recipient";
+  const accepted = page.waitForEvent("dialog").then(async (dialog) => {
+    assert.equal(dialog.type(), "confirm");
+    assert.match(dialog.message(), /changes.*discarded/i);
+    await dialog.accept();
+  });
+  const acceptedClick = transfer.click();
+  await Promise.all([accepted, acceptedClick]);
+  await page.waitForURL(queueUrl);
+  await peer.goto(queueUrl);
+  await peer.getByRole("link", { name: /Resume ticket/ }).click();
+  assert.equal(await peer.getByLabel("Name or business name").inputValue(), "");
+  assert.equal(await peer.locator("#id_email").inputValue(), "");
+  await finishVisit(peer);
+  await peer.close();
 }
 
 async function verifyContactDate(page, queueUrl) {
@@ -877,6 +1045,7 @@ async function verifyContactDate(page, queueUrl) {
 }
 
 let smokeStage = "configuration";
+const lastTotpStep = new Map();
 
 async function smoke() {
   const url = new URL(required("SHIFT_SMOKE_URL"));
@@ -1071,6 +1240,8 @@ async function smoke() {
       await verifyQueuePriority(page, queueUrl);
       smokeStage = "absence, recovery and manual selection";
       await verifyQueueLifecycle(page, queueUrl);
+      smokeStage = "B03 draft protection and transfer from the active visit form";
+      await verifyVisitDraft(browser, page, context, queueUrl);
       smokeStage = "focus and permission invalidation";
       await verifyFocusedQueue(browser, page, queueUrl, username);
     }
@@ -1078,7 +1249,7 @@ async function smoke() {
     if (regression === "transfer") await verifyTransfer(browser, page, queueUrl);
     if (regression === "diagnostics") await verifyDiagnostics(page, context);
     if (regression === "contact-date") await verifyContactDate(page, queueUrl);
-    if (regression === "draft") await verifyVisitDraft(page, context);
+    if (regression === "draft") await verifyVisitDraft(browser, page, context, queueUrl);
     if (regression === "csrf") {
       await verifySameUserReauthentication(page, queueUrl, {
         username,

@@ -341,6 +341,15 @@ msgstr "Ese comercial ya no está disponible para el traspaso."
 msgid "Transfer"
 msgstr "Traspasar"
 
+msgid "Transfer to"
+msgstr "Traspasar a"
+
+msgid "Transfer this visit? Any unsubmitted changes will be discarded."
+msgstr "¿Traspasar esta atención? Se descartarán los cambios que no se hayan guardado."
+
+msgid "Check the form and try again."
+msgstr "Comprueba el formulario y vuelve a intentarlo."
+
 #, python-format
 msgid "Transfer ticket %(number)s to the selected agent now?"
 msgstr "¿Traspasar ahora el turno %(number)s al comercial seleccionado?"
