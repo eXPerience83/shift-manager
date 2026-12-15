@@ -1282,6 +1282,10 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
       return response.status;
     }, stale);
     assert.equal(result, 409);
+    await other.getByLabel("Notes").fill("Synthetic stale draft");
+    await finishVisit(other, false);
+    await other.getByText("This form is out of date.", { exact: false }).waitFor();
+    assert.equal(await other.locator("[data-visit-form]").count(), 0);
     console.log("B07 recovered the committed Finish from the queue and rejected stale replay.");
   } finally {
     await other.close();

@@ -488,7 +488,11 @@ if (visitForm) {
       const revision = response.headers.get("X-Visit-Revision");
       if (lostAccess(response) || response.status === 409) {
         leaveVisit();
-      } else if (response.status === 204 && revision && revision !== visitForm.elements.revision.value) {
+      } else if (
+        response.status === 204 &&
+        revision &&
+        revision !== visitForm.elements.revision.value
+      ) {
         showFinishConflict();
       } else if (response.status === 204 && revision) {
         checking = false;
