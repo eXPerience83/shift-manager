@@ -422,7 +422,6 @@ if (visitForm) {
     event.returnValue = "";
   };
   const draftChanged = () => {
-    if (submitting) return;
     window.addEventListener("beforeunload", warnBeforeLeaving);
   };
   visitForm.addEventListener("input", draftChanged);
@@ -479,7 +478,7 @@ if (visitForm) {
     const invalid = visitForm.querySelector('[aria-invalid="true"]');
     const error = visitForm.querySelector(".errorlist");
     if (!invalid && error) error.tabIndex = -1;
-    (invalid || error)?.focus();
+    return invalid || error;
   };
   const checkFinish = async () => {
     checking = true;
@@ -504,9 +503,8 @@ if (visitForm) {
       announceFinish(finishStatus.dataset.check);
     }
   };
-  const finish = async () => {
+  const finish = async (fields) => {
     try {
-      const fields = new URLSearchParams(new FormData(visitForm));
       fields.set("action", "finish");
       const response = await finishRequest("POST", fields);
       if (
@@ -525,14 +523,15 @@ if (visitForm) {
           .parseFromString(await response.text(), "text/html")
           .querySelector("[data-visit-form][data-returned-draft]");
         if (returned) {
-          showFinishErrors(returned);
-          return;
+          finishStatus.hidden = true;
+          return showFinishErrors(returned);
         }
       }
     } catch {
       // The server might already have committed the close. Check before allowing another POST.
     }
     await checkFinish();
+    return null;
   };
   visitForm.addEventListener("submit", async (event) => {
     const transfer = event.submitter?.value === "transfer";
@@ -551,13 +550,22 @@ if (visitForm) {
       return;
     }
     event.preventDefault();
-    finishStatus.hidden = true;
+    // Capture successful controls before disabling them, including the current CSRF and revision.
+    const fields = checking ? null : new URLSearchParams(new FormData(visitForm));
+    const controls = visitForm.querySelectorAll(
+      ':is(input:not([type="hidden"]), select, textarea, button):enabled',
+    );
+    for (const control of controls) control.disabled = true;
+    announceFinish(finishStatus.dataset.processing);
+    let errorFocus;
     try {
       if (checking) await checkFinish();
-      else await finish();
+      else errorFocus = await finish(fields);
     } finally {
+      for (const control of controls) control.disabled = false;
       submitting = false;
     }
+    errorFocus?.focus();
   });
   window.addEventListener("pagehide", (event) => {
     if (event.persisted) document.body.hidden = true;

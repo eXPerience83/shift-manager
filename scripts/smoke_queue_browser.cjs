@@ -1167,6 +1167,10 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     assert.equal(paused.responseStatusCode, 400);
     await notes.evaluate((field) => field.focus());
     await page.keyboard.insertText(" synthetic late edit");
+    await page.getByRole("status").filter({ hasText: "Processing visit. Please wait." }).waitFor();
+    assert(await notes.isDisabled());
+    assert(await finishAction.isDisabled());
+    assert(await page.getByRole("button", { name: "Transfer", exact: true }).isDisabled());
     editedWhilePending = (await notes.inputValue()) !== invalidNote;
     console.log(
       `B07 held Finish response: late editing ${editedWhilePending ? "possible" : "blocked"}.`,
@@ -1191,6 +1195,8 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   assert.equal(await notes.inputValue(), invalidNote);
   await page.waitForFunction(() => document.activeElement?.id === "id_phone");
   assert(await phone.evaluate((field) => field.getAttribute("aria-invalid") === "true"));
+  assert(await notes.isEnabled());
+  assert(await finishAction.isEnabled());
 
   const other = await context.newPage();
   let peer;
@@ -1224,7 +1230,14 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     const abortFirst = async (route) => {
       if (route.request().method() === "HEAD") {
         if (disconnected) await route.abort("internetdisconnected");
-        else await route.fallback();
+        else {
+          assert(await notes.isDisabled());
+          assert(await finishAction.isDisabled());
+          await notes.evaluate((field) => field.focus());
+          await page.keyboard.insertText(" synthetic late edit");
+          assert.equal(await notes.inputValue(), recoveredDraft);
+          await route.fallback();
+        }
         return;
       }
       posts += 1;
@@ -1259,6 +1272,14 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     );
     await history.reload();
     assert.equal(await completed.count(), 0);
+    assert(await notes.isEnabled());
+    assert(await finishAction.isEnabled());
+    const warnOnExit = page.waitForEvent("dialog").then(async (dialog) => {
+      assert.equal(dialog.type(), "beforeunload");
+      await dialog.dismiss();
+    });
+    await Promise.all([warnOnExit, page.getByRole("link", { name: "Back to queue" }).click()]);
+    assert.equal(await notes.inputValue(), recoveredDraft);
     await page.unroute(closeUrl, abortFirst);
     console.log("B07 retained the in-page draft and prevented a second POST before manual retry.");
 

@@ -1158,3 +1158,6 @@ msgstr "No se pudo comprobar el resultado. Vuelve a conectarte y pulsa Finalizar
 
 msgid "The visit is still active. Your draft was kept. Select Finish to try again."
 msgstr "La atención sigue activa y el borrador se ha conservado. Pulsa Finalizar para volver a intentarlo."
+
+msgid "Processing visit. Please wait."
+msgstr "Procesando la atención. Espera un momento."
