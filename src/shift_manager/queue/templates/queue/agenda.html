@@ -1,7 +1,6 @@
 {% extends "shell.html" %}
 {% load i18n l10n %}
-{% block title %}{% if team %}{% translate "Store follow-up agenda" %}{% else %}{% translate "My follow-up agenda" %}{% endif %} · Shift Manager</div>
-{% endblock %}
+{% block title %}{% if team %}{% translate "Store follow-up agenda" %}{% else %}{% translate "My follow-up agenda" %}{% endif %} · Shift Manager{% endblock %}
 {% block content %}
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>

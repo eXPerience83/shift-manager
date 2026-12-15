@@ -1053,6 +1053,7 @@ async function verifyFollowUpNavigation(page, queueUrl) {
 
   smokeStage = "B04 resolve from the selected agenda day";
   await navigation.getByRole("link", { name: "Agenda", exact: true }).click();
+  assert.equal(await page.title(), "My follow-up agenda · Shift Manager");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await ticket.click();
   await page.getByRole("button", { name: "Mark follow-up resolved" }).click();
