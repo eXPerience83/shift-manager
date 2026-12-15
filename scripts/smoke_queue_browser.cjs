@@ -1199,9 +1199,11 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
 
     smokeStage = "B07 pre-receipt interruption and double Finish";
     let posts = 0;
+    let disconnected = true;
     const abortFirst = async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
+      if (route.request().method() === "HEAD") {
+        if (disconnected) await route.abort("internetdisconnected");
+        else await route.fallback();
         return;
       }
       posts += 1;
@@ -1213,6 +1215,10 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
       await route.abort("internetdisconnected");
     };
     await page.route(closeUrl, abortFirst);
+    await finishVisit(page, false);
+    await page.getByText("The result could not be verified.", { exact: false }).waitFor();
+    assert.equal(await notes.inputValue(), recoveredDraft);
+    disconnected = false;
     await finishVisit(page, false);
     await page
       .getByText("The visit is still active. Your draft was kept.", { exact: false })

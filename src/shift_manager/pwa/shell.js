@@ -435,7 +435,7 @@ if (visitForm) {
       headers: { "X-Visit-Completion": "1" },
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout?.(15000),
     });
   const leaveVisit = () => {
     const queue = document.querySelector("[data-visit-queue]").href;
