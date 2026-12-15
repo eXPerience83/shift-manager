@@ -65,7 +65,7 @@ Advance search, protected arrival name, reports, identity and About when their a
 
 ## DEMO 1 acceptance checkpoint
 
-B07 requires the A and B regression suites, PostgreSQL races and restore checks, categorized immediate service with waiting customers, four-role browser journeys, responsive ES/EN and verifiable build identity. Record gaps and owner disposition against the exact candidate in #14.
+B07 requires the A and B regression suites, PostgreSQL races and restore checks, categorized immediate service with waiting customers, four-role browser journeys, responsive ES/EN and verifiable build identity. Record gaps and owner disposition against the exact candidate in #14. The [B07 targeted follow-up in #14](https://github.com/eXPerience83/shift-manager/issues/14) tracks PostgreSQL race evidence, follow-up date semantics and PWA recovery against `15ce19d8fb73114c2c4749d3fd5663b05a270aae`. DEMO 1 remains pending owner acceptance. Physical checks and external artifact admission are separate from synthetic CI.
 
 ## DEMO 2 acceptance checkpoint
 
