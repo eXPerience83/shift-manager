@@ -1121,3 +1121,34 @@ msgstr "No hay seguimientos pendientes para este filtro."
 
 msgid "The CSV includes your final closures on the selected date in the store time zone. Transferred interventions are excluded."
 msgstr "El CSV incluye tus cierres en la fecha seleccionada, según la zona horaria de la tienda. Las intervenciones transferidas quedan excluidas."
+
+msgid "Back to administrative roles"
+msgstr "Volver a roles administrativos"
+
+msgid "Commercial assignments"
+msgstr "Asignaciones de comerciales"
+
+msgid "Reassign agent"
+msgstr "Reasignar comercial"
+
+msgid "Username"
+msgstr "Nombre de usuario"
+
+msgid "Destination store"
+msgstr "Tienda de destino"
+
+msgid "Protected visit records are unavailable. Try again later."
+msgstr "Los registros protegidos de atención no están disponibles. Inténtalo más tarde."
+
+msgid "Resolve the agent's active work and follow-ups first."
+msgstr "Resuelve primero la atención activa y los seguimientos del comercial."
+
+msgid "The selected assignment has changed."
+msgstr "La asignación seleccionada ha cambiado."
+
+msgid "This form is out of date. Reopen the active visit to continue."
+msgstr "Este formulario está desactualizado. Vuelve a abrir la atención activa para continuar."
+
+#, python-format
+msgid "Reassign %(username)s"
+msgstr "Reasignar a %(username)s"

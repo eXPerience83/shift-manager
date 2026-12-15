@@ -17,7 +17,7 @@
 </header>
 
 <div class="agenda-layout">
-<section class="panel stack" aria-labelledby="week-heading">
+<section class="panel stack agenda-week" aria-labelledby="week-heading">
   <h2 id="week-heading">{% blocktranslate with count=total %}Pending this week: {{ count }}{% endblocktranslate %}</h2>
   <p>{{ days.0.0|date:"j M Y" }} – {{ days|last|first|date:"j M Y" }}</p>
   <nav class="actions" aria-label="{% translate 'Week navigation' %}">

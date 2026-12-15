@@ -2,7 +2,7 @@ const theme = document.querySelector("#theme");
 const storageKey = "shift-manager-theme";
 
 function applyTheme(value) {
-  if (["light", "dark", "system"].includes(value)) {
+  if (theme && ["light", "dark", "system"].includes(value)) {
     document.documentElement.dataset.theme = value;
     theme.value = value;
   }
@@ -14,7 +14,7 @@ try {
   // The selector still works when browser storage is unavailable.
 }
 
-theme.addEventListener("change", () => {
+theme?.addEventListener("change", () => {
   applyTheme(theme.value);
   try {
     localStorage.setItem(storageKey, theme.value);
@@ -27,7 +27,7 @@ const palette = document.querySelector("#palette");
 const paletteKey = "shift-manager-palette";
 
 function applyPalette(value) {
-  if (Array.from(palette.options).some((option) => option.value === value)) {
+  if (palette && Array.from(palette.options).some((option) => option.value === value)) {
     const display = document.documentElement.dataset;
     display.palette = value === "organization" ? display.defaultPalette : value;
     palette.value = value;
@@ -40,7 +40,7 @@ try {
   // The selector still works when browser storage is unavailable.
 }
 
-palette.addEventListener("change", () => {
+palette?.addEventListener("change", () => {
   applyPalette(palette.value);
   try {
     localStorage.setItem(paletteKey, palette.value);
