@@ -90,7 +90,7 @@ Require v2 for fresh recovery. Verify strictest idle and absolute limits across 
 
 ### Block B planning gate — 2026-12-13
 
-P01/P02 and the nine additional visual decisions are approved in [UI_UX.md](UI_UX.md#dirección-visual-aprobada). Astra prepares the detailed layouts and focused assignment plan; the owner reviews and approves them before Sol implements or creates functional PRs. Luna handles authorized review and controlled integration as described in [HANDOFF.md](HANDOFF.md#restart). This documentation checkpoint does not authorize implementation, release, startup or deployment. Preserve Block A and B06, all privacy and authorization gates, and separate C/D/E/F scope.
+P01/P02 and the nine additional visual decisions are approved in [UI_UX.md](UI_UX.md#dirección-visual-aprobada). Astra prepares the detailed layouts and focused assignment plan; the owner reviews and approves them before Sol implements or creates functional PRs. SOL performs initial review and requests CodeRabbit when authorized and eligible. ChatGPT handles independent technical review and owner-authorized integration. ASTRA retains architectural review and LUNA handles bounded maintenance and documentation. See [HANDOFF.md](HANDOFF.md#restart). This documentation checkpoint does not authorize implementation, release, startup or deployment. Preserve Block A and B06, all privacy and authorization gates, and separate C/D/E/F scope.
 
 ### B07 · DEMO 1
 

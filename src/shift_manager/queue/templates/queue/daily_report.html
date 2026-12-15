@@ -5,6 +5,7 @@
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>
   <h1>{% translate "Reports" %}</h1>
+  {% include 'queue/report_navigation.html' %}
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
 </header>
 <section class="panel stack">

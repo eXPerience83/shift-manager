@@ -9,7 +9,9 @@ from django.db import connection, transaction
 from django.db.models import Count, Exists, OuterRef, Q
 from django.db.models.functions import Collate, TruncDate
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
@@ -21,6 +23,38 @@ from shift_manager.queue.service import Role, _location
 
 CONTACT_DATE = "entry__details__next_contact"
 DISMISSAL = "follow_up_dismissal"
+
+PENDING_PERIODS = ("today", "overdue", "upcoming", "unscheduled")
+
+
+def visit_return(store, hidden, params):
+    """Build a same-store destination from presentation state only."""
+    origin = params.get("origin")
+    query = {}
+    route = "my-visits"
+    if origin == "agenda" and not {"follow_up", "next_contact"}.intersection(hidden):
+        raw_day = params.get("day", "")
+        try:
+            day = parse_date(raw_day) if len(raw_day) == 10 else None
+        except ValueError:
+            day = None
+        if day and day.isoformat() == raw_day:
+            route = "my-follow-up-agenda"
+            query["day"] = raw_day
+        else:
+            origin = None
+    elif origin == "pending" and "follow_up" not in hidden:
+        query["pending"] = "1"
+        period = params.get("period")
+        if period in PENDING_PERIODS and "next_contact" not in hidden:
+            query["period"] = period
+    elif origin != "history":
+        origin = None
+    page = params.get("page", "")
+    if origin and page.isascii() and page.isdecimal() and len(page) <= 9:
+        query["page"] = page
+    return origin, reverse(route, args=[store.pk], query=query)
+
 
 # Keep syntax-based eligibility for already saved tasks. New values also pass
 # the stricter form validation before they can be stored.

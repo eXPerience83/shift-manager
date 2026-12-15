@@ -1017,6 +1017,52 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await peer.close();
 }
 
+async function verifyFollowUpNavigation(page, queueUrl) {
+  const navigation = page.getByRole("navigation", { name: "Main navigation" });
+  await createTicket(page);
+  await page.getByRole("button", { name: "Call next" }).click();
+  await page.getByLabel("Phone", { exact: true }).fill("+12025550123");
+  await page.getByLabel("Notes", { exact: true }).fill("Fictional B04 follow-up");
+  await page.getByLabel("Follow-up pending").check();
+  await finishVisit(page);
+  await page.waitForURL(queueUrl);
+  const reminder = page.getByRole("link", { name: "Follow-ups pending: 1", exact: true });
+  await reminder.waitFor();
+  await navigation.getByRole("link", { name: "Pending follow-ups" }).click();
+  await page.getByRole("heading", { name: "Pending follow-ups · 1" }).waitFor();
+  await page.getByRole("link", { name: "Unscheduled follow-ups" }).click();
+  const ticket = page.getByRole("link", { name: /^Ticket \d+$/ });
+  const retained = page.url();
+  await ticket.click();
+  const back = page.getByRole("link", { name: "Pending follow-ups", exact: true });
+  assert.equal(await back.count(), 2);
+  assert.match(
+    await page
+      .locator("main")
+      .getByRole("link", { name: "Pending follow-ups" })
+      .getAttribute("href"),
+    /period=unscheduled&page=1$/,
+  );
+  await page
+    .getByRole("group", { name: "Contact date shortcuts" })
+    .getByRole("button", { name: "Today" })
+    .click();
+  await page.getByRole("button", { name: "Save contact date" }).click();
+  await page.waitForURL(`${retained}&page=1`);
+
+  await navigation.getByRole("link", { name: "Agenda", exact: true }).click();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await ticket.click();
+  await page.getByRole("button", { name: "Mark follow-up resolved" }).click();
+  await page.getByText("No follow-ups scheduled for this day.").waitFor();
+  assert.match(page.url(), /day=\d{4}-\d{2}-\d{2}&page=1$/);
+
+  await navigation.getByRole("link", { name: "Reports" }).click();
+  await page.getByRole("link", { name: "History" }).click();
+  await page.getByRole("heading", { name: "Export my closed visits" }).waitFor();
+  await page.goto(queueUrl);
+}
+
 async function verifyContactDate(page, queueUrl) {
   await createTicket(page);
   await page.getByRole("button", { name: "Call next" }).click();
@@ -1242,6 +1288,8 @@ async function smoke() {
       await verifyQueueLifecycle(page, queueUrl);
       smokeStage = "B03 draft protection and transfer from the active visit form";
       await verifyVisitDraft(browser, page, context, queueUrl);
+      smokeStage = "B04 agenda, pending return and personal history";
+      await verifyFollowUpNavigation(page, queueUrl);
       smokeStage = "focus and permission invalidation";
       await verifyFocusedQueue(browser, page, queueUrl, username);
     }

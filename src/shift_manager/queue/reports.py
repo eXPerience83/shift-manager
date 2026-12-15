@@ -10,6 +10,7 @@ from django.db import connection, transaction
 from django.db.models import Avg, Count, F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, TruncDate
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
@@ -105,7 +106,12 @@ def daily_report(request, location_id):
     form = ReportFilters(request.GET or None, initial={"day": today.isoformat()})
     if not (can_compare and can_serve):
         form.fields.pop("own")
-    context = {"form": form, "store": store}
+    context = {
+        "form": form,
+        "store": store,
+        "can_serve": can_serve,
+        "report_url": reverse("daily-report", args=[store.pk]),
+    }
     if form.is_bound and not form.is_valid():
         return render(request, "queue/daily_report.html", context, status=400)
     filters = form.cleaned_data if form.is_bound else {}

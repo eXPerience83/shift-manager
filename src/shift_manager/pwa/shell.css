@@ -921,3 +921,34 @@ main > :is(.panel, .location-list) + :is(.panel, .location-list) {
     justify-content: flex-start;
   }
 }
+
+.agenda-layout {
+  display: grid;
+  gap: var(--space, 1rem);
+  align-items: start;
+}
+
+.agenda-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.125rem;
+}
+
+.agenda-days .button {
+  display: grid;
+  min-inline-size: 0;
+  padding-inline: 0;
+  text-align: center;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.agenda-days time {
+  display: grid;
+}
+
+@media (min-width: 70rem) {
+  .agenda-layout {
+    grid-template-columns: minmax(20rem, 1fr) minmax(0, 2fr);
+  }
+}

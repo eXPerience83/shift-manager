@@ -1106,3 +1106,18 @@ msgstr "Selecciona una categoría"
 
 msgid "Available"
 msgstr "Disponible"
+
+msgid "History"
+msgstr "Historial"
+
+msgid "Summary"
+msgstr "Resumen"
+
+msgid "Completed"
+msgstr "Finalizada"
+
+msgid "No pending follow-ups match this view."
+msgstr "No hay seguimientos pendientes para este filtro."
+
+msgid "The CSV includes your final closures on the selected date in the store time zone. Transferred interventions are excluded."
+msgstr "El CSV incluye tus cierres en la fecha seleccionada, según la zona horaria de la tienda. Las intervenciones transferidas quedan excluidas."

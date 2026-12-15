@@ -1,14 +1,14 @@
 {% extends "shell.html" %}
-{% load i18n tz %}
-{% block title %}{% translate "My completed interventions" %} · Shift Manager{% endblock %}
+{% load i18n l10n tz %}
+{% block title %}{% if pending %}{% translate "Pending follow-ups" %}{% else %}{% translate "Reports" %} · {% translate "History" %}{% endif %} · Shift Manager{% endblock %}
 {% block content %}
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>
-  <h1>{% translate "My completed interventions" %}</h1>
+  <h1>{% if pending %}{% translate "Pending follow-ups" %} · {{ page.paginator.count }}{% else %}{% translate "Reports" %}{% endif %}</h1>
+  {% if not pending %}{% include 'queue/report_navigation.html' with can_serve=True history=True %}{% endif %}
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
   {% if show_follow_up %}
     {% if pending %}
-      <a href="{% url 'my-visits' store.pk %}">{% translate "All completed interventions" %}</a>
       {% if show_next_contact %}
         <a href="{% url 'my-follow-up-agenda' store.pk %}">{% translate "My follow-up agenda" %}</a>
         <nav class="actions" aria-label="{% translate 'Follow-up filters' %}">
@@ -37,7 +37,9 @@
 </section>
 {% endif %}
 {% if export_form %}
-<section class="panel">
+<section class="panel stack" aria-labelledby="export-heading">
+  <h2 id="export-heading">{% translate "Export my closed visits" %}</h2>
+  <p>{% translate "The CSV includes your final closures on the selected date in the store time zone. Transferred interventions are excluded." %}</p>
   <form method="post" action="{% url 'export-my-visits' store.pk %}" class="stack">
     {% csrf_token %}
     {{ export_form.as_p }}
@@ -45,27 +47,32 @@
   </form>
 </section>
 {% endif %}
+{% if not pending %}<h2>{% translate "My completed interventions" %}</h2>{% endif %}
 <ul class="location-list">
   {% for intervention in page %}
     <li class="panel">
-      <a href="{% url 'my-visit' store.pk intervention.pk %}">{% blocktranslate with number=intervention.entry.number %}Ticket {{ number }}{% endblocktranslate %}</a>
+      <a href="{% url 'my-visit' store.pk intervention.pk %}?origin={% if pending %}pending{% else %}history{% endif %}{% if period %}&amp;period={{ period|urlencode }}{% endif %}{% if not searching %}&amp;page={{ page.number|unlocalize }}{% endif %}">{% blocktranslate with number=intervention.entry.number %}Ticket {{ number }}{% endblocktranslate %}</a>
       · {{ intervention.ended_at|timezone:store_timezone }}
+      {% if not pending and show_category and intervention.entry.category_label %}· {{ intervention.entry.get_category_display }}{% endif %}
       {% if show_customer_name and intervention.entry.details.customer_name %}· {{ intervention.entry.details.customer_name }}{% endif %}
       {% if show_next_contact and intervention.entry.details.next_contact %}· {% translate "Next contact date" %}: {{ intervention.entry.details.next_contact }}{% endif %}
-      {% if intervention.transferred %}· {% translate "Transferred" %}{% endif %}
+      {% if pending and show_next_contact %}
+        <span class="status">{% if not intervention.entry.details.next_contact %}{% translate "Unscheduled follow-ups" %}{% elif intervention.entry.details.next_contact < today %}{% translate "Overdue follow-ups" %}{% elif intervention.entry.details.next_contact == today %}{% translate "Due today" %}{% else %}{% translate "Upcoming follow-ups" %}{% endif %}</span>
+      {% elif not pending %}· {% if intervention.transferred %}{% translate "Transferred" %}{% else %}{% translate "Completed" %}{% endif %}{% endif %}
     </li>
   {% empty %}
-    <li class="panel">{% translate "No interventions match this view." %}</li>
+    <li class="panel">{% if pending %}{% translate "No pending follow-ups match this view." %}{% else %}{% translate "No interventions match this view." %}{% endif %}</li>
   {% endfor %}
 </ul>
 {% if page.has_other_pages %}
-<nav aria-label="{% translate 'Ticket pages' %}">
+<nav class="actions pagination" aria-label="{% translate 'Ticket pages' %}">
+  {% blocktranslate with current=page.number total=page.paginator.num_pages %}Page {{ current }} of {{ total }}{% endblocktranslate %}
   {% if searching %}
-    {% if page.has_previous %}<button class="button" type="submit" form="visit-search" name="page" value="{{ page.previous_page_number }}">{% translate "Previous" %}</button>{% endif %}
-    {% if page.has_next %}<button class="button" type="submit" form="visit-search" name="page" value="{{ page.next_page_number }}">{% translate "Next" %}</button>{% endif %}
+    {% if page.has_previous %}<button class="button" type="submit" form="visit-search" name="page" value="{{ page.previous_page_number|unlocalize }}">{% translate "Previous" %}</button>{% endif %}
+    {% if page.has_next %}<button class="button" type="submit" form="visit-search" name="page" value="{{ page.next_page_number|unlocalize }}">{% translate "Next" %}</button>{% endif %}
   {% else %}
-    {% if page.has_previous %}<a href="{{ list_url }}{% if pending %}&amp;{% else %}?{% endif %}page={{ page.previous_page_number }}">{% translate "Previous" %}</a>{% endif %}
-    {% if page.has_next %}<a href="{{ list_url }}{% if pending %}&amp;{% else %}?{% endif %}page={{ page.next_page_number }}">{% translate "Next" %}</a>{% endif %}
+    {% if page.has_previous %}<a href="{{ list_url }}{% if pending %}&amp;{% else %}?{% endif %}page={{ page.previous_page_number|unlocalize }}">{% translate "Previous" %}</a>{% endif %}
+    {% if page.has_next %}<a href="{{ list_url }}{% if pending %}&amp;{% else %}?{% endif %}page={{ page.next_page_number|unlocalize }}">{% translate "Next" %}</a>{% endif %}
   {% endif %}
 </nav>
 {% endif %}
