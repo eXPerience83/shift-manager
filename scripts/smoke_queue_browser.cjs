@@ -1121,6 +1121,16 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   const notes = page.getByLabel("Notes");
   const draft = "Fictional active visit draft";
   await notes.fill(draft);
+  smokeStage = "B07 edit in place offline and reconnect without losing the draft";
+  await context.setOffline(true);
+  await page.waitForFunction(() => !navigator.onLine);
+  await notes.fill(`${draft} edited offline`);
+  assert.equal(page.url(), closeUrl);
+  await context.setOffline(false);
+  await page.waitForFunction(() => navigator.onLine);
+  assert.equal(await notes.inputValue(), `${draft} edited offline`);
+  console.log("B07 retained the correcting draft during offline editing and reconnect.");
+
   await page.getByLabel("Follow-up pending").check();
   const phone = page.locator("#id_phone");
   const phoneCount = await phone.count();
@@ -1182,7 +1192,26 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     const stale = await other
       .locator("[data-visit-form]")
       .evaluate((form) => [...new FormData(form)]);
+    smokeStage = "B07 committed Finish with response lost in transit";
+    let upstreamStatus;
+    await page.route(
+      closeUrl,
+      async (route) => {
+        const committed = await route.fetch({ maxRedirects: 0 });
+        upstreamStatus = committed.status();
+        await route.abort("connectionreset");
+      },
+      { times: 1 },
+    );
+    const lostResponse = page.waitForEvent("requestfailed", {
+      predicate: (request) => request.url() === closeUrl && request.method() === "POST",
+    });
     await finishVisit(page);
+    await lostResponse;
+    assert.equal(upstreamStatus, 302);
+    await page.goto(queueUrl);
+    await page.getByText("No active tickets.", { exact: true }).waitFor();
+
     const result = await other.evaluate(async (fields) => {
       const response = await fetch(window.location.href, {
         method: "POST",
@@ -1191,6 +1220,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
       return response.status;
     }, stale);
     assert.equal(result, 409);
+    console.log("B07 recovered the committed Finish from the queue and rejected stale replay.");
   } finally {
     await other.close();
   }

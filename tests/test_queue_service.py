@@ -24,7 +24,13 @@ from shift_manager.accounts.models import (
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.accounts.staff import revoke_agent
-from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent, ServiceCategory
+from shift_manager.queue.models import (
+    Interaction,
+    QueueEntry,
+    QueueEvent,
+    ServiceCategory,
+    VisitDetails,
+)
 from shift_manager.queue.reports import store_report
 from shift_manager.queue.service import (
     QueueConflict,
@@ -912,3 +918,76 @@ def test_database_rejects_second_active_visit_for_same_agent(stores):
     assert not other.interactions.exists()
     finish_synthetic_visit(agent, store.pk, entry_id=first.entry_id)
     Interaction.objects.create(entry=other, agent=agent)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("operation", ["immediate", "transfer"])
+def test_postgresql_serializes_two_operations_for_one_agent(stores, settings, operation):
+    assert connection.vendor == "postgresql"
+    store, _, _ = stores
+    agent = staff("synthetic-target", store, usable=True)
+    waiting = enqueue_synthetic(agent, store.pk)
+    originals = []
+    if operation == "transfer":
+        settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+        enroll(agent)
+        for index in range(2):
+            sender = staff(f"synthetic-source-{index}", store)
+            originals.append(start_synthetic(sender, store.pk, immediate=True))
+
+    def ticket_rows():
+        return QueueEntry.objects.filter(location=store).order_by("number").values()
+
+    before = list(ticket_rows())
+    ready = Barrier(2, timeout=10)
+
+    def attempt(original):
+        close_old_connections()
+        try:
+            ready.wait()
+            if original is None:
+                return start_synthetic(agent, store.pk, immediate=True)
+            return transfer_service(
+                original.agent,
+                store.pk,
+                entry_id=original.entry_id,
+                interaction_id=original.pk,
+                recipient_id=agent.pk,
+            )
+        except QueueConflict:
+            return None
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(attempt, originals or [None, None]))
+
+    assert results.count(None) == 1
+    winner = next(result for result in results if result is not None)
+    assert Interaction.objects.get(agent=agent, ended_at__isnull=True) == winner
+    assert not waiting.interactions.exists()
+    assert not QueueEvent.objects.exists()
+    assert not VisitDetails.objects.exists()
+
+    if operation == "immediate":
+        after = list(ticket_rows())
+        assert len(after) == len(before) + 1
+        assert after[:-1] == before
+        assert after[-1]["id"] == winner.entry_id
+        assert after[-1]["number"] == waiting.number + 1
+        assert winner.origin == Interaction.Origin.WALK_IN_WAITING
+        assert winner.out_of_order
+        assert Interaction.objects.count() == 1
+    else:
+        assert list(ticket_rows()) == before
+        assert winner.origin == Interaction.Origin.TRANSFER
+        assert Interaction.objects.count() == 3
+        for original in originals:
+            updated = Interaction.objects.get(pk=original.pk)
+            assert updated.agent_id == original.agent_id
+            assert updated.started_at == original.started_at
+            assert updated.entry_id == original.entry_id
+            if original.entry_id == winner.entry_id:
+                assert updated.transferred and updated.ended_at == winner.started_at
+            else:
+                assert not updated.transferred and updated.ended_at is None
