@@ -35,6 +35,7 @@
       {% csrf_token %}
       <input type="hidden" name="revision" value="{{ revision }}">
       <p class="problem" role="status" tabindex="-1" hidden data-finish-status
+        data-conflict="{% translate 'This form is out of date. Reopen the active visit to continue.' %}"
         data-check="{% translate 'The result could not be verified. Reconnect and select Finish to check the visit.' %}"
         data-retry="{% translate 'The visit is still active. Your draft was kept. Select Finish to try again.' %}"></p>
       {{ form.non_field_errors }}

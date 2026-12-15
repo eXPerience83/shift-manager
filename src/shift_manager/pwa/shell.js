@@ -437,18 +437,25 @@ if (visitForm) {
       cache: "no-store",
       signal: AbortSignal.timeout?.(15000),
     });
-  const leaveVisit = () => {
-    const queue = document.querySelector("[data-visit-queue]").href;
+  const clearDraft = () => {
     window.removeEventListener("beforeunload", warnBeforeLeaving);
     visitForm.remove();
-    window.location.replace(queue);
+  };
+  const leaveVisit = () => {
+    clearDraft();
+    window.location.replace(document.querySelector("[data-visit-queue]").href);
   };
   const lostAccess = (response) =>
-    response.type === "opaqueredirect" || [401, 403, 404, 409].includes(response.status);
+    response.type === "opaqueredirect" || [401, 403, 404].includes(response.status);
   const announceFinish = (message) => {
     finishStatus.textContent = message;
     finishStatus.hidden = false;
     finishStatus.focus();
+  };
+  const showFinishConflict = () => {
+    visitForm.before(finishStatus);
+    clearDraft();
+    announceFinish(finishStatus.dataset.conflict);
   };
   const showFinishErrors = (form) => {
     for (const errors of visitForm.querySelectorAll(".errorlist")) errors.remove();
@@ -479,8 +486,10 @@ if (visitForm) {
     try {
       const response = await finishRequest("HEAD");
       const revision = response.headers.get("X-Visit-Revision");
-      if (lostAccess(response) || (revision && revision !== visitForm.elements.revision.value)) {
+      if (lostAccess(response) || response.status === 409) {
         leaveVisit();
+      } else if (response.status === 204 && revision && revision !== visitForm.elements.revision.value) {
+        showFinishConflict();
       } else if (response.status === 204 && revision) {
         checking = false;
         announceFinish(finishStatus.dataset.retry);
@@ -501,6 +510,10 @@ if (visitForm) {
         (response.status === 204 && response.headers.get("X-Visit-Completion") === "finished")
       ) {
         leaveVisit();
+        return;
+      }
+      if (response.status === 409) {
+        showFinishConflict();
         return;
       }
       if (response.status === 400) {
