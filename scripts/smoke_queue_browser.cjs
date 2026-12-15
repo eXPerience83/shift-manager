@@ -1193,22 +1193,27 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
       .locator("[data-visit-form]")
       .evaluate((form) => [...new FormData(form)]);
     smokeStage = "B07 committed Finish with response lost in transit";
-    let upstreamStatus;
-    await page.route(
-      closeUrl,
-      async (route) => {
-        const committed = await route.fetch({ maxRedirects: 0 });
-        upstreamStatus = committed.status();
-        await route.abort("connectionreset");
-      },
-      { times: 1 },
-    );
-    const lostResponse = page.waitForEvent("requestfailed", {
-      predicate: (request) => request.url() === closeUrl && request.method() === "POST",
-    });
-    await finishVisit(page);
-    await lostResponse;
-    assert.equal(upstreamStatus, 302);
+    const network = await context.newCDPSession(page);
+    try {
+      await network.send("Fetch.enable", {
+        patterns: [{ urlPattern: closeUrl, requestStage: "Response" }],
+      });
+      const lostResponse = new Promise((resolve, reject) => {
+        network.once("Fetch.requestPaused", async ({ request, requestId, responseStatusCode }) => {
+          try {
+            assert.equal(request.method, "POST");
+            assert.equal(responseStatusCode, 302);
+            await network.send("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" });
+            resolve();
+          } catch (error) {
+            reject(error);
+          }
+        });
+      });
+      await Promise.all([finishVisit(page), lostResponse]);
+    } finally {
+      await network.detach();
+    }
     await page.goto(queueUrl);
     await page.getByText("No active tickets.", { exact: true }).waitFor();
 
