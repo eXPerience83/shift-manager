@@ -8,6 +8,12 @@ B01–B05 were integrated through #219 and #225–#228. B06, implemented in #191
 
 B01 landed in `5385bafbfd192dae11279485fd4ec30aa4d80eaf` via [#219](https://github.com/eXPerience83/shift-manager/pull/219). The [authenticated candidate run](https://github.com/eXPerience83/shift-manager/actions/runs/49362658143) passed focus, transfer, landscape logout at 667 × 375, MFA, PWA recovery and HTTPS trust checks. The optional [INF-01 workflow](https://github.com/eXPerience83/shift-manager/issues/222) is available for later blocks. Record successful exact-SHA runs and retain the workflow as optional pending its promotion criteria. [#7](https://github.com/eXPerience83/shift-manager/issues/7) tracks B01 evidence and the remaining Block B work. Physical acceptance remains pending.
 
+## DEMO 2 usability and administration checkpoint — 2026-12-16
+
+The owner requested generic responsive refinements and simpler internal store/user menus after DEMO 1. Representative synthetic captures and current shared templates were reviewed; the active-service action area and agenda/filter density are candidate usability improvements, not a failed DEMO 1 functional contract. Code inspection confirms duplicate staff destinations and a flat organization settings action row; detailed internal administration captures and generic browser reproduction are still required.
+
+Resume on current main and follow [Roadmap](ROADMAP.md): U01 mobile service layout, C07.1 administrative navigation/structure, then the existing C product sequence with C07.2 lifecycle retained. Fold calendar/filter compactness into C04, report density into C03/C08, and brand geometry into C09. See [visual refinements](UI_UX.md#refinamiento-demostración-2--2026-12-16) and [assignment criteria](EXECUTION_PLAN.md). Keep #7, #140, #109, #111, #108, #110 and #14 as owners; do not open duplicate feature issues. Reproduce each slice in the generic product with synthetic fixtures and existing browser infrastructure; no full visual matrix yet. Proposed layouts are not implemented or independently accepted by this planning record. Do not change authorization, data policy, deployment or licensing gates.
+
 ## Immediate roadmap checkpoint
 
 The A01 starting point was `9b6cfc8cd057f5ccd5c426de4d3a48bbf6457fb9`

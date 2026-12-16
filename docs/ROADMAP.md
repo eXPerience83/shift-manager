@@ -27,7 +27,7 @@ Read left to right within each lane when one implementer is available. The depen
 | Maintenance | T01, T02 | Eligible native proposals #3, independent of feature sequence |
 | P0 operations | A01 → A02 → A03.1–A03.3 → A06.1–A06.3 → A04.1–A04.2 → A05 | Exclusive service, validated completion, queue, grants and draft safety #140 #117 #109 #13 |
 | P0 usability | Approved detailed design → B01 → B02 → B03 → B04 → B05 → B07 (B06 regression) | DEMO 1 #7 #111 #108 #142 #14 |
-| P1 product | C01 → C04 → C05 → C02 → C03 → C07 → C08 → C06 → C09 → C10 → C11 | DEMO 2 #13 #111 #117 #140 #108 #109 #110 #9 #14 |
+| P1 product and usability | U01 → C07.1 → C01 → C04 → C05 → C02 → C03 → C07.2 → C08 → C06 → C09 → C10 → C11 | DEMO 2 #7 #13 #111 #117 #140 #108 #109 #110 #9 #14 |
 | P1 architecture | D01–D03 → D04 | Capability policy and optional transport #111 #142 #144 |
 | Release readiness | E01–E04 → E05–E09 → E10–E11 | Security, quality, admission, operations and candidate decision #8 #13 #9 #107 #142 |
 | Conditional evolution | D05 and F01–F10 | Separately approved needs and feasibility |
@@ -44,6 +44,18 @@ admission before integration. See #3 and #9 for the current candidate gates.
 See the latest [handoff](HANDOFF.md) for evidence and remaining acceptance.
 
 2026-12-14: P01/P02 and the nine additional visual decisions are approved in [UI_UX.md](UI_UX.md#dirección-visual-aprobada). B01–B05 are integrated and B06 regression is verified. Later slices require their own authorization. E04 security tooling is integrated through #207/#209–#215; #10 and #150 retain operational acceptance and native evidence follow-up. See their current records and [security checks](SECURITY_CHECKS.md).
+
+## DEMO 2 refinement — 2026-12-16
+
+The owner prioritizes responsive repairs and simpler internal store/user administration in the generic product. Preserve completed DEMO 1 functional evidence. A representative synthetic walkthrough at 390 × 844 and 1440 × 900 identified layout improvements; relevant shared templates and CSS were inspected on main, but new generic browser reproduction and physical acceptance remain open. No new functional or authorization regression is inferred from screenshots alone.
+
+- **U01 (#7/#140, P1):** reclaim mobile active-service form space, retain accessible Finish and transfer, preserve focus/keyboard, interrupted requests and draft safety. This presentation slice can precede C01 without changing field policy.
+- **C07.1 (#109/#7, P1):** advance administration navigation and existing store/user journeys before the remaining product slices. First remove verified duplicate destinations with mixed-role fallback, then validate compact organization/store hierarchy, authorized staff list and grouped settings. No new permission, endpoint entitlement or account lifecycle action by implication. C07.2 retains the remaining secure administration lifecycle at its existing dependency position.
+- **C04 (#111, P1 search / P2 layout):** compact agenda date/week controls and pending filters as part of the authorized search slice. Preserve selected periods, results, policy and safe return context.
+- **C03/C08 (#108, P2/P3 layout):** improve report/filter density and labeled metrics with populated synthetic fixtures, not a cosmetic dashboard expansion.
+- **C09 (#110, expedited P1):** generic configurable identity and natural guest title wrapping; may advance when W01/B06 and P09–P11 clear, subject to shared-shell serialization. No assets or rights inferred. **C10/C11:** remaining presentation consistency, meaningful empty states, guides and targeted visual/physical acceptance. Avoid repeating integrated work.
+
+Use the existing test infrastructure for narrow, risk-based regressions; defer a broad screenshot battery until C11/owner approval. Detailed interaction proposals in [UI_UX.md](UI_UX.md#refinamiento-demostración-2--2026-12-16) must be checked against the actual scope and approved invariants. No deployment, publication, real-data or permission expansion is authorized by this planning change.
 
 ## Owner-approved operational contract
 

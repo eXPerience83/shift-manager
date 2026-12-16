@@ -30,13 +30,15 @@ Update affected guides with integrated behavior. Follow [review rules](../AGENTS
 | B05 | #7 | B02–B04 | M | Run UI matrix for ES/EN, six palettes and three modes; system default, compact accessible density and local icons with text for primary actions. Include MFA, empty states, errors, PWA, CSV, privacy and missing optional selectors. |
 | B06 | #142/#7 | W01 | M | Integrated in #191: packaged version, actual revision and channel in minimal About. Regression only in Block B; verify against build provenance and explicitly identify unverifiable local builds. Do not reimplement. |
 | B07 | #14/#7 | A01–A06, B01–B06 | M | Record DEMO 1 criteria below by SHA and artifact. Distinguish emulation, automation and physical acceptance. |
+| U01 | #7/#140 | B03, B07 | M | Compact mobile active-service actions; preserve one Finish, transfer eligibility, draft and focus protections. Presentation only, no field-policy change. |
 | C01 | #13 | A03 | L | Centralize effective field policy then apply across query and presentation. Test hidden-field inference and exports. Preserve installed defaults and migrate only persisted changes. |
 | C02 | #140 | C01 | M | Migrate optional organization company catalog and historical labels. Test deactivation, blank vs unknown and reason independence. Start with manual selection. |
 | C03 | #108 | C01, A04, A06 | L | Reconcile personal history and transfer metrics then apply policy to ranges, translations and CSV under revocation. Only company dimension depends on C02. |
-| C04 | #111 | C01, B04 | M | Extend bounded paginated search across Agenda, Pending and history. Verify note-only matches, permitted identifiers and safe return context. Measure before indexing. |
+| C04 | #111 | C01, B04 | M | Extend bounded paginated search across Agenda, Pending and history. Compact week/date/period controls; verify note-only matches, permitted identifiers, selected filters and safe return context. Measure before indexing. |
 | C05 | #117/#13 | A06, C01, P07 | L | Define protected arrival storage and expiry before extending the same creation form. Test permissions, cancellation, absence, recovery, erasure and restore. Exclude public display. |
 | C06 | #111/#13 | C04, P08 | L | Model standalone follow-ups with an independent lifecycle. Verify required identifier and next action, optional name, date only for scheduling and zero artificial visits. |
-| C07 | #109 | A04 | M | Exercise team UI W-12, one-use invitation, scope changes, accurate MFA instructions and emergency access without increasing grants. |
+| C07.1 | #109/#7 | A04, B01 | M | Simplify existing navigation and administration W-12–W-14: remove duplicate links with mixed-role fallback, group organization settings, explicit store scope, searchable authorized lists where useful. Validate current routes and permissions before changes; no new grants or lifecycle actions. |
+| C07.2 | #109 | C07.1, A04 | M | Complete remaining team lifecycle: one-use invitation, audited scope changes, accurate MFA instructions and emergency access without increasing grants. Preserve C01/privacy dependencies for any affected data. |
 | C08 | #108 | B01, C03 | M | Use scoped summaries in W-13. Verify store drill-down denial and measure query count over representative stores. |
 | C09 | #110 | W01, B06, P09–P11 | L | Separate identity settings from file processing. Test limits, real decoding, normalization, proportions, preview, reset, favicon and installed PWA upgrade. Exclude active uploads and remote assets. |
 | C10 | #9/#7/#142 | B06, exact evidence | M | W-16. Verify local installed license, notices, attribution, repository and applicable corresponding sources against packaged inventory. Reuse existing generation. |
@@ -96,7 +98,16 @@ P01/P02 and the nine additional visual decisions are approved in [UI_UX.md](UI_U
 
 Pass the A contracts and B matrix on an identified synthetic candidate. Record four roles, multi-user PostgreSQL, accessible first viewport, direct Agenda and Pending, Reports history, tablet wrapping, themes, ES/EN, PWA update scope, exact CI, generic visuals, limitations and owner acceptance. Mark partial outcomes explicitly.
 
+### U01 · mobile active service
+
+- Reproduce at 390 × 844 before input focus, with two eligible synthetic agents, keyboard open, scroll to the final field, validation errors and interrupted Finish. Existing focus-mode navigation hiding is a baseline, not a substitute for checking unfocused space.
+- Keep Finish reachable, minimize stacked bars, preserve 44–48 px touch targets, safe-area/zoom, draft and error focus. A compact secondary transfer affordance must keep explicit recipient and confirmation; no hidden second Finish, lost data or new entitlement. Measure useful visible form area before/after rather than impose an arbitrary height.
+
 ### C · product regression
+
+- C07.1: verify administrative paths on current main before redesign (organization detail, store list, assigned staff, administrative roles, invitations and settings). Use generic synthetic 1-store and 34-store cases; distinguish role from store scope, current account from managed identity, and organization-wide settings from store operations. Remove duplicate navigation only if the destination remains reachable for every effective grant and mixed-role state. Check direct URLs/POST denial, active navigation, snapshot fingerprint, revoked access, back navigation and ES/EN mobile/desktop. Group current settings without changing MFA/session/recovery/retention semantics. Search only already authorized data; do not create global user enumeration by implication.
+- C07.2: preserve one commercial store globally, audited reassignment, active-work reconciliation, recent MFA on sensitive mutations, invitation and revocation semantics and last-admin/recovery protection. No automatic technical-admin customer data access. Detailed lifecycle proposals retain their existing approval gates.
+- C09/C10: natural word wrapping of guest brand and long configurable names, fixed image proportions, no horizontal overflow; test home/sign-in and authenticated shell at representative widths and native zoom. Preserve immutable public assets and private cache exclusion. C11 collects a small representative four-role set, not a combinatorial screenshot matrix.
 
 - C01.1 evaluates organization, store, role, owner, field, policy, privacy status, restriction and retention. C01.2 applies that result before every match, sort, count and export.
 - C03.1 tests one visit transferred A → B and closed by B. Expect two interventions, one outgoing transfer by A, one closure by B and one unique completed store visit. Use local intervention end day. Test midnight, time changes, recovery and relocation. Separate immediate starts with wait and exclude artificial waits from queue averages. C03.2 reconciles localized CSV with authorized UI, including hidden fields and revocation.
