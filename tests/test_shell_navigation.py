@@ -1,6 +1,7 @@
 """Verify the shell offers only existing destinations within effective scope."""
 
 import pytest
+from django.template.loader import render_to_string
 from django.test import RequestFactory
 from django.urls import resolve, reverse
 
@@ -105,3 +106,31 @@ def test_platform_and_mixed_scopes_follow_effective_grants(scope):
     assert not context["shell_choose_scope"]
     assert not context["shell_team_link"]
     assert shell_context(user, reverse("manage-staff", args=[other.pk]))["shell_store"] is None
+
+
+@pytest.mark.parametrize(
+    ("roles", "route", "expected_primary", "expected_personal"),
+    [
+        ((Role.LOCATION_ADMIN,), "location-queue", True, False),
+        ((Role.LOCATION_ADMIN,), "manage-staff", True, False),
+        ((Role.AGENT,), "location-queue", False, False),
+        ((Role.COORDINATOR,), "location-queue", False, False),
+        ((Role.AGENT, Role.LOCATION_ADMIN), "location-queue", False, True),
+        ((Role.AGENT, Role.LOCATION_ADMIN), "manage-staff", True, False),
+    ],
+)
+def test_staff_destination_is_not_duplicated(scope, roles, route, expected_primary, expected_personal):
+    user, store, _ = scope
+    for role in roles:
+        LocationGrant.objects.create(user=user, location=store, role=role)
+    path = reverse(route, args=[store.pk])
+    staff = reverse("manage-staff", args=[store.pk])
+    request = RequestFactory().get(path)
+    request.user = user
+    request.resolver_match = resolve(path)
+    context = navigation(request)
+    content = render_to_string("shell.html", {**context, "user": user, "request": request})
+    assert (staff in {link["href"] for link in context["shell_links"]}) == expected_primary
+    assert content.count(f'href="{staff}"') == int(expected_primary or expected_personal)
+    if expected_personal:
+        assert staff in content.split('class="menu-panel"', 1)[1]
