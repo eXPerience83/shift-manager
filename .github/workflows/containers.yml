@@ -1,4 +1,4 @@
-name: Container validation
+name: SQLite evidence (temporary)
 
 on:
   pull_request: {}
@@ -29,7 +29,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Evidence only: build and test the already reviewed policy candidate, not this workflow commit.
+          ref: 41dafb1de037b3ca15865a6c904c4f3903972846
           persist-credentials: false
       - name: Build private runtime
         run: |
@@ -96,6 +97,64 @@ jobs:
           docker compose exec -T app python -m django migrate --check
           docker compose exec -T app python -m django shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").delete()[0] == 1'
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
+      - name: Verify SQLite CLI absence and signed stable package availability
+        run: |
+          set -euo pipefail
+          reports="${RUNNER_TEMP}/shift-container-audit/reports"
+          mkdir -p "$reports"
+          for service in app db; do
+            container="$(docker compose ps -q "$service")"
+            test -n "$container"
+            image="$(docker inspect --format '{{.Image}}' "$container")"
+            {
+              printf 'source=%s service=%s image=%s\n' "$(git rev-parse HEAD)" "$service" "$image"
+              docker run --rm --network none --read-only --cap-drop ALL --cap-add DAC_OVERRIDE \
+                --security-opt no-new-privileges --user 0:0 --entrypoint /bin/sh "$image" -ec '
+                  if command -v sqlite3; then exit 1; fi
+                  paths="$(find / -xdev \( -type f -o -type l \) -name "sqlite3*" -print)"
+                  if test -n "$paths"; then printf "%s\n" "$paths"; exit 1; fi
+                  dpkg-query -W libsqlite3-0
+                  echo "SQLite command-line executable not found by PATH or filesystem basename check."
+                '
+            } | tee "$reports/$service-sqlite-cli-evidence.txt"
+          done
+          app="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q app)")"
+          {
+            printf 'source=%s image=%s\n' "$(git rev-parse HEAD)" "$app"
+            docker run --rm -i --user 0:0 --security-opt no-new-privileges \
+              --entrypoint /bin/sh "$app" -es <<'SH'
+          set -eu
+          keyring=/usr/share/keyrings/debian-archive-keyring.gpg
+          test -s "$keyring"
+          printf '%s\n' \
+            "deb [signed-by=$keyring] https://deb.debian.org/debian trixie main" \
+            "deb [signed-by=$keyring] https://deb.debian.org/debian trixie-updates main" \
+            "deb [signed-by=$keyring] https://deb.debian.org/debian-security trixie-security main" \
+            > /tmp/shift-current-stable.list
+          mkdir -p /tmp/shift-current-apt
+          apt-get -o Dir::Etc::sourcelist=/tmp/shift-current-stable.list -o Dir::Etc::sourceparts=- \
+            -o Dir::State::lists=/tmp/shift-current-apt -o APT::Update::Error-Mode=any \
+            -o Acquire::Check-Valid-Until=true -o Acquire::AllowInsecureRepositories=false \
+            -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false \
+            -o Acquire::Retries=2 update
+          apt_stable() {
+            apt-cache -o Dir::Etc::sourcelist=/tmp/shift-current-stable.list \
+              -o Dir::Etc::sourceparts=- -o Dir::State::lists=/tmp/shift-current-apt "$@"
+          }
+          installed="$(dpkg-query -W -f='${Version}' libsqlite3-0)"
+          apt_stable policy libsqlite3-0 sqlite3
+          candidate="$(apt_stable policy libsqlite3-0 | awk '/Candidate:/ {print $2}')"
+          available="$(apt_stable madison libsqlite3-0)"
+          printf '%s\n' "$available"
+          test -n "$available"
+          printf '%s\n' "$available" | awk -F '|' -v version="$installed" '
+            { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); if ($2 == version) found=1 }
+            END { exit !found }
+          '
+          test "$candidate" = "$installed"
+          printf 'signed stable candidate=%s installed=%s\n' "$candidate" "$installed"
+          SH
+          } | tee "$reports/sqlite-signed-stable-evidence.txt"
       - name: Scan tested images and generate SPDX SBOMs
         run: bash scripts/audit_container_images.sh --private-ci
       - name: Restore encrypted synthetic backup into a separate project
