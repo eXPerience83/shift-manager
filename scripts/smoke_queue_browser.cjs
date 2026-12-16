@@ -1480,6 +1480,24 @@ async function verifyContactDate(page, queueUrl) {
   await today.press("Enter");
   assert.equal(await field.inputValue(), "2028-02-29");
   assert(await field.evaluate((input) => input === document.activeElement));
+  const originalViewport = page.viewportSize();
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const geometry = await field.evaluate((input) => {
+      const row = input.closest(".form-field").querySelector("[data-contact-date-choices]");
+      const style = getComputedStyle(input);
+      const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      return {
+        gap: row.getBoundingClientRect().top - input.getBoundingClientRect().bottom,
+        outline,
+      };
+    });
+    assert(geometry.gap > geometry.outline, `Date shortcuts overlap input focus at ${viewport.width}px`);
+  }
+  await page.setViewportSize(originalViewport);
   await page.clock.setFixedTime(new Date("2028-03-01T08:01:00Z"));
   assert.equal(await field.inputValue(), "2028-02-29");
   await today.click();
