@@ -114,7 +114,7 @@ libz3-4	4.13.3-1	amd64	z3	4.13.3-1	pkg:deb/debian/libz3-4@4.13.3-1?arch=amd64&di
 libzstd1	1.5.7+dfsg-1+deb13u1	amd64	libzstd	1.5.7+dfsg-1+deb13u1	pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1%2Bdeb13u1?arch=amd64&distro=debian-13.8	Debian main (project selected)
 locales	2.41-12+deb13u6	all	glibc	2.41-12+deb13u6	pkg:deb/debian/locales@2.41-12%2Bdeb13u6?arch=all&distro=debian-13.8	Debian main
 login	1:4.16.0-2+really2.41.5-0+deb13u1	amd64	util-linux	2.41.5-0+deb13u1	pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8&epoch=1	Debian main
-login.defs	1:4.17.4-2	all	shadow	1:4.17.4-2	pkg:deb/debian/login.defs@4.17.4-2?arch=all&distro=debian-13.8&epoch=1	Debian main
+login.defs	1:4.17.5-0+deb13u1	all	shadow	1:4.17.5-0+deb13u1	pkg:deb/debian/login.defs@4.17.5-0%2Bdeb13u1?arch=all&distro=debian-13.8&epoch=1	Debian main (project selected)
 mawk	1.3.4.20250131-1	amd64	mawk	1.3.4.20250131-1	pkg:deb/debian/mawk@1.3.4.20250131-1?arch=amd64&distro=debian-13.8	Debian main
 mount	2.41.5-0+deb13u1	amd64	util-linux	2.41.5-0+deb13u1	pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8	Debian main
 ncurses-base	6.5+20250216-2	all	ncurses	6.5+20250216-2	pkg:deb/debian/ncurses-base@6.5%2B20250216-2?arch=all&distro=debian-13.8	Debian main
@@ -122,7 +122,7 @@ ncurses-bin	6.5+20250216-2	amd64	ncurses	6.5+20250216-2	pkg:deb/debian/ncurses-b
 netbase	6.5	all	netbase	6.5	pkg:deb/debian/netbase@6.5?arch=all&distro=debian-13.8	Debian main
 openssl	3.5.10-1~deb13u1	amd64	openssl	3.5.10-1~deb13u1	pkg:deb/debian/openssl@3.5.10-1~deb13u1?arch=amd64&distro=debian-13.8	Debian main
 openssl-provider-legacy	3.5.10-1~deb13u1	amd64	openssl	3.5.10-1~deb13u1	pkg:deb/debian/openssl-provider-legacy@3.5.10-1~deb13u1?arch=amd64&distro=debian-13.8	Debian main
-passwd	1:4.17.4-2	amd64	shadow	1:4.17.4-2	pkg:deb/debian/passwd@4.17.4-2?arch=amd64&distro=debian-13.8&epoch=1	Debian main
+passwd	1:4.17.5-0+deb13u1	amd64	shadow	1:4.17.5-0+deb13u1	pkg:deb/debian/passwd@4.17.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8&epoch=1	Debian main (project selected)
 perl	5.40.1-6+deb13u1	amd64	perl	5.40.1-6+deb13u1	pkg:deb/debian/perl@5.40.1-6%2Bdeb13u1?arch=amd64&distro=debian-13.8	Debian main
 perl-base	5.40.1-6+deb13u1	amd64	perl	5.40.1-6+deb13u1	pkg:deb/debian/perl-base@5.40.1-6%2Bdeb13u1?arch=amd64&distro=debian-13.8	Debian main
 perl-modules-5.40	5.40.1-6+deb13u1	all	perl	5.40.1-6+deb13u1	pkg:deb/debian/perl-modules-5.40@5.40.1-6%2Bdeb13u1?arch=all&distro=debian-13.8	Debian main

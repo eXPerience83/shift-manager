@@ -924,6 +924,25 @@
           "version": "1.22.22"
         }
       ]
+    },
+    {
+      "id": "CVE-2026-119586",
+      "rationale": "SQLite upstream identifies this issue as specific to the command-line shell recovery workflow, not the core shared library. No fixed Debian trixie stable package has been verified in the Debian security tracker. Only defer the exact libsqlite3-0 findings in private synthetic CI, conditional on verifying the CLI is absent from both tested image inventories and no untrusted CLI recovery workflow is used. Do not remove the required shared library or weaken the protected privacy journal. No startup or distribution admission. Remove when a signed stable fix is available or the scanner reports a fixed version; existing expiry unchanged.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119586",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        }
+      ]
     }
   ]
 }
