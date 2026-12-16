@@ -50,10 +50,10 @@
       },
       {
         "name": "stdlib",
-        "version": "v1.27.4",
-        "purl": "pkg:golang/stdlib@v1.27.4",
+        "version": "v1.27.5",
+        "purl": "pkg:golang/stdlib@v1.27.5",
         "license": "BSD-3-Clause",
-        "reference": "https://github.com/golang/go/blob/go1.27.4/LICENSE"
+        "reference": "https://github.com/golang/go/blob/go1.27.5/LICENSE"
       }
     ]
   },
@@ -63,16 +63,16 @@
     "inventories": {
       "app": {
         "path": "image-platform-app.tsv",
-        "sha256": "40d472f861a9f5c94368951738a9b437c6cdc67c54c510b087e1e665440d8a6d"
+        "sha256": "b7d9b679cbb7ef95a07bd47ca1bec091f9baa438a0c0863befc1290654c772b6"
       },
       "db": {
         "path": "image-platform-db.tsv",
-        "sha256": "301c92c2224d4bed5ea4b2b3e6318a876aa3c0befe7b4bb2a8902c29296fb810"
+        "sha256": "c3b17c9e8a3a852020e2b3cab141d714164ffdba4b18499c5cdd7bbfd0534865"
       }
     },
     "build_inputs": {
-      "Dockerfile": "236e3ca3b0793dcd7c549a16df40278248bcec922555dcafe3cdd6a269de060e",
-      "docker/postgres.Dockerfile": "d2be9819dda8da2ca82b276f73ff572443ef2961f606105ff7b8510cbc77daaa",
+      "Dockerfile": "bafb9d1d598a871dcd8ee8b445955dc5e6559ee8618c3193358e054b4fb60cf7",
+      "docker/postgres.Dockerfile": "6af583ceeb36da6bc0a4d86484f711beda4dad2d76110201e07e92184a939c42",
       "compose.yaml": "daeb9e51eab0359fc5e0855ec1d9e46b14624b40ef221ffd3f252072ebe6069f"
     }
   },
