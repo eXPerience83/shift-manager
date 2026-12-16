@@ -117,14 +117,40 @@ El propietario aprobó el verde genérico como paleta predeterminada (P02) el 20
 | Destructivo | Cancelación, retirada de acceso y acciones irreversibles |
 | Inhabilitado | Operación temporalmente imposible, con causa comprensible |
 
+## Refinamiento demostración 2 — 2026-12-16
+
+Dirección solicitada: simplificar la gestión interna de tiendas y usuarios y recuperar espacio útil en móvil. Las siguientes son propuestas de interacción para validar incrementalmente; prevalecen los permisos y contratos aprobados. Se ha inspeccionado el código de las pantallas administrativas; las vistas internas no incluidas en el recorrido visual necesitan reproducción propia antes de atribuirles un defecto.
+
+### Separar operación, ámbito y administración
+
+| Rol | Navegación propuesta |
+|---|---|
+| Comercial | Turnos · Agenda · Pendientes · Informes (sin selector redundante de su única tienda). |
+| Administrador de tienda | Turnos · Agenda · Informes · Equipo. Gestión de tienda solo si hay operaciones autorizadas; selector contextual únicamente cuando exista elección real. |
+| Coordinador | Tiendas/resumen de ámbito · Turnos · Informes; agenda solo si existe permiso efectivo. No funciones de gestión de cuentas implícitas. |
+| Superadministrador | Organizaciones · Usuarios · Configuración, con detalle contextual. Entradas globales solo cuando el ámbito ya esté autorizado; si no existe un listado global autorizado, mantener el acceso desde organización/tienda hasta su diseño y aprobación. |
+
+El selector de organización/tienda no es un cambio de rol ni concede acceso. Las cuentas mixtas conservan acceso explícito a cada destino autorizado; mostrar modo y ámbito efectivos, no inferir uno por el menú. El menú personal queda para tema, idioma, dispositivos, contraseña y cerrar sesión; no duplicar Equipo/Gestión cuando ya están visibles, pero mantener una salida administrativa para el modo mixto comercial. No eliminar enlaces contextuales necesarios para regresar al ámbito anterior.
+
+### Organización, tiendas y usuarios (C07.1/C07.2)
+
+- Entrada de organización: listado y acción clara de añadir; detalle de organización con tiendas primero, búsqueda/filtro cuando la lista lo justifique y acción Añadir tienda separada del listado. Mantener zona horaria y validación actuales.
+- Tienda: nombre, ámbito y acciones operativas/administrativas claramente diferenciadas; Equipo/Usuarios, roles y permisos en el contexto de la tienda. No confundir retirar una asignación con desactivar una cuenta; usar términos explícitos y conservar historial y auditoría.
+- Usuarios: listado autorizado con búsqueda por nombre/usuario y filtros de rol, tienda y estado solo sobre datos ya accesibles. Mostrar asignación/estado cuando esté disponible sin inventar estados persistentes ni añadir consultas no autorizadas. Acción Añadir/invitar visible; detalles y acciones de cuenta desde un único punto contextual. Los flujos de invitación, alta directa, revocación y reasignación existentes siguen separados cuando su significado difiere. C07.2 resuelve el ciclo de vida pendiente con aprobación específica.
+- Configuración: agrupar las opciones existentes por **Operativa** (categorías/campos y capacidades si están habilitadas), **Apariencia**, **Seguridad** (MFA y sesiones), **Privacidad** (retención y exportaciones). Evitar una fila de muchos botones en la lista de tiendas. No añadir pantallas o configuración persistente que no correspondan a una capacidad aprobada.
+- Breadcrumbs sencillas y enlaces de retorno coherentes. Evitar menús anidados excesivos y páginas que repitan el mismo título. Confirmar con datos sintéticos, incluyendo 34 tiendas y cuentas con varios roles. Las propuestas W-12–W-14 siguientes son referencias históricas que se adaptan a esta organización más compacta; no se amplían derechos.
+
+### Refinamiento operativo
+
+- U01: en móvil, reducir la altura combinada de navegación y acciones de atención; mantener Finalizar como acción primaria, traspaso secundario con selección y confirmación explícitas. Probar sin foco, al editar y con teclado, estados de error y reconexión. Preservar el formulario completo, los campos autorizados y el borrador en memoria; no trasladarlo a un modal ni introducir una segunda finalización.
+- C04: flechas anterior/siguiente con nombre accesible, Hoy y selector de fecha compacto; calendario y resultados visibles antes. Filtros Todos/Hoy/Vencidos/Próximos/Sin programar con estado seleccionado. Mantener las rutas, políticas de búsqueda y privacidad.
+- C03/C08: evitar paneles demasiado anchos, etiquetas repetidas y grupos de filtros innecesariamente altos; evaluar con datos poblados. No confundir una lista vacía con una avería ni introducir gráficos por decoración.
+- C09/C10: título de marca con ancho flexible y salto natural de palabras; admitir varias líneas cuando el zoom o el nombre lo exijan, mantener logo proporcionado. Revisar la composición pública si falta contenido introductorio. Mantener identidad genérica y las seis paletas.
+- C11: capturas focalizadas en los recorridos modificados, a 390 × 844 y 1440 × 900, con zoom y teclado cuando proceda. Validar geometría, visibilidad, foco y desbordamiento, no solo el tamaño de un icono. La aceptación física y accesibilidad manual son independientes.
+
 ## Navegación por rol
 
-| Rol | Navegación principal |
-|---|---|
-| Comercial | Turnos · Agenda · Pendientes · Informes |
-| Administrador de tienda | Turnos · Equipo · Agenda · Informes · Gestión |
-| Coordinador | Tiendas · Resumen · Informes · Agenda autorizada |
-| Superadministrador | Resumen · Organizaciones · Usuarios · Configuración |
+La tabla de navegación del refinamiento anterior sustituye la propuesta inicial de navegación administrativa. Se conserva el contrato de navegación del comercial.
 
 La superadministración agrupará las siguientes secciones:
 
