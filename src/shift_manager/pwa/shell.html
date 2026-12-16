@@ -85,7 +85,7 @@
               </div>
             </form>
             {% if user.is_authenticated %}
-              {% if shell_store and shell_team_link %}
+              {% if shell_store and shell_team_link and shell_agent %}
                 <a href="{% url 'manage-staff' shell_store.pk %}">{% translate "Manage agents" %}</a>
               {% endif %}
               {% if shell_store and shell_agent and user.is_superuser %}
