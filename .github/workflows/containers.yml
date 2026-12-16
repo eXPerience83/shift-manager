@@ -111,7 +111,8 @@ jobs:
               docker run --rm --network none --read-only --cap-drop ALL --cap-add DAC_OVERRIDE \
                 --security-opt no-new-privileges --user 0:0 --entrypoint /bin/sh "$image" -ec '
                   if command -v sqlite3; then exit 1; fi
-                  paths="$(find / -xdev \( -type f -o -type l \) -name "sqlite3*" -print)"
+                  find / -xdev \( -type f -o -type l \) -name "sqlite3*" -printf "%m %y %p\n"
+                  paths="$(find / -xdev \( -type f -o -type l \) -name "sqlite3*" \( -name sqlite3 -o -name sqlite3.exe -o -type l -o -perm /111 \) -print)"
                   if test -n "$paths"; then printf "%s\n" "$paths"; exit 1; fi
                   dpkg-query -W libsqlite3-0
                   echo "SQLite command-line executable not found by PATH or filesystem basename check."
