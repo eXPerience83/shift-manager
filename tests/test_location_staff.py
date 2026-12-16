@@ -168,3 +168,26 @@ def test_store_selector_links_only_to_scoped_staff_administration(local_admin):
     assert f'href="/queue/{read_only.pk}/"' in response.text
     assert f'href="/queue/{read_only.pk}/staff/"' not in response.text
     assert f'href="/queue/{unassigned.pk}/"' not in response.text
+
+
+@pytest.mark.django_db
+def test_staff_roster_does_not_autofocus_embedded_creation_form(local_admin):
+    client, actor = local_admin
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Synthetic organization"),
+        name="Synthetic store",
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.LOCATION_ADMIN)
+    path = f"/queue/{store.pk}/staff/"
+
+    response = client.get(path, secure=True)
+    assert response.status_code == 200
+    assert not response.context["form"].is_bound
+    assert "autofocus" not in response.context["form"]["username"].as_widget()
+
+    response = client.post(path, {"username": ""}, secure=True)
+    assert response.status_code == 200
+    form = response.context["form"]
+    assert form.is_bound and form.errors["username"]
+    assert "autofocus" in form["username"].as_widget()
+    assert not LocationGrant.objects.filter(location=store, role=LocationGrant.Role.AGENT).exists()

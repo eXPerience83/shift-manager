@@ -21,6 +21,12 @@ class AgentForm(UserCreationForm):
     class Meta(UserCreationForm.Meta):
         model = User
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.is_bound:
+            # This form sits below the roster; do not jump past it on page load.
+            self.fields[User.USERNAME_FIELD].widget.attrs.pop("autofocus", None)
+
 
 def _admin_location(request, location_id, *, mutation=False):
     if mutation:
