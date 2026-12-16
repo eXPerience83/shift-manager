@@ -119,7 +119,9 @@ def test_platform_and_mixed_scopes_follow_effective_grants(scope):
         ((Role.AGENT, Role.LOCATION_ADMIN), "manage-staff", True, False),
     ],
 )
-def test_staff_destination_is_not_duplicated(scope, roles, route, expected_primary, expected_personal):
+def test_staff_destination_is_not_duplicated(
+    scope, roles, route, expected_primary, expected_personal
+):
     user, store, _ = scope
     for role in roles:
         LocationGrant.objects.create(user=user, location=store, role=role)
