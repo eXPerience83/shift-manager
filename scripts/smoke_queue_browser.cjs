@@ -1495,7 +1495,10 @@ async function verifyContactDate(page, queueUrl) {
         outline,
       };
     });
-    assert(geometry.gap > geometry.outline, `Date shortcuts overlap input focus at ${viewport.width}px`);
+    assert(
+      geometry.gap > geometry.outline,
+      `Date shortcuts overlap input focus at ${viewport.width}px`,
+    );
   }
   await page.setViewportSize(originalViewport);
   await page.clock.setFixedTime(new Date("2028-03-01T08:01:00Z"));
