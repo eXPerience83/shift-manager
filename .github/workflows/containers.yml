@@ -115,8 +115,8 @@ jobs:
                   test -z "$paths" || { printf "%s\n" "$paths"; exit 1; }
                   echo "No installed KDC server package or conventional KDC executable found."
                 '
-              docker top "$container" -eo comm | tee "$reports/$service-kdc-processes.txt"
-              if grep -Eq '(^|/)(krb5kdc|kadmind|kdc)$' "$reports/$service-kdc-processes.txt"; then exit 1; fi
+              docker top "$container" -eo pid,comm | tee "$reports/$service-kdc-processes.txt"
+              awk 'NR > 1 { name=$2; sub(/^.*\//, "", name); if (name ~ /^(krb5kdc|kadmind|kdc)$/) found=1; seen=1 } END { exit (!seen || found) }' "$reports/$service-kdc-processes.txt"
               docker compose exec -T "$service" sh -ec '
                 for table in /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6; do
                   if test -r "$table"; then
