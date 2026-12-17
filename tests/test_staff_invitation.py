@@ -308,3 +308,17 @@ def test_concurrent_reissue_and_completion_have_consistent_result(store_and_issu
         assert current.pk != invitation.pk
         assert current.used_at is None and not current.user.is_active
         assert not current.user.has_usable_password()
+
+
+def test_invitation_return_link_is_issuer_only(store_and_issuer):
+    store, issuer = store_and_issuer
+    admin = verified_client(issuer)
+    route = reverse("invite-agent", args=[store.pk])
+    link = f'href="{reverse("manage-staff", args=[store.pk])}"'
+    page = admin.get(route, secure=True)
+    assert page.status_code == 200 and link in page.text
+    invalid = admin.post(route, {"username": ""}, secure=True)
+    assert invalid.status_code == 400 and link in invalid.text
+    public = Client().get(reverse("activate-staff"), secure=True)
+    assert public.status_code == 200 and link not in public.text
+    assert not StaffInvitation.objects.exists()
