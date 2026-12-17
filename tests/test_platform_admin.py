@@ -470,6 +470,7 @@ def test_only_recent_mfa_platform_admin_can_set_scoped_palette(organizations):
     assert b'data-default-palette="green"' in second.content
     assert b'data-default-palette="green"' in Client().get("/", secure=True).content
 
+
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     ("language", "labels"),
@@ -477,7 +478,13 @@ def test_only_recent_mfa_platform_admin_can_set_scoped_palette(organizations):
         ("en", ("Organization settings", "Operations", "Appearance", "Security", "Privacy")),
         (
             "es",
-            ("Configuración de la organización", "Operativa", "Apariencia", "Seguridad", "Privacidad"),
+            (
+                "Configuración de la organización",
+                "Operativa",
+                "Apariencia",
+                "Seguridad",
+                "Privacidad",
+            ),
         ),
     ],
 )
