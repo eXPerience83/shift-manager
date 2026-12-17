@@ -140,6 +140,12 @@ El selector de organización/tienda no es un cambio de rol ni concede acceso. La
 - Configuración: agrupar las opciones existentes por **Operativa** (categorías/campos y capacidades si están habilitadas), **Apariencia**, **Seguridad** (MFA y sesiones), **Privacidad** (retención y exportaciones). Evitar una fila de muchos botones en la lista de tiendas. No añadir pantallas o configuración persistente que no correspondan a una capacidad aprobada.
 - Breadcrumbs sencillas y enlaces de retorno coherentes. Evitar menús anidados excesivos y páginas que repitan el mismo título. Confirmar con datos sintéticos, incluyendo 34 tiendas y cuentas con varios roles. Las propuestas W-12–W-14 siguientes son referencias históricas que se adaptan a esta organización más compacta; no se amplían derechos.
 
+### Siguiente refinamiento administrativo — 2026-12-17
+
+- C07.1 continúa con la ficha de organización y el equipo. Listar tiendas antes de los ajustes; mantener el alta y configuración como acciones claras. Entrada de gestión de usuarios por tienda autorizada, listado de comerciales primero, alta directa e invitación diferenciadas, botones y textos breves con espacio suficiente. Conservar instrucciones de seguridad esenciales, errores, foco y retornos. Un listado general de usuarios con tienda/rol/estado es una propuesta que exige alcance autorizado explícito, no una consecuencia del menú.
+- Apariencia, identidad y valores predeterminados de organización compartidos por todas sus tiendas; conservar preferencias personales. Excepciones visuales por tienda únicamente en backlog.
+- C07.3, propuesta separada: territorios configurables de cada organización, sin nombres predefinidos ni jerarquía múltiple inicial. Estudiar una asignación opcional por tienda, gestión y traslado auditados, coordinadores limitados a su ámbito autorizado. Las asignaciones actuales por tienda se conservan hasta aprobar el diseño de permisos y migración. No ampliar derechos en la UI. Usar datos ficticios y validaciones de ámbito en C11 cuando proceda.
+
 ### Refinamiento operativo
 
 - U01: en móvil, reducir la altura combinada de navegación y acciones de atención; mantener Finalizar como acción primaria, traspaso secundario con selección y confirmación explícitas. Probar sin foco, al editar y con teclado, estados de error y reconexión. Preservar el formulario completo, los campos autorizados y el borrador en memoria; no trasladarlo a un modal ni introducir una segunda finalización.
