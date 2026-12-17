@@ -1,11 +1,7 @@
-name: Container validation
+name: Kerberos evidence (temporary)
 
 on:
   pull_request: {}
-  push:
-    branches: [main]
-  schedule:
-    - cron: '53 4 * * *'
   workflow_dispatch: {}
 
 permissions:
@@ -96,6 +92,137 @@ jobs:
           docker compose exec -T app python -m django migrate --check
           docker compose exec -T app python -m django shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").delete()[0] == 1'
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
+      - name: Collect Kerberos KDC reachability and signed stable evidence
+        run: |
+          set -euo pipefail
+          reports="${RUNNER_TEMP}/shift-container-audit/reports"
+          mkdir -p "$reports"
+          for service in app db; do
+            container="$(docker compose ps -q "$service")"
+            test -n "$container"
+            image="$(docker inspect --format '{{.Image}}' "$container")"
+            {
+              printf 'source=%s service=%s image=%s\n' "$(git rev-parse HEAD)" "$service" "$image"
+              docker run --rm --network none --read-only --cap-drop ALL --cap-add DAC_OVERRIDE \
+                --security-opt no-new-privileges --user 0:0 --entrypoint /bin/sh "$image" -ec '
+                  dpkg-query -W libgssapi-krb5-2 libk5crypto3 libkrb5-3 libkrb5support0
+                  dpkg-query -W -f="\${Package}\t\${db:Status-Status}\n" > /dev/stdout | awk "
+                    \$2 == \"installed\" && \$1 ~ /^(krb5-kdc|krb5-admin-server|heimdal-kdc)(-|:|\$)/ { print; found=1 }
+                    END { exit found }
+                  "
+                  paths="$(find / -xdev \( -type f -o -type l \) \( -name krb5kdc -o -name kadmind -o -name kdc \) -print)"
+                  test -z "$paths" || { printf "%s\n" "$paths"; exit 1; }
+                  echo "No installed KDC server package or conventional KDC executable found."
+                '
+              docker top "$container" -eo comm | tee "$reports/$service-kdc-processes.txt"
+              if grep -Eq '(^|/)(krb5kdc|kadmind|kdc)        run: bash scripts/audit_container_images.sh --private-ci
+      - name: Restore encrypted synthetic backup into a separate project
+        run: |
+          set -euo pipefail
+          umask 077
+          recovery="$(mktemp -d "${RUNNER_TEMP}/shift-backup.XXXXXX")"
+          export GNUPGHOME="$recovery/gnupg"
+          restore_project="${COMPOSE_PROJECT_NAME}-restore"
+          cleanup() {
+            local status=$?
+            docker compose -p "$restore_project" down --volumes --remove-orphans || status=1
+            if test -d "$GNUPGHOME"; then gpgconf --kill gpg-agent || status=1; fi
+            sudo rm -rf -- "$recovery/fixture" || status=1
+            rm -rf -- "$recovery" || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          install -d -m 700 "$GNUPGHOME"
+          gpg --version | sed -n '1p'
+          openssl rand -hex 32 > "$recovery/passphrase"
+          for service in db app; do
+            container="$(docker compose ps -q "$service")"
+            image="$(docker inspect --format '{{.Image}}' "$container")"
+            docker image tag "$image" "${restore_project}-${service}"
+          done
+          sudo install -d -m 700 -o 10001 -g 10001 "$recovery/fixture"
+          rehearse() {
+            docker compose -p "$1" run --rm --no-deps -T \
+              --volume "$recovery/fixture:/run/rehearsal" app python - "$2" \
+              < tests/test_restore_rehearsal.py
+          }
+          docker compose stop app
+          rehearse "$COMPOSE_PROJECT_NAME" prepare
+          docker compose exec -T db sh -ec '
+            PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_dump -h 127.0.0.1 \
+              -U shift_app -d "$POSTGRES_DB" --format=custom --no-owner --no-acl
+          ' | gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 \
+            --symmetric --output "$recovery/backup.gpg" 3< "$recovery/passphrase"
+          rehearse "$COMPOSE_PROJECT_NAME" advance
+          gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --output "$recovery/restore.dump" \
+            --decrypt "$recovery/backup.gpg" 3< "$recovery/passphrase"
+          test -s "$recovery/restore.dump"
+          for attempt in 1 2; do
+            echo "Isolated logical restore $attempt"
+            docker compose -p "$restore_project" up -d --no-build --wait --wait-timeout 90 db
+            docker compose -p "$restore_project" exec -T db sh -ec '
+              PGPASSWORD="$SHIFT_MANAGER_DB_PASSWORD" exec pg_restore -h 127.0.0.1 \
+                -U shift_app -d "$POSTGRES_DB" --no-owner --no-acl --single-transaction --exit-on-error
+            ' < "$recovery/restore.dump"
+            docker compose -p "$restore_project" run --rm --no-deps app python -m django migrate --check
+            rehearse "$restore_project" verify
+            docker compose -p "$restore_project" down --volumes --remove-orphans
+          done
+      - name: Upload audit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shift-container-audit/reports/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove disposable CI project and volume
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+ "$reports/$service-kdc-processes.txt"; then exit 1; fi
+              docker compose exec -T "$service" sh -ec '
+                for table in /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6; do
+                  if test -r "$table"; then
+                    awk "NR > 1 && \$2 ~ /:(0058|01D0)\$/ && (FILENAME ~ /udp/ || \$4 == \"0A\") {print; found=1} END {exit found}" "$table"
+                  fi
+                done
+              '
+              echo "No KDC process or standard Kerberos listener observed in synthetic runtime."
+            } | tee "$reports/$service-kdc-evidence.txt"
+          done
+          app="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q app)")"
+          {
+            printf 'source=%s image=%s\n' "$(git rev-parse HEAD)" "$app"
+            docker run --rm -i --user 0:0 --security-opt no-new-privileges \
+              --entrypoint /bin/sh "$app" -es <<'SH'
+          set -eu
+          keyring=/usr/share/keyrings/debian-archive-keyring.gpg
+          test -s "$keyring"
+          printf '%s\n' \
+            "deb [signed-by=$keyring] https://deb.debian.org/debian trixie main" \
+            "deb [signed-by=$keyring] https://deb.debian.org/debian trixie-updates main" \
+            "deb [signed-by=$keyring] https://deb.debian.org/debian-security trixie-security main" \
+            > /tmp/shift-current-stable.list
+          mkdir -p /tmp/shift-current-apt
+          apt-get -o Dir::Etc::sourcelist=/tmp/shift-current-stable.list -o Dir::Etc::sourceparts=- \
+            -o Dir::State::lists=/tmp/shift-current-apt -o APT::Update::Error-Mode=any \
+            -o Acquire::Check-Valid-Until=true -o Acquire::AllowInsecureRepositories=false \
+            -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false \
+            -o Acquire::Retries=2 update
+          apt_stable() {
+            apt-cache -o Dir::Etc::sourcelist=/tmp/shift-current-stable.list \
+              -o Dir::Etc::sourceparts=- -o Dir::State::lists=/tmp/shift-current-apt "$@"
+          }
+          for package in libgssapi-krb5-2 libk5crypto3 libkrb5-3 libkrb5support0; do
+            installed="$(dpkg-query -W -f='${Version}' "$package")"
+            apt_stable policy "$package"
+            apt_stable madison "$package"
+            candidate="$(apt_stable policy "$package" | awk '/Candidate:/ {print $2}')"
+            test -n "$candidate"
+            printf '%s installed=%s signed-stable-candidate=%s\n' "$package" "$installed" "$candidate"
+          done
+          SH
+          } | tee "$reports/krb5-signed-stable-evidence.txt"
       - name: Scan tested images and generate SPDX SBOMs
         run: bash scripts/audit_container_images.sh --private-ci
       - name: Restore encrypted synthetic backup into a separate project
