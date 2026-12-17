@@ -469,3 +469,57 @@ def test_only_recent_mfa_platform_admin_can_set_scoped_palette(organizations):
     assert b'data-default-palette="blue"' in first.content
     assert b'data-default-palette="green"' in second.content
     assert b'data-default-palette="green"' in Client().get("/", secure=True).content
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("language", "labels"),
+    [
+        ("en", ("Organization settings", "Operations", "Appearance", "Security", "Privacy")),
+        (
+            "es",
+            ("Configuración de la organización", "Operativa", "Apariencia", "Seguridad", "Privacidad"),
+        ),
+    ],
+)
+def test_organization_stores_precede_grouped_settings(organizations, settings, language, labels):
+    parent, other = organizations
+    stores = [
+        Location.objects.create(organization=parent, name=f"Synthetic store {i:02d}")
+        for i in range(34)
+    ]
+    Location.objects.create(organization=other, name="Outside organization")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    client = sign_in(root)
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+    path = f"/organizations/{parent.pk}/"
+    page = client.get(path, secure=True)
+    assert page.status_code == 200
+    assert page.headers["Content-Language"] == language
+    content = page.content.decode()
+    assert 'href="/organizations/"' in content
+    assert 'href="#add-store"' in content
+    assert 'href="#organization-settings"' in content
+    add = content.index('id="add-store"')
+    configuration = content.index('id="organization-settings"')
+    assert all(content.index(store.name) < add for store in stores)
+    assert add < configuration
+    assert "Outside organization" not in content
+    assert all(label in content[configuration:] for label in labels)
+    for route in (
+        f"/catalogs/{parent.pk}/",
+        f"{path}visit-fields/",
+        f"{path}appearance/",
+        f"{path}agent-mfa/",
+        f"{path}agent-sessions/",
+        f"{path}visit-retention/",
+        f"{path}visit-exports/",
+    ):
+        link = f'href="{route}"'
+        assert content[configuration:].count(link) == 1
+        assert link not in content[:add]
+    for store in stores:
+        assert f'href="{_role_url(store)}"' in content
+    invalid = client.post(path, {"name": "Invalid", "timezone_name": "Invalid"}, secure=True)
+    assert invalid.status_code == 400
+    assert 'role="alert"><a href="#add-store">' in invalid.content.decode()
+    assert not Location.objects.filter(organization=parent, name="Invalid").exists()
