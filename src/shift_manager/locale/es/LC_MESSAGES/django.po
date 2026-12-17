@@ -1161,3 +1161,18 @@ msgstr "La atención sigue activa y el borrador se ha conservado. Pulsa Finaliza
 
 msgid "Processing visit. Please wait."
 msgstr "Procesando la atención. Espera un momento."
+
+msgid "Organization settings"
+msgstr "Configuración de la organización"
+
+msgid "Operations"
+msgstr "Operativa"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Security"
+msgstr "Seguridad"
+
+msgid "Privacy"
+msgstr "Privacidad"

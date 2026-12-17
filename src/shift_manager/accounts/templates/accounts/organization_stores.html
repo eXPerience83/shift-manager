@@ -6,14 +6,13 @@
   <p class="eyebrow">{{ organization.name }}</p>
   <h1>{% translate "Organization stores" %}</h1>
   <div class="actions">
-    <a class="button" href="{% url 'agent-mfa-policy' organization.pk %}">{% translate "Agent MFA policy" %}</a>
-    <a class="button" href="{% url 'agent-session-policy' organization.pk %}">{% translate "Agent session limits" %}</a>
-    <a class="button" href="{% url 'organization-appearance' organization.pk %}">{% translate "Organization appearance" %}</a>
-    <a class="button" href="{% url 'organization-catalog' organization.pk %}">{% translate "Category catalog" %}</a>
-    <a class="button" href="{% url 'visit-fields' organization.pk %}">{% translate "Visit fields" %}</a>
-    <a class="button" href="{% url 'visit-retention' organization.pk %}">{% translate "Visit retention" %}</a>
-    <a class="button" href="{% url 'export-restrictions' organization.pk %}">{% translate "Visit export restrictions" %}</a>
+    <a href="{% url 'platform-organizations' %}">{% translate "Organizations" %}</a>
+    <a class="button primary" href="#add-store">{% translate "Add store" %}</a>
+    <a class="button" href="#organization-settings">{% translate "Organization settings" %}</a>
   </div>
+  {% if form.errors %}
+    <p role="alert"><a href="#add-store">{% translate "Check the form and try again." %}</a></p>
+  {% endif %}
 </header>
 <ul class="location-list">
   {% for location in locations %}
@@ -25,8 +24,8 @@
     <li class="panel">{% translate "This organization has no stores." %}</li>
   {% endfor %}
 </ul>
-<section class="panel stack">
-  <h2>{% translate "Add store" %}</h2>
+<section class="panel stack" id="add-store" aria-labelledby="add-store-heading">
+  <h2 id="add-store-heading">{% translate "Add store" %}</h2>
   <form method="post" class="stack admin-form">
     {% csrf_token %}
     {{ form.non_field_errors }}
@@ -42,5 +41,35 @@
     </div>
     <button class="button primary" type="submit">{% translate "Save store" %}</button>
   </form>
+</section>
+<section class="panel stack" id="organization-settings" aria-labelledby="organization-settings-heading">
+  <h2 id="organization-settings-heading">{% translate "Organization settings" %}</h2>
+  <div class="stack">
+    <h3>{% translate "Operations" %}</h3>
+    <div class="actions">
+      <a class="button" href="{% url 'organization-catalog' organization.pk %}">{% translate "Category catalog" %}</a>
+      <a class="button" href="{% url 'visit-fields' organization.pk %}">{% translate "Visit fields" %}</a>
+    </div>
+  </div>
+  <div class="stack">
+    <h3>{% translate "Appearance" %}</h3>
+    <div class="actions">
+      <a class="button" href="{% url 'organization-appearance' organization.pk %}">{% translate "Organization appearance" %}</a>
+    </div>
+  </div>
+  <div class="stack">
+    <h3>{% translate "Security" %}</h3>
+    <div class="actions">
+      <a class="button" href="{% url 'agent-mfa-policy' organization.pk %}">{% translate "Agent MFA policy" %}</a>
+      <a class="button" href="{% url 'agent-session-policy' organization.pk %}">{% translate "Agent session limits" %}</a>
+    </div>
+  </div>
+  <div class="stack">
+    <h3>{% translate "Privacy" %}</h3>
+    <div class="actions">
+      <a class="button" href="{% url 'visit-retention' organization.pk %}">{% translate "Visit retention" %}</a>
+      <a class="button" href="{% url 'export-restrictions' organization.pk %}">{% translate "Visit export restrictions" %}</a>
+    </div>
+  </div>
 </section>
 {% endblock %}
