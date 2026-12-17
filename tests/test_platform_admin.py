@@ -530,3 +530,43 @@ def test_organization_stores_precede_grouped_settings(organizations, settings, l
     assert invalid.status_code == 400
     assert 'role="alert"><a href="#add-store">' in invalid.content.decode()
     assert not Location.objects.filter(organization=parent, name="Invalid").exists()
+
+
+@pytest.mark.django_db
+def test_existing_store_roles_and_assignments_precede_role_form(organizations):
+    parent, other = organizations
+    store = Location.objects.create(organization=parent, name="Synthetic North")
+    elsewhere = Location.objects.create(organization=other, name="Synthetic South")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    coordinator = User.objects.create_user(username="synthetic-coordinator")
+    agent = User.objects.create_user(username="synthetic-commercial")
+    outsider = User.objects.create_user(username="synthetic-outsider")
+    grant = LocationGrant.objects.create(
+        user=coordinator, location=store, role=LocationGrant.Role.COORDINATOR
+    )
+    agent_grant = LocationGrant.objects.create(
+        user=agent, location=store, role=LocationGrant.Role.AGENT
+    )
+    LocationGrant.objects.create(user=outsider, location=elsewhere, role=LocationGrant.Role.AGENT)
+    client = sign_in(root)
+    path = _role_url(store)
+    page = client.get(path, secure=True)
+    assert page.status_code == 200
+    content = page.text
+    form = content.index('id="assign-role"')
+    assert content.index(coordinator.username) < form
+    assert content.index(agent.username) < form
+    assert outsider.username not in content
+    assert f'href="/organizations/{parent.pk}/"' in content
+    assert 'href="#assign-role"' in content
+    assert f'action="{path}{grant.pk}/revoke/"' in content
+    assert (
+        f'href="/organizations/{parent.pk}/stores/{store.pk}/agents/{agent_grant.pk}/move/"'
+        in content
+    )
+    invalid = client.post(path, {"username": "", "role": ""}, secure=True)
+    assert invalid.status_code == 400
+    assert 'role="alert"><a href="#assign-role">' in invalid.text
+    assert invalid.context["form"].errors
+    assert store.grants.count() == 2
+    assert not LocationGrantEvent.objects.exists()
