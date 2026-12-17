@@ -164,6 +164,16 @@ def candidate_inventory(lock, policy):
     }
 
 
+def dev_notice_review_allowed(entry):
+    """Report changed notice bytes only for a new, eligible dev-only version."""
+    return (
+        entry.get("scope") == "dev"
+        and entry["version"] != entry.get("reviewed_version", entry["version"])
+        and entry["version"] not in entry.get("reviewed_notice_refreshes", {})
+        and version_refresh_allowed(entry)
+    )
+
+
 def check_installed(reviewed, expected, distributions):
     installed = {}
     for dist in distributions:
@@ -196,13 +206,16 @@ def check_installed(reviewed, expected, distributions):
                 len(paths) == 1, f"Missing or ambiguous installed license file: {name}: {filename}"
             )
             hashes[filename] = hashlib.sha256(paths[0].read_bytes()).hexdigest()
-        if "notice_sha256" in entry:
+        notice_changed = "notice_sha256" in entry and hashes != entry["notice_sha256"]
+        if notice_changed:
             require(
-                hashes == entry["notice_sha256"],
+                dev_notice_review_allowed(entry),
                 f"Installed license notice content differs: {name}: expected={entry['notice_sha256']}, "
                 f"actual={hashes}",
             )
         notices[name] = {"version": dist.version, "notice_sha256": hashes}
+        if notice_changed:
+            notices[name]["notice_review_required"] = True
     return notices
 
 
@@ -225,7 +238,17 @@ def main():
             print(
                 f"VERSION REVIEW REQUIRED: {name}: {entry['reviewed_version']} -> {entry['version']}"
             )
-    print(f"License admission: {args.scope}: {len(expected)} installed distributions verified")
+    pending = [name for name, notice in notices.items() if notice.get("notice_review_required")]
+    for name in pending:
+        print(
+            f"DEVELOPMENT NOTICE REVIEW REQUIRED: {name}: "
+            f"expected={reviewed[name]['notice_sha256']}, "
+            f"actual={notices[name]['notice_sha256']}; review or reuse exact prior disposition"
+        )
+    if pending:
+        print(f"License checks: {args.scope}: notice drift reported for {', '.join(pending)}")
+    else:
+        print(f"License admission: {args.scope}: {len(expected)} installed distributions verified")
 
 
 if __name__ == "__main__":
