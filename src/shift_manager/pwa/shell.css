@@ -193,6 +193,9 @@ h2 {
   align-items: center;
   gap: 0.55rem;
 }
+[data-contact-date-choices] {
+  margin-block-start: 0.75rem;
+}
 .number {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
