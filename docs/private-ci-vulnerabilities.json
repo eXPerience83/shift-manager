@@ -65,49 +65,6 @@
       ]
     },
     {
-      "id": "CVE-2026-107494",
-      "rationale": "OpenSSL QUIC path; private HTTP and PostgreSQL use TCP, no QUIC listener.",
-      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-107494",
-      "matches": [
-        {
-          "service": "app",
-          "severity": "HIGH",
-          "package": "libssl3t64",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "app",
-          "severity": "HIGH",
-          "package": "openssl",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "app",
-          "severity": "HIGH",
-          "package": "openssl-provider-legacy",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "db",
-          "severity": "HIGH",
-          "package": "libssl3t64",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "db",
-          "severity": "HIGH",
-          "package": "openssl",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "db",
-          "severity": "HIGH",
-          "package": "openssl-provider-legacy",
-          "version": "3.5.9-1~deb13u1"
-        }
-      ]
-    },
-    {
       "id": "CVE-2026-119373",
       "rationale": "SQLite FTS5/session extension; app configured for PostgreSQL, no SQLite feature in synthetic CI.",
       "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119373",
@@ -161,49 +118,6 @@
           "severity": "HIGH",
           "package": "libsqlite3-0",
           "version": "3.46.1-7+deb13u2"
-        }
-      ]
-    },
-    {
-      "id": "CVE-2026-124709",
-      "rationale": "OpenSSL QUIC path; private HTTP and PostgreSQL use TCP, no QUIC listener.",
-      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-124709",
-      "matches": [
-        {
-          "service": "app",
-          "severity": "HIGH",
-          "package": "libssl3t64",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "app",
-          "severity": "HIGH",
-          "package": "openssl",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "app",
-          "severity": "HIGH",
-          "package": "openssl-provider-legacy",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "db",
-          "severity": "HIGH",
-          "package": "libssl3t64",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "db",
-          "severity": "HIGH",
-          "package": "openssl",
-          "version": "3.5.9-1~deb13u1"
-        },
-        {
-          "service": "db",
-          "severity": "HIGH",
-          "package": "openssl-provider-legacy",
-          "version": "3.5.9-1~deb13u1"
         }
       ]
     },
@@ -941,6 +855,61 @@
           "severity": "HIGH",
           "package": "libsqlite3-0",
           "version": "3.46.1-7+deb13u2"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-137717",
+      "rationale": "MIT krb5 KDC stack-exhaustion denial of service; Debian Trixie has no verified signed stable fix. Evidence-only run 50017870472 verified no installed KDC server package, conventional KDC executable, KDC process or standard Kerberos listener in either synthetic runtime, and signed stable APT candidates equal the installed versions. Only the exact four library findings per service may be deferred in private synthetic CI, conditional on the existing Debian-source and no-FixedVersion gate. Remove when signed stable correction is available or scanner reports a fixed version. Existing expiry unchanged; no startup, production or distribution admission.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-137717",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libgssapi-krb5-2",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libk5crypto3",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libkrb5-3",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libkrb5support0",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libgssapi-krb5-2",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libk5crypto3",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libkrb5-3",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libkrb5support0",
+          "version": "1.21.3-5+deb13u2"
         }
       ]
     }
