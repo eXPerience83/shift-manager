@@ -5,12 +5,16 @@
 <header class="pagehead">
   <h1>{% blocktranslate with name=store.name %}Agents at {{ name }}{% endblocktranslate %}</h1>
   <p class="muted">{{ store.organization.name }}</p>
+  <div class="actions">
+    <a class="button primary" href="{% url 'invite-agent' store.pk %}">{% translate "Create activation link" %}</a>
+    <a class="button" href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
+  </div>
 </header>
 {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
 <section class="panel stack" aria-labelledby="roster">
   <h2 id="roster">{% translate "Assigned agents" %}</h2>
   <p class="muted">{% translate "To change the roster, sign in again if your last verification was more than five minutes ago." %}</p>
-  <ul class="ticket-list">
+  <ul class="ticket-list staff-roster">
     {% for grant in grants %}
       <li>
         <span>{{ grant.user.username }}</span>
@@ -25,16 +29,14 @@
       <li class="muted">{% translate "No agents are assigned." %}</li>
     {% endfor %}
   </ul>
-  <a class="button" href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
 </section>
-<section class="panel stack" aria-labelledby="new-agent">
-  <h2 id="new-agent">{% translate "Create a new agent" %}</h2>
-  <a class="button" href="{% url 'invite-agent' store.pk %}">{% translate "Create activation link" %}</a>
+<details class="panel stack" id="new-agent"{% if form.is_bound %} open{% endif %}>
+  <summary><strong>{% translate "Create a new agent" %}</strong></summary>
   <p class="muted">{% translate "Ask the operator to provision the second factor before the agent signs in." %}</p>
   <form method="post" action="{% url 'manage-staff' store.pk %}" class="stack admin-form">
     {% csrf_token %}
     {{ form.as_p }}
     <button class="primary" type="submit">{% translate "Create agent" %}</button>
   </form>
-</section>
+</details>
 {% endblock %}

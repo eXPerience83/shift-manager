@@ -184,10 +184,38 @@ def test_staff_roster_does_not_autofocus_embedded_creation_form(local_admin):
     assert response.status_code == 200
     assert not response.context["form"].is_bound
     assert "autofocus" not in response.context["form"]["username"].as_widget()
+    assert '<details class="panel stack" id="new-agent">' in response.text
 
     response = client.post(path, {"username": ""}, secure=True)
     assert response.status_code == 200
     form = response.context["form"]
     assert form.is_bound and form.errors["username"]
     assert "autofocus" in form["username"].as_widget()
+    assert '<details class="panel stack" id="new-agent" open>' in response.text
     assert not LocationGrant.objects.filter(location=store, role=LocationGrant.Role.AGENT).exists()
+
+
+@pytest.mark.django_db
+def test_staff_roster_presents_existing_actions_before_optional_direct_creation(local_admin):
+    client, actor = local_admin
+    organization = Organization.objects.create(name="Fictional Stores")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    other = Location.objects.create(organization=organization, name="Synthetic South")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.LOCATION_ADMIN)
+    agent = User.objects.create_user(username="synthetic-" + "a" * 140)
+    outsider = User.objects.create_user(username="synthetic-outside")
+    grant = LocationGrant.objects.create(user=agent, location=store, role=LocationGrant.Role.AGENT)
+    LocationGrant.objects.create(user=outsider, location=other, role=LocationGrant.Role.AGENT)
+    path = f"/queue/{store.pk}/staff/"
+    response = client.get(path, secure=True)
+    assert response.status_code == 200
+    content = response.text
+    roster = content.index('class="ticket-list staff-roster"')
+    creation = content.index('id="new-agent"')
+    assert content.index(f'href="{path}invite/"') < roster
+    assert content.index(agent.username) < creation
+    assert outsider.username not in content
+    assert f'action="{path}{grant.pk}/revoke/"' in content
+    assert f'<form method="post" action="{path}"' in content[creation:]
+    assert '<details class="panel stack" id="new-agent">' in content
+    assert not LocationGrantEvent.objects.exists()
