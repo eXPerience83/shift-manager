@@ -136,3 +136,30 @@ def test_staff_destination_is_not_duplicated(
     assert content.count(f'href="{staff}"') == int(expected_primary or expected_personal)
     if expected_personal:
         assert staff in content.split('class="menu-panel"', 1)[1]
+
+
+@pytest.mark.parametrize("role", [Role.LOCATION_ADMIN, Role.COORDINATOR])
+def test_single_administrative_grant_home_opens_authorized_queue(scope, role):
+    user, store, other = scope
+    grant = LocationGrant.objects.create(user=user, location=store, role=role)
+    request = RequestFactory().get("/")
+    request.user = user
+    response = home(request)
+    assert response.status_code == 302
+    assert response["Location"] == reverse("location-queue", args=[store.pk])
+    assert "no-store" in response.headers["Cache-Control"]
+
+    second = LocationGrant.objects.create(user=user, location=other, role=role)
+    assert home(request).status_code == 200
+    second.delete()
+    mixed = LocationGrant.objects.create(user=user, location=store, role=Role.AGENT)
+    assert home(request).status_code == 200
+    mixed.delete()
+    user.is_superuser = True
+    assert home(request).status_code == 200
+    user.is_superuser = False
+    user._session_agent_grants = set()
+    assert home(request).status_code == 200
+    del user._session_agent_grants
+    grant.delete()
+    assert home(request).status_code == 200
