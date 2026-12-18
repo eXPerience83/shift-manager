@@ -228,7 +228,7 @@ def test_only_platform_admin_can_create_organizations_and_stores(organizations):
     assert page.content.index(b'<select name="timezone_name"') < page.content.index(
         b"data-time-zone-tools hidden"
     )
-    assert b'<details>\n          <summary>Search time zones</summary>' in page.content
+    assert b"<details>\n          <summary>Search time zones</summary>" in page.content
     assert b'type="button" data-zone-suggestion hidden' in page.content
     assert b'<option value="UTC" selected>UTC</option>' in page.content
     assert b'<option value="Europe/Madrid">Europe/Madrid</option>' in page.content
