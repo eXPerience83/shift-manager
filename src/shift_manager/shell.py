@@ -198,7 +198,7 @@ def site_metadata(request):
 def home(request):
     if request.user.is_authenticated and not request.user.is_superuser:
         grants = list(grants_for(request.user).values_list("role", "location_id"))
-        if len(grants) == 1 and grants[0][0] == LocationGrant.Role.AGENT:
+        if len(grants) == 1 and grants[0][0] in QUEUE_READ_ROLES:
             return redirect("location-queue", grants[0][1])
     return render(request, "shell.html")
 
