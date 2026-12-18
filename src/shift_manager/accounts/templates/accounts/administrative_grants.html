@@ -5,20 +5,19 @@
 <header class="pagehead">
   <p class="eyebrow">{{ managed_store.organization.name }} · {{ managed_store.name }}</p>
   <h1>{% translate "Administrative roles" %}</h1>
-  <a href="{% url 'platform-stores' managed_store.organization_id %}">{% translate "Organization stores" %}</a>
+  <div class="actions">
+    <a class="button" href="{% url 'platform-stores' managed_store.organization_id %}">{% translate "Organization stores" %}</a>
+    <a class="button primary" href="#assign-role">{% translate "Assign role" %}</a>
+  </div>
+  {% if form.errors %}
+    <p role="alert"><a href="#assign-role">{% translate "Check the form and try again." %}</a></p>
+  {% endif %}
 </header>
-<section class="panel stack">
-  <h2>{% translate "Assign role" %}</h2>
-  <form method="post" class="stack admin-form">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button class="button primary" type="submit">{% translate "Assign role" %}</button>
-  </form>
-</section>
 <ul class="location-list">
   {% for grant in grants %}
-    <li class="panel">
-      <strong>{{ grant.user.get_username }}</strong> · {{ grant.get_role_display }}
+    <li class="panel stack">
+      <p><strong class="number">{{ grant.user.get_username }}</strong></p>
+      <p class="muted">{{ grant.get_role_display }}</p>
       <form method="post" action="{% url 'revoke-platform-role' managed_store.organization_id managed_store.pk grant.pk %}">
         {% csrf_token %}
         <button class="button" type="submit"
@@ -32,13 +31,21 @@
 {% if agents %}
 <section class="panel stack">
   <h2>{% translate "Commercial assignments" %}</h2>
-  <ul>
+  <ul class="location-list">
     {% for grant in agents %}
-      <li><a href="{% url 'reassign-agent' managed_store.organization_id managed_store.pk grant.pk %}">
+      <li><a class="button number" href="{% url 'reassign-agent' managed_store.organization_id managed_store.pk grant.pk %}">
         {% blocktranslate with username=grant.user.get_username %}Reassign {{ username }}{% endblocktranslate %}
       </a></li>
     {% endfor %}
   </ul>
 </section>
 {% endif %}
+<section class="panel stack" id="assign-role" aria-labelledby="assign-role-heading">
+  <h2 id="assign-role-heading">{% translate "Assign role" %}</h2>
+  <form method="post" class="stack admin-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Assign role" %}</button>
+  </form>
+</section>
 {% endblock %}
