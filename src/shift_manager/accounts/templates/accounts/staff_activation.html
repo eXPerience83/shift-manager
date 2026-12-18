@@ -9,13 +9,16 @@
   {% elif activation_url %}
     <p>{% translate "Share this one-use link privately with the agent. It expires in one hour." %}</p>
     <p class="number">{{ activation_url }}</p>
-    <a href="{% url 'manage-staff' store.pk %}">{% translate "Manage agents" %}</a>
+    <a class="button" href="{% url 'manage-staff' store.pk %}">{% translate "Manage agents" %}</a>
   {% elif invite_form %}
     <p>{% translate "Use the same username to replace a pending activation link." %}</p>
     <form method="post" class="stack admin-form">
       {% csrf_token %}
       {{ invite_form.as_p }}
-      <button class="primary" type="submit">{% translate "Create activation link" %}</button>
+      <div class="actions">
+        <button class="primary" type="submit">{% translate "Create activation link" %}</button>
+        <a class="button" href="{% url 'manage-staff' store.pk %}">{% translate "Manage agents" %}</a>
+      </div>
     </form>
   {% elif activation_start %}
     <form method="post" class="stack admin-form" data-agent-activation>

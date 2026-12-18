@@ -564,6 +564,18 @@ main {
 .ticket-list li + li {
   border-top: 1px solid var(--line);
 }
+.staff-roster li {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.staff-roster li > span {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.staff-roster li > form {
+  max-width: 100%;
+}
 .my-service .ticket-list li {
   padding-inline: 0;
 }
