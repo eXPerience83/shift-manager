@@ -31,13 +31,18 @@
     {{ form.non_field_errors }}
     <div>{{ form.name.as_field_group }}</div>
     <div data-time-zone-picker class="stack">
-      <div data-time-zone-tools hidden>
-        <label for="zone-search">{% translate "Search time zones" %}</label>
-        <input type="search" id="zone-search" autocomplete="off" aria-controls="{{ form.timezone_name.id_for_label }}">
-        <p data-zone-no-matches role="status" hidden>{% translate "No matching time zones." %}</p>
-        <button type="button" data-zone-suggestion hidden>{% translate "Use browser time zone" %} · <span></span></button>
-      </div>
       <div>{{ form.timezone_name.as_field_group }}</div>
+      <div data-time-zone-tools hidden>
+        <button type="button" data-zone-suggestion hidden>{% translate "Use browser time zone" %} · <span></span></button>
+        <details>
+          <summary>{% translate "Search time zones" %}</summary>
+          <div class="stack">
+            <label class="sr" for="zone-search">{% translate "Search time zones" %}</label>
+            <input type="search" id="zone-search" autocomplete="off" aria-controls="{{ form.timezone_name.id_for_label }}">
+            <p data-zone-no-matches role="status" hidden>{% translate "No matching time zones." %}</p>
+          </div>
+        </details>
+      </div>
     </div>
     <button class="button primary" type="submit">{% translate "Save store" %}</button>
   </form>

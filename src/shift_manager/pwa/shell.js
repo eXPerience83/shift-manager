@@ -702,6 +702,12 @@ if (zonePicker) {
   };
   search.addEventListener("input", filterZones);
   select.addEventListener("change", filterZones);
+  search.closest("details").addEventListener("toggle", (event) => {
+    if (!event.currentTarget.open) {
+      search.value = "";
+      filterZones();
+    }
+  });
 
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const suggestion = zonePicker.querySelector("[data-zone-suggestion]");
