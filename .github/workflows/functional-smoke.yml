@@ -7,7 +7,15 @@ on:
       - .github/workflows/functional-smoke.yml
       - scripts/run_functional_smoke.py
       - scripts/smoke_queue_browser.cjs
+      - scripts/check_dependency_licenses.py
+      - docs/dependency-licenses.json
+      - .node-version
+      - package.json
       - package-lock.json
+      - pyproject.toml
+      - uv.lock
+      # Includes the application, migrations and synthetic seed command.
+      - 'src/**'
 
 permissions:
   contents: read
