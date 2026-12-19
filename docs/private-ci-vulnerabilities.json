@@ -66,7 +66,7 @@
     },
     {
       "id": "CVE-2026-119373",
-      "rationale": "SQLite FTS5/session extension; app configured for PostgreSQL, no SQLite feature in synthetic CI.",
+      "rationale": "SQLite FTS5/session extension; Django uses PostgreSQL, but the protected privacy journal uses SQLite ordinary tables and bound SQL. FTS5 is enabled in Python; no FTS5 use identified in the inspected journal. Bounded evidence only; existing exact synthetic CI scope and expiry unchanged.",
       "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119373",
       "matches": [
         {
@@ -85,7 +85,7 @@
     },
     {
       "id": "CVE-2026-119374",
-      "rationale": "SQLite FTS5/session extension; app configured for PostgreSQL, no SQLite feature in synthetic CI.",
+      "rationale": "SQLite FTS5/session extension; Django uses PostgreSQL, but the protected privacy journal uses SQLite ordinary tables and bound SQL. FTS5 is enabled in Python; no FTS5 use identified in the inspected journal. Bounded evidence only; existing exact synthetic CI scope and expiry unchanged.",
       "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119374",
       "matches": [
         {
@@ -104,7 +104,7 @@
     },
     {
       "id": "CVE-2026-119379",
-      "rationale": "SQLite FTS5/session extension; app configured for PostgreSQL, no SQLite feature in synthetic CI.",
+      "rationale": "SQLite FTS5/session extension; Django uses PostgreSQL, but the protected privacy journal uses SQLite ordinary tables and bound SQL. FTS5 is enabled in Python; no FTS5 use identified in the inspected journal. Bounded evidence only; existing exact synthetic CI scope and expiry unchanged.",
       "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119379",
       "matches": [
         {
@@ -910,6 +910,44 @@
           "severity": "HIGH",
           "package": "libkrb5support0",
           "version": "1.21.3-5+deb13u2"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-154739",
+      "rationale": "SQLite FTS5 memory corruption; signed stable APT candidate equals installed version in evidence run 50464146370. FTS5 is enabled in Python; inspected privacy journal uses ordinary tables/indexes and bound parameters, not FTS5. Bounded synthetic CI evidence only, not proof of non-reachability. Exact Debian findings only under existing source and empty FixedVersion gate. Remove when signed stable fix is available or scanner reports a fixed version. Existing expiry unchanged; no startup, production or distribution admission.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-154739",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-154740",
+      "rationale": "SQLite FTS5 memory corruption; signed stable APT candidate equals installed version in evidence run 50464146370. FTS5 is enabled in Python; inspected privacy journal uses ordinary tables/indexes and bound parameters, not FTS5. Bounded synthetic CI evidence only, not proof of non-reachability. Exact Debian findings only under existing source and empty FixedVersion gate. Remove when signed stable fix is available or scanner reports a fixed version. Existing expiry unchanged; no startup, production or distribution admission.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-154740",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libsqlite3-0",
+          "version": "3.46.1-7+deb13u2"
         }
       ]
     }
