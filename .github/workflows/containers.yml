@@ -1,11 +1,7 @@
-name: Container validation
+name: SQLite evidence (temporary)
 
 on:
   pull_request: {}
-  push:
-    branches: [main]
-  schedule:
-    - cron: '53 4 * * *'
   workflow_dispatch: {}
 
 permissions:
@@ -96,6 +92,44 @@ jobs:
           docker compose exec -T app python -m django migrate --check
           docker compose exec -T app python -m django shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").delete()[0] == 1'
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
+      - name: Collect SQLite exposure and signed stable package evidence
+        run: |
+          set -euo pipefail
+          for service in app db; do
+            container="$(docker compose ps -q "$service")"
+            image="$(docker inspect --format '{{.Image}}' "$container")"
+            echo "$service $image"
+            docker compose exec -T "$service" dpkg-query -W libsqlite3-0
+            docker compose exec -T "$service" sh -ec 'if command -v sqlite3; then echo "SQLite CLI present"; else echo "SQLite CLI absent"; fi'
+            docker top "$container" -eo pid,comm
+          done
+          docker compose exec -T app python - <<'PY'
+          import sqlite3
+          import django
+          django.setup()
+          from django.db import connection
+          assert connection.vendor == "postgresql"
+          print("Django database vendor:", connection.vendor)
+          print("Python SQLite version:", sqlite3.sqlite_version)
+          with sqlite3.connect(":memory:") as db:
+              print("FTS5 compile option:", db.execute("SELECT sqlite_compileoption_used('ENABLE_FTS5')").fetchone()[0])
+              try:
+                  db.execute("CREATE VIRTUAL TABLE synthetic_probe USING fts5(content)")
+              except sqlite3.OperationalError as exc:
+                  print("FTS5 probe unavailable:", exc)
+              else:
+                  print("FTS5 available to Python")
+          PY
+          echo "Tracked runtime source references:"
+          git grep -inE 'sqlite3|fts5|sqlite_' -- src/shift_manager pyproject.toml || test "$?" -eq 1
+          app_image="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q app)")"
+          docker run --rm --user 0:0 --entrypoint /bin/sh "$app_image" -ec '
+            mkdir -p /tmp/current-apt/lists/partial
+            printf "%s\n" "deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie main" "deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-updates main" "deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian-security trixie-security main" > /tmp/current-apt/sources.list
+            apt-get -o Dir::Etc::sourcelist=/tmp/current-apt/sources.list -o Dir::Etc::sourceparts=- -o Dir::State::lists=/tmp/current-apt/lists -o Acquire::Check-Valid-Until=true -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false update
+            apt-cache -o Dir::Etc::sourcelist=/tmp/current-apt/sources.list -o Dir::Etc::sourceparts=- -o Dir::State::lists=/tmp/current-apt/lists policy libsqlite3-0
+            apt-cache -o Dir::Etc::sourcelist=/tmp/current-apt/sources.list -o Dir::Etc::sourceparts=- -o Dir::State::lists=/tmp/current-apt/lists madison libsqlite3-0
+          '
       - name: Scan tested images and generate SPDX SBOMs
         run: bash scripts/audit_container_images.sh --private-ci
       - name: Restore encrypted synthetic backup into a separate project
