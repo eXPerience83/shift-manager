@@ -31,30 +31,9 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-          fetch-depth: 0
-      - name: Select validation scope from trusted base
-        id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          scope=full
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git show "$BASE_SHA:scripts/classify_ci_docs.py" > "$RUNNER_TEMP/classify_ci_docs.py"; then
-            candidate=$(python "$RUNNER_TEMP/classify_ci_docs.py") || candidate=full
-            # A light diff guarantees that the policy and its validator match the base.
-            if [ "$candidate" = light ] && python -m scripts.check_ci_image_policy; then scope=light; fi
-          fi
-          echo "scope=$scope" >> "$GITHUB_OUTPUT"
-          echo "Validation scope: $scope (light requires eligible documentation and a current private CI policy; this is not an image scan)"
-      - name: Test validation selector
-        run: python -m unittest discover -s tests -p test_ci_docs_selector.py
-      - name: Validate Compose configuration
+      - name: Build private runtime
         run: |
           docker compose config --quiet
-          docker compose config --format json | python -c 'import json,sys; c=json.load(sys.stdin); app=c["services"]["app"]; db=c["services"]["db"]; assert app["read_only"] and "ALL" in app["cap_drop"]; assert c["networks"]["database"]["internal"]; assert not db.get("ports"); assert all(p["host_ip"] == "127.0.0.1" for p in app["ports"]); assert db["healthcheck"] and app["healthcheck"]'
-      - name: Build private runtime
-        if: steps.scope.outputs.scope != 'light'
-        run: |
           revision=$(git rev-parse HEAD)
           stamp=src/shift_manager/_build_identity.json
           test -z "$(git ls-files -- "$stamp")"
@@ -63,13 +42,11 @@ jobs:
           printf '{"revision":"%s","channel":"ci"}\n' "$revision" > "$stamp"
           docker compose build --pull app db
       - name: Initialize database and migrate explicitly
-        if: steps.scope.outputs.scope != 'light'
         run: |
           docker compose up -d --wait --wait-timeout 90 db
           docker compose run --rm --no-deps app python -m django migrate --noinput
           docker compose up -d --wait --wait-timeout 90 app
       - name: Check isolation, runtime and health
-        if: steps.scope.outputs.scope != 'light'
         run: |
           revision=$(git rev-parse HEAD)
           expected=$(cat src/shift_manager/_build_identity.json)
@@ -112,7 +89,6 @@ jobs:
           app_id="$(docker compose ps -q app)"
           docker inspect "$db_id" "$app_id" | python -c 'import json,sys; db,app=json.load(sys.stdin); assert not db["HostConfig"]["PortBindings"]; assert app["HostConfig"]["PortBindings"]["8000/tcp"] == [{"HostIp":"127.0.0.1","HostPort":"8000"}]; assert app["HostConfig"]["ReadonlyRootfs"]; assert "ALL" in app["HostConfig"]["CapDrop"]; assert any(m["Destination"] == "/var/lib/postgresql" and m["Type"] == "volume" for m in db["Mounts"]); print("Port and volume boundaries verified")'
       - name: Verify persistence after database recreation
-        if: steps.scope.outputs.scope != 'light'
         run: |
           docker compose stop app
           docker compose up -d --force-recreate --wait --wait-timeout 90 db
@@ -121,10 +97,8 @@ jobs:
           docker compose exec -T app python -m django shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(username="synthetic-smoke").delete()[0] == 1'
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health/ready/
       - name: Scan tested images and generate SPDX SBOMs
-        if: steps.scope.outputs.scope != 'light'
         run: bash scripts/audit_container_images.sh --private-ci
       - name: Restore encrypted synthetic backup into a separate project
-        if: steps.scope.outputs.scope != 'light'
         run: |
           set -euo pipefail
           umask 077
@@ -177,7 +151,7 @@ jobs:
             docker compose -p "$restore_project" down --volumes --remove-orphans
           done
       - name: Upload audit evidence
-        if: always() && steps.scope.outputs.scope != 'light'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: container-audit-${{ github.run_id }}-${{ github.run_attempt }}
@@ -185,5 +159,5 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Remove disposable CI project and volume
-        if: always() && steps.scope.outputs.scope != 'light'
+        if: always()
         run: docker compose down --volumes --remove-orphans

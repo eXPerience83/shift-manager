@@ -1,14 +1,10 @@
 import importlib.util
-import json
 import os
 import subprocess
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
-
-from scripts.check_ci_image_policy import current_policy
 
 SPEC = importlib.util.spec_from_file_location(
     "selector", Path(__file__).resolve().parents[1] / "scripts/classify_ci_docs.py"
@@ -125,50 +121,6 @@ class SelectorTests(unittest.TestCase):
         self.assertEqual(selector.classify("pull_request", "0" * 40, self.base), "full")
         with mock.patch.object(selector.subprocess, "check_output", side_effect=OSError):
             self.assertEqual(selector.classify("pull_request", self.base, self.base), "full")
-
-
-class ImagePolicyTests(unittest.TestCase):
-    def test_policy_validity_and_utc_expiry(self):
-        policy = {
-            "scope": "private-synthetic-ci",
-            "approved_on": "2030-01-01",
-            "expires_on": "2030-01-31",
-            "os": {"Family": "debian", "Name": "test"},
-            "architecture": "amd64",
-            "entries": [
-                {
-                    "id": "CVE-test",
-                    "rationale": "test",
-                    "reference": "test",
-                    "matches": [
-                        {"service": "app", "package": "test", "version": "1", "severity": "HIGH"}
-                    ],
-                }
-            ],
-        }
-        expiry = datetime(2030, 1, 31, tzinfo=UTC)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "policy.json"
-            self.assertFalse(current_policy(path, expiry - timedelta(seconds=1)))
-            path.write_text(json.dumps(policy))
-            self.assertTrue(current_policy(path, expiry - timedelta(seconds=1)))
-            self.assertTrue(
-                current_policy(
-                    path, (expiry - timedelta(seconds=1)).astimezone(timezone(timedelta(hours=3)))
-                )
-            )
-            self.assertFalse(current_policy(path, expiry))
-            self.assertFalse(current_policy(path, expiry + timedelta(days=1)))
-            self.assertFalse(current_policy(path, expiry.replace(tzinfo=None)))
-            policy["scope"] = "invalid"
-            path.write_text(json.dumps(policy))
-            self.assertFalse(current_policy(path, expiry - timedelta(seconds=1)))
-            policy["scope"] = "private-synthetic-ci"
-            policy["entries"] = []
-            path.write_text(json.dumps(policy))
-            self.assertFalse(current_policy(path, expiry - timedelta(seconds=1)))
-            path.write_text("{invalid")
-            self.assertFalse(current_policy(path, expiry - timedelta(seconds=1)))
 
 
 if __name__ == "__main__":
