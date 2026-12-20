@@ -16,47 +16,55 @@ Owning issues and exact pull request evidence establish implementation and accep
 
 DEMO 1 and DEMO 2 are incremental acceptance checkpoints. Ready, independently reviewable work may advance whenever its actual dependencies, privacy requirements and security gates are satisfied. Demonstration, publication, deployment and real-data use require their respective authorizations.
 
-## Current execution order — 2026-12-12
+## Current execution order — 2026-12-20 (owner-approved)
 
-Read left to right within each lane when one implementer is available. The dependency gates in [assignments](EXECUTION_PLAN.md) control eligibility. Substeps share their parent issue.
+This sequence supersedes the December 12 and 16 scheduling checkpoints, without reopening completed contracts or discarding their evidence. Planning approval is not implementation, merge, external startup, publication or production authorization. Read left to right within each lane; skip blocked slices only when their actual dependencies permit independent progress.
 
 | Priority | Preferred order | Outcome and owners |
 |---|---|---|
-| Current | P00 | Reconcile contracts, design, issue scope and restart record in #189 |
-| P0 safety and integration | S01 → W01 | Protected restore #8 and PWA assets #7 |
-| Maintenance | T01, T02 | Eligible native proposals #3, independent of feature sequence |
-| P0 operations | A01 → A02 → A03.1–A03.3 → A06.1–A06.3 → A04.1–A04.2 → A05 | Exclusive service, validated completion, queue, grants and draft safety #140 #117 #109 #13 |
-| P0 usability | Approved detailed design → B01 → B02 → B03 → B04 → B05 → B07 (B06 regression) | DEMO 1 #7 #111 #108 #142 #14 |
-| P1 product and usability | U01 → C07.1 → C01 → C04 → C05 → C02 → C03 → C07.2 → C08 → C06 → C09 → C10 → C11 | DEMO 2 #7 #13 #111 #117 #140 #108 #109 #110 #9 #14 |
-| P1 architecture | D01–D03 → D04 | Capability policy and optional transport #111 #142 #144 |
-| Release readiness | E01–E04 → E05–E09 → E10–E11 | Security, quality, admission, operations and candidate decision #8 #13 #9 #107 #142 |
-| Conditional evolution | D05 and F01–F10 | Separately approved needs and feasibility |
+| Completed functional baseline | P00, S01, W01, A01–A06, B01–B06, B07 functional acceptance | DEMO 1 integrated; physical/PWA and external admission still open #7 #14 |
+| Current P1 | C07.1 grouped browser acceptance → U01 | Administration and mobile service acceptance #109 #7 #140 |
+| P1 product | C01 → C09 → C02 → C04 → C07.2 → E01-MFA (P1 policy slice) → C03 → C05 → C06 → C08 → C10 → C11 | DEMO 2 #13 #110 #140 #111 #109 #8 #108 #117 #9 #14 |
+| Conditional design | C07.3 after C07.2; only before territory-dependent C08 if separately approved | Territory feasibility and authorization design #109 #7 #13 |
+| P1 architecture after DEMO 2 | D01–D03 → D04; D05 when approved and eligible | Capability policy and optional transport #111 #142 #144 #108 |
+| Release readiness | E01–E04 → E05–E09 → E10–E11 | Security, quality, admission, operations and exact Stable decision #8 #13 #9 #107 #142 |
+| Transversal | Urgent security/admission; T01/T02 and #3 maintenance; #248 evidence; #142/#107 study | Do not delay urgent P0 work or change scope of existing gates |
+| Conditional evolution | F01–F10 | Separately approved needs and feasibility |
+
+C09 is expedited when W01/B06 and P09–P11 clear; skip it until gates clear rather than block C02/C04. C01 remains the visibility dependency for those slices. C05/P07 and C06/P08 retain their own privacy/design gates; do not make C02 or C03 depend on arrival name. Design E01-MFA before C03 implementation, complete its separately authorized policy acceptance before report acceptance, and preserve the existing mandatory privileged-role baseline. Optional capabilities need not all be implemented to accept Stable; record any explicitly deferred scope. F02 regional catalogs can advance for an approved need without changing the generic language policy.
 
 P00, S01, W01, A01, A02 and B06 are integrated through #189, #184, #174,
 #186, #192 and #191. The owner resolved P03 (reason visibility) and P04
 (international identification) for A03.
 A03 is integrated through #193–195 and A06 through #196. A04.1 and A04.2
 are integrated together through #198. A05 is integrated through #199. The
-Block A implementation is integrated. Authenticated HTTPS smoke and physical
-acceptance remain in #14. T01/T02 maintenance is tracked in #201 and #3.
+Block A implementation is integrated. Authenticated synthetic HTTPS smoke has passed for DEMO 1; physical acceptance remains in #14. T01/T02 maintenance is tracked in #201 and #3.
 Ordinary Renovate maintenance is weekly. Review exact maturity and artifact
 admission before integration. See #3 and #9 for the current candidate gates.
 See the latest [handoff](HANDOFF.md) for evidence and remaining acceptance.
 
 2026-12-14: P01/P02 and the nine additional visual decisions are approved in [UI_UX.md](UI_UX.md#dirección-visual-aprobada). B01–B05 are integrated and B06 regression is verified. Later slices require their own authorization. E04 security tooling is integrated through #207/#209–#215; #10 and #150 retain operational acceptance and native evidence follow-up. See their current records and [security checks](SECURITY_CHECKS.md).
 
-## DEMO 2 refinement — 2026-12-16
+## DEMO 2 refinement — 2026-12-16 (historical input, ordered by the current sequence above)
 
 The owner prioritizes responsive repairs and simpler internal store/user administration in the generic product. Preserve completed DEMO 1 functional evidence. A representative synthetic walkthrough at 390 × 844 and 1440 × 900 identified layout improvements; relevant shared templates and CSS were inspected on main, but new generic browser reproduction and physical acceptance remain open. No new functional or authorization regression is inferred from screenshots alone.
 
 - **U01 (#7/#140, P1):** reclaim mobile active-service form space, retain accessible Finish and transfer, preserve focus/keyboard, interrupted requests and draft safety. This presentation slice can precede C01 without changing field policy.
-- **C07.1 (#109/#7, P1):** advance administration navigation and existing store/user journeys before the remaining product slices. First remove verified duplicate destinations with mixed-role fallback, then validate compact organization/store hierarchy, authorized staff list and grouped settings. No new permission, endpoint entitlement or account lifecycle action by implication. C07.2 retains the remaining secure administration lifecycle at its existing dependency position.
+- **C07.1 (#109/#7, P1):** advance administration navigation and existing store/user journeys before the remaining product slices. The presentation slices #238/#240/#243/#245/#246/#247/#249 are integrated; grouped browser acceptance remains open in [#109](https://github.com/eXPerience83/shift-manager/issues/109#issuecomment-7863386850). Verify mixed-role fallback, store hierarchy, authorized staff list, invitations and grouped settings. No new permission, endpoint entitlement or account lifecycle action by implication. C07.2 retains the remaining secure administration lifecycle.
 - **C07.3 (#109/#7/#13, proposed design gate):** configurable organization-level territories, store assignment and territory-aware coordination. Evaluate after C07.2; if approved, schedule separate bounded migrations and authorization PRs before any territory-aware C08 work. This is not a mandatory DEMO 2 deliverable until the design, scope and acceptance are approved. Preserve explicit current per-store grants until then. Organization-wide appearance remains the default; per-store overrides are backlog feasibility only.
 - **C04 (#111, P1 search / P2 layout):** compact agenda date/week controls and pending filters as part of the authorized search slice. Preserve selected periods, results, policy and safe return context.
 - **C03/C08 (#108, P2/P3 layout):** improve report/filter density and labeled metrics with populated synthetic fixtures, not a cosmetic dashboard expansion.
 - **C09 (#110, expedited P1):** generic configurable identity and natural guest title wrapping; may advance when W01/B06 and P09–P11 clear, subject to shared-shell serialization. No assets or rights inferred. **C10/C11:** remaining presentation consistency, meaningful empty states, guides and targeted visual/physical acceptance. Avoid repeating integrated work.
 
 Use the existing test infrastructure for narrow, risk-based regressions; defer a broad screenshot battery until C11/owner approval. Detailed interaction proposals in [UI_UX.md](UI_UX.md#refinamiento-demostración-2--2026-12-16) must be checked against the actual scope and approved invariants. No deployment, publication, real-data or permission expansion is authorized by this planning change.
+
+## Current acceptance and infrastructure policy — 2026-12-20
+
+Start with C07.1's existing checklist, then the remaining U01 mobile action density work; #239 only closed date-shortcut spacing. Use the existing authenticated HTTPS functional browser smoke (PostgreSQL and Chromium), with a separately approved bounded extension for relevant admin/mobile journeys and synthetic screenshots at 390 × 844 and 1440 × 900. Store exact tested SHA, profile, viewport, ES/EN and results; retain sanitized synthetic-only artifacts without credentials, private data or traces containing secrets. Use targeted assertions, record keyboard/focus/zoom limitations, and reserve representative integrated four-role acceptance for C11. Emulation is not physical-device acceptance. No new test infrastructure or workflow changes are implemented by this record.
+
+Evaluate immutable, build-once-by-digest images and an isolated persistent interactive test/staging environment separately under #142/#107. Existing CI-only deferrals do not authorize any off-CI startup, package/registry publication, real-data use or deployment. Exact candidate admission and explicit maintainer approval remain prerequisites. Keep strict release BLOCKED until admission is independently demonstrated.
+
+#248 CI/CD optimization: #252 and #253 integrated; the five push workflows passed on e8a692757b444f375fc0fcb36161560d39f8b173. Bootstrap-only light selection for five reviewed documentation files, full container build/scan/restore unchanged. Measure the natural eligible documentation path and actual savings; this planning change does not justify expanding the allowlist or skipping checks. #171: check signed stable fixes and exact CI-only deferrals before the existing exclusive 2026-12-30 UTC expiry; no extension implied. #221 remains a draft pending owner policy decision.
 
 ## Owner-approved operational contract
 
