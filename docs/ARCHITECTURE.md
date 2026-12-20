@@ -115,6 +115,10 @@ Distinguish compiled/shipped capability, distribution policy, instance/organizat
 
 MFA is not an optional security bypass: privileged MFA, sessions, revocation and recovery stay core. Existing authorized policy can make agent MFA optional. Review whether a user-facing configuration grouping is useful without creating a switch that disables required protections. SMTP is optional, initially off; disabling mail must preserve emergency recovery and disable dependent email verification/reset safely. Agenda is the first capability candidate; search by supported identifier, name and authorized free text (e.g. product in a note), with scoped queries, hidden-field/retention checks, bounded results and no personal search terms in logs, URL or client caches. Existing pending items must remain resolvable even when new writes are disabled.
 
+## Planned MFA policy refinement (owner-approved requirement, 2026-12-19)
+
+The P1 E01-MFA requirement in #8/#108 permits independent login MFA and report MFA settings (login only, reports only, both, neither only where the existing baseline permits it). Mandatory privileged-role MFA, recovery and session controls remain core. Only superadmins may change settings, with server-side authorization, sensitive-action reauthentication and audit. Reports-only mode permits eligible ordinary login but requires recent MFA for obtaining reports, including server-side generation, downloads, CSV and direct endpoints; trusted-device status alone cannot bypass the required report step-up. Define the recency window and exact report-view boundary in security design before implementation. Preserve role, store and field visibility, enrollment, session revocation and protected recovery. This is a planned contract, not implemented behavior or changed access policy.
+
 ## Application and capability versioning
 
 Use one runtime and lockfile. Resolve code availability, inclusion, distribution allowance, activation, permissions, dependencies, operational readiness and compatible installed revision separately. Propagate generic changes from upstream only.
@@ -162,7 +166,7 @@ P01–P02 are resolved above. P03–P06 are resolved by the visibility, identifi
 | P07 | Arrival name purpose, expiry, absence and cancellation | C05 |
 | P08 | Standalone task model | C06 |
 | P09 | Product name | C09 |
-| P10 | Identity scope | C09 |
+| P10 | Organization-wide identity defaults confirmed; personal theme preferences retained. Resolve remaining design details; per-store overrides are feasibility only. | C09 |
 | P11 | Formats and decoder | C09 |
 | P12 | Weekly summary scope | D05 |
 | P13 | Stable version | E11 |
