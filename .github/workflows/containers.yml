@@ -41,10 +41,11 @@ jobs:
           scope=full
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git show "$BASE_SHA:scripts/classify_ci_docs.py" > "$RUNNER_TEMP/classify_ci_docs.py"; then
             candidate=$(python "$RUNNER_TEMP/classify_ci_docs.py") || candidate=full
-            if [ "$candidate" = light ]; then scope=light; fi
+            # A light diff guarantees that the policy and its validator match the base.
+            if [ "$candidate" = light ] && python -m scripts.check_ci_image_policy; then scope=light; fi
           fi
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
-          echo "Validation scope: $scope (light only for verified eligible documentation modifications)"
+          echo "Validation scope: $scope (light requires eligible documentation and a current private CI policy; this is not an image scan)"
       - name: Test validation selector
         run: python -m unittest discover -s tests -p test_ci_docs_selector.py
       - name: Validate Compose configuration
