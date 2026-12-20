@@ -37,24 +37,45 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0
+      - name: Select validation scope from trusted base
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          scope=full
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git show "$BASE_SHA:scripts/classify_ci_docs.py" > "$RUNNER_TEMP/classify_ci_docs.py"; then
+            candidate=$(python "$RUNNER_TEMP/classify_ci_docs.py") || candidate=full
+            if [ "$candidate" = light ]; then scope=light; fi
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "Validation scope: $scope (light only for verified eligible documentation modifications)"
+      - name: Test validation selector
+        run: python -m unittest discover -s tests -p test_ci_docs_selector.py
       - name: Set up pinned Node.js
+        if: steps.scope.outputs.scope != 'light'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Check frontend sources
+        if: steps.scope.outputs.scope != 'light'
         run: |
           npm ci --ignore-scripts
           npm run frontend:check
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - if: steps.scope.outputs.scope != 'light'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.15.3"
       - name: Set up pinned uv
+        if: steps.scope.outputs.scope != 'light'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version-file: pyproject.toml
           enable-cache: false
       - name: Verify lock and runtime license admission
+        if: steps.scope.outputs.scope != 'light'
         env:
           UV_PYTHON_DOWNLOADS: never
         run: |
@@ -62,12 +83,14 @@ jobs:
           uv sync --locked --no-dev --no-build --python "$(command -v python)"
           .venv/bin/python scripts/check_dependency_licenses.py runtime
       - name: Verify development license admission
+        if: steps.scope.outputs.scope != 'light'
         env:
           UV_PYTHON_DOWNLOADS: never
         run: |
           uv sync --locked --no-build --python "$(command -v python)"
           .venv/bin/python scripts/check_dependency_licenses.py dev
       - name: Validate Django and PostgreSQL
+        if: steps.scope.outputs.scope != 'light'
         env:
           PYTHONPATH: src
           DJANGO_SETTINGS_MODULE: shift_manager.settings
