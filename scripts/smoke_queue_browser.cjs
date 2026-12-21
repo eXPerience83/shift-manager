@@ -669,7 +669,7 @@ async function verifyAdminAcceptance(browser, origin) {
         await noJsPage.goto(storesUrl);
         await noJsPage
           .locator("main ul.location-list > li > p > strong")
-          .getByText("Synthetic no-JavaScript store", { exact: true })
+          .filter({ hasText: /^Synthetic no-JavaScript store$/ })
           .waitFor();
       } finally {
         await noScript.close();
