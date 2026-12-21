@@ -88,7 +88,7 @@ def seed(profile):
     credentials = {}
     users = []
     accounts = [("", "synthetic-main"), ("PEER_", "synthetic-peer")]
-    if profile == "focus":
+    if profile in {"focus", "admin"}:
         accounts += [
             ("STORE_ADMIN_", "synthetic-store-admin"),
             ("COORDINATOR_", "synthetic-coordinator"),
@@ -115,7 +115,7 @@ def seed(profile):
     location = Location.objects.get(name="Synthetic Store 01")
     roles = LocationGrant.Role
     grants = [(users[1], roles.AGENT)]
-    if profile == "focus":
+    if profile in {"focus", "admin"}:
         ServiceCategory.objects.create(
             organization=location.organization,
             name="Synthetic consultation with an extended category description for tablet layout",
@@ -128,6 +128,11 @@ def seed(profile):
                 (users[3], roles.COORDINATOR),
             ]
         )
+        if profile == "admin":
+            for number in range(3, 35):
+                Location.objects.create(
+                    name=f"Synthetic Store {number:02}", organization=location.organization
+                )
         other_location = Location.objects.create(
             name="Synthetic Store 02", organization=location.organization
         )
@@ -237,6 +242,8 @@ def run(profile):
                         "SHIFT_SMOKE_URL": origin,
                         "SHIFT_SMOKE_QUEUE_REGRESSION": profile,
                         "SHIFT_SMOKE_PYTHON": sys.executable,
+                        "SHIFT_SMOKE_EVIDENCE": os.getenv("SHIFT_SMOKE_EVIDENCE", ""),
+                        "SHIFT_SMOKE_SHA": os.getenv("SHIFT_SMOKE_SHA", "local"),
                     },
                     check=True,
                 )
@@ -250,5 +257,5 @@ def run(profile):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=["focus", "transfer"])
+    parser.add_argument("profile", choices=["focus", "transfer", "admin"])
     run(parser.parse_args().profile)

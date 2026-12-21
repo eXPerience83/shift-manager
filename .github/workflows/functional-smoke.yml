@@ -1,7 +1,15 @@
 name: Functional browser smoke
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Browser profile
+        type: choice
+        options:
+          - standard
+          - admin
+        default: standard
   pull_request:
     paths:
       - .github/workflows/functional-smoke.yml
@@ -32,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [focus, transfer]
+        profile: ${{ fromJSON(inputs.profile == 'admin' && '["admin"]' || '["focus","transfer"]') }}
     services:
       postgres:
         image: postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
@@ -52,6 +60,14 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Initialize administrative evidence
+        if: ${{ matrix.profile == 'admin' }}
+        env:
+          EVIDENCE_DIR: ${{ runner.temp }}/c07-1-evidence
+          EVIDENCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir -p "$EVIDENCE_DIR"
+          printf '# C07.1 synthetic administrative evidence\n\nCommit: %s\nResult: startup did not complete\n' "$EVIDENCE_SHA" > "$EVIDENCE_DIR/README.md"
       - name: Set up pinned Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -98,4 +114,14 @@ jobs:
           SHIFT_MANAGER_DB_HOST: 127.0.0.1
           SHIFT_MANAGER_DB_PORT: '5432'
           SMOKE_PROFILE: ${{ matrix.profile }}
+          SHIFT_SMOKE_EVIDENCE: ${{ runner.temp }}/c07-1-evidence
+          SHIFT_SMOKE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: .venv/bin/python scripts/run_functional_smoke.py "$SMOKE_PROFILE"
+      - name: Upload administrative evidence
+        if: ${{ !cancelled() && matrix.profile == 'admin' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: c07-1-admin-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/c07-1-evidence/
+          if-no-files-found: warn
+          retention-days: 14
