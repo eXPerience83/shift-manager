@@ -658,6 +658,11 @@ async function verifyAdminAcceptance(browser, origin) {
         if (role === "SINGLE") {
           assert.match(new URL(rolePage.url()).pathname, /^\/queue\/\d+\/$/);
           assert.equal(await rolePage.locator("a.active-store").count(), 0);
+          assert(
+            [403, 404].includes(
+              (await rolePage.request.get(new URL("/organizations/", origin).href)).status(),
+            ),
+          );
         } else {
           await rolePage.goto(new URL("/queue/", origin).href);
           assert.equal(await rolePage.locator(".store-card").count(), 2);
@@ -672,6 +677,7 @@ async function verifyAdminAcceptance(browser, origin) {
       }
       passed(`${role} navigation and authorization`);
     }
+    smokeStage = "admin: completed";
     evidence.result = "passed";
   } catch (error) {
     evidence.result = "failed";
