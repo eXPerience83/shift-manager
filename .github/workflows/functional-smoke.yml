@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: functional-smoke-${{ github.event.pull_request.number || github.ref }}
+  group: functional-smoke-${{ github.event.pull_request.number || github.ref }}-${{ inputs.profile || 'standard' }}
   cancel-in-progress: true
 
 jobs:

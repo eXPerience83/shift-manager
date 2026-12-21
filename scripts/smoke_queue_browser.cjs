@@ -491,12 +491,14 @@ async function verifyAdminAcceptance(browser, origin) {
     writeEvidence();
   };
   writeEvidence();
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    timezoneId: "Europe/Madrid",
-  });
-  const page = await context.newPage();
+  let context;
   try {
+    smokeStage = "admin: browser context setup";
+    context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Europe/Madrid",
+    });
+    const page = await context.newPage();
     smokeStage = "admin: store administrator authentication";
     await signIn(page, origin, {
       username: required("SHIFT_SMOKE_STORE_ADMIN_USERNAME"),
@@ -529,6 +531,17 @@ async function verifyAdminAcceptance(browser, origin) {
     assert(await page.locator(".staff-roster").getByText("synthetic-main").isVisible());
     await page.setViewportSize({ width: 390, height: 844 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const longName = page.locator(".staff-roster span").filter({
+      hasText: `synthetic-${"longname".repeat(12)}`,
+    });
+    assert(await longName.isVisible());
+    assert(
+      await longName.evaluate(
+        (element) =>
+          element.scrollWidth <= element.clientWidth &&
+          element.scrollHeight <= element.clientHeight,
+      ),
+    );
     await capture(page, "roster", "en", "system", { width: 390, height: 844 });
     await page.setViewportSize({ width: 1440, height: 900 });
     await capture(page, "roster", "en", "system", { width: 1440, height: 900 });
@@ -717,7 +730,7 @@ async function verifyAdminAcceptance(browser, origin) {
     throw error;
   } finally {
     writeEvidence();
-    await context.close();
+    if (context) await context.close();
   }
 }
 
