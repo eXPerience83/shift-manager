@@ -650,9 +650,13 @@ async function verifyAdminAcceptance(browser, origin) {
       try {
         const noJsPage = await noScript.newPage();
         await noJsPage.goto(storesUrl);
+        smokeStage = "admin: no-JavaScript name";
         await noJsPage.locator("#id_name").fill("Synthetic no-JavaScript store");
+        smokeStage = "admin: no-JavaScript time zone";
         await noJsPage.locator("#id_timezone_name").selectOption("Europe/Madrid");
+        smokeStage = "admin: no-JavaScript submission";
         await noJsPage.locator('#add-store button[type="submit"]').click();
+        smokeStage = "admin: no-JavaScript saved store";
         assert(
           await noJsPage
             .locator("main ul.location-list")
