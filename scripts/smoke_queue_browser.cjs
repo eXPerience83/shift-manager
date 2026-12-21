@@ -655,14 +655,17 @@ async function verifyAdminAcceptance(browser, origin) {
         smokeStage = "admin: no-JavaScript time zone";
         await noJsPage.locator("#id_timezone_name").selectOption("Europe/Madrid");
         smokeStage = "admin: no-JavaScript submission";
-        await noJsPage.locator('#add-store button[type="submit"]').click();
+        const [submission] = await Promise.all([
+          noJsPage.waitForResponse((response) => response.request().method() === "POST"),
+          noJsPage.locator('#add-store button[type="submit"]').click(),
+        ]);
+        smokeStage = `admin: no-JavaScript submission status ${submission.status()}`;
+        assert.equal(submission.status(), 302);
         smokeStage = "admin: no-JavaScript saved store";
-        assert(
-          await noJsPage
-            .locator("main ul.location-list")
-            .getByText("Synthetic no-JavaScript store")
-            .isVisible(),
-        );
+        await noJsPage
+          .locator("main ul.location-list")
+          .getByText("Synthetic no-JavaScript store")
+          .waitFor();
       } finally {
         await noScript.close();
       }
