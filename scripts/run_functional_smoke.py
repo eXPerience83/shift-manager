@@ -94,6 +94,8 @@ def seed(profile):
             ("COORDINATOR_", "synthetic-coordinator"),
             ("PLATFORM_", "synthetic-platform-admin"),
         ]
+    if profile == "admin":
+        accounts.append(("SINGLE_", "synthetic-single-agent"))
     for prefix, username in accounts:
         password = secrets.token_urlsafe(24)
         user = User.objects.create_user(
@@ -129,6 +131,9 @@ def seed(profile):
             ]
         )
         if profile == "admin":
+            grants.append((users[5], roles.AGENT))
+            long_name = User.objects.create_user(username="synthetic-" + "longname" * 12)
+            grants.append((long_name, roles.AGENT))
             for number in range(3, 35):
                 Location.objects.create(
                     name=f"Synthetic Store {number:02}", organization=location.organization

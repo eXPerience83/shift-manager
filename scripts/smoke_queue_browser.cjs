@@ -431,6 +431,7 @@ async function verifyAdminAcceptance(browser, origin) {
     profile: "admin",
     result: "running",
     captures: [],
+    checks: [],
   };
   const writeEvidence = () => {
     evidence.stage = smokeStage;
@@ -452,10 +453,18 @@ async function verifyAdminAcceptance(browser, origin) {
         `Result: ${evidence.result}`,
         `Stage: ${smokeStage}`,
         "",
+        "## Completed checks",
+        ...evidence.checks.map((check) => `- ${check}`),
+        "",
+        "## Captures",
         ...rows,
         "",
       ].join("\n"),
     );
+  };
+  const passed = (check) => {
+    evidence.checks.push(check);
+    writeEvidence();
   };
   const capture = async (page, screen, language, theme, viewport) => {
     const permitted = {
@@ -463,6 +472,7 @@ async function verifyAdminAcceptance(browser, origin) {
       stores: /^\/organizations\/\d+\/$/,
       roles: /^\/organizations\/\d+\/stores\/\d+\/roles\/$/,
       roster: /^\/queue\/\d+\/staff\/$/,
+      timezone: /^\/organizations\/\d+\/$/,
     };
     assert(
       permitted[screen]?.test(new URL(page.url()).pathname),
@@ -515,7 +525,12 @@ async function verifyAdminAcceptance(browser, origin) {
     );
     await page.keyboard.press("Tab");
     assert(await page.evaluate(() => document.activeElement.matches(":focus-visible")));
+    await page.evaluate(() => document.activeElement.blur());
     assert(await page.locator(".staff-roster").getByText("synthetic-main").isVisible());
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await capture(page, "roster", "en", "system", { width: 390, height: 844 });
+    await page.setViewportSize({ width: 1440, height: 900 });
     await capture(page, "roster", "en", "system", { width: 1440, height: 900 });
     smokeStage = "admin: invitation return";
     await page.locator("main").getByRole("link", { name: "Create activation link" }).click();
@@ -533,6 +548,7 @@ async function verifyAdminAcceptance(browser, origin) {
       headers: { Origin: origin },
     });
     assert([403, 404].includes(deniedPost.status()));
+    passed("Roster priority, focus, long name, invitation return and unauthorized GET/POST");
     smokeStage = "admin: platform authentication";
     await context.close();
     const platform = await browser.newContext({
@@ -552,6 +568,7 @@ async function verifyAdminAcceptance(browser, origin) {
       await admin.locator(".store-card").filter({ hasText: "Fictional Stores A" }).click();
       assert.equal(await admin.locator("main ul.location-list > li").count(), 34);
       const storesUrl = admin.url();
+      passed("Organization with 34 synthetic stores");
       await capture(admin, "stores", "en", "system", { width: 1440, height: 900 });
       smokeStage = "admin: time zone picker";
       const picker = admin.locator("[data-time-zone-picker]");
@@ -567,6 +584,8 @@ async function verifyAdminAcceptance(browser, origin) {
       assert.equal(await select.inputValue(), "UTC");
       await picker.locator("[data-zone-suggestion]").click();
       assert.equal(await select.inputValue(), "Europe/Madrid");
+      await picker.scrollIntoViewIfNeeded();
+      await capture(admin, "timezone", "en", "system", { width: 1440, height: 900 });
       const csrf = (await platform.cookies(origin)).find((cookie) => cookie.name === "csrftoken");
       assert(csrf);
       const invalid = await platform.request.post(storesUrl, {
@@ -591,6 +610,9 @@ async function verifyAdminAcceptance(browser, origin) {
       } finally {
         await plain.close();
       }
+      passed(
+        "Native time zone, search, no match, browser suggestion, invalid value and no-JavaScript rendering",
+      );
       smokeStage = "admin: store roles";
       await admin
         .locator("main ul.location-list > li")
@@ -617,8 +639,38 @@ async function verifyAdminAcceptance(browser, origin) {
       await admin.locator(".store-card").filter({ hasText: "Fictional Stores B" }).click();
       assert.equal(await admin.locator("main ul.location-list > li").count(), 1);
       assert([403, 404].includes((await admin.request.get(queueUrl)).status()));
+      passed(
+        "Role display, Spanish dark mobile reflow, one-store organization and platform isolation",
+      );
     } finally {
       await platform.close();
+    }
+    for (const role of ["SINGLE", "COORDINATOR"]) {
+      smokeStage = `admin: ${role} navigation`;
+      const roleContext = await browser.newContext();
+      try {
+        const rolePage = await roleContext.newPage();
+        await signIn(rolePage, origin, {
+          username: required(`SHIFT_SMOKE_${role}_USERNAME`),
+          password: required(`SHIFT_SMOKE_${role}_PASSWORD`),
+          seed: required(`SHIFT_SMOKE_${role}_TOTP_SEED`),
+        });
+        if (role === "SINGLE") {
+          assert.match(new URL(rolePage.url()).pathname, /^\/queue\/\d+\/$/);
+          assert.equal(await rolePage.locator("a.active-store").count(), 0);
+        } else {
+          await rolePage.goto(new URL("/queue/", origin).href);
+          assert.equal(await rolePage.locator(".store-card").count(), 2);
+          assert(
+            [403, 404].includes(
+              (await rolePage.request.get(new URL("staff/", queueUrl).href)).status(),
+            ),
+          );
+        }
+      } finally {
+        await roleContext.close();
+      }
+      passed(`${role} navigation and authorization`);
     }
     evidence.result = "passed";
   } catch (error) {
