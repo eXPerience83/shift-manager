@@ -661,7 +661,12 @@ async function verifyAdminAcceptance(browser, origin) {
         ]);
         smokeStage = `admin: no-JavaScript submission status ${submission.status()}`;
         assert.equal(submission.status(), 302);
+        assert.equal(
+          new URL(submission.headers().location, origin).pathname,
+          new URL(storesUrl).pathname,
+        );
         smokeStage = "admin: no-JavaScript saved store";
+        await noJsPage.goto(storesUrl);
         await noJsPage
           .locator("main ul.location-list")
           .getByText("Synthetic no-JavaScript store")
