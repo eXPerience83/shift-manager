@@ -517,14 +517,22 @@ async function verifyAdminAcceptance(browser, origin) {
     assert(await page.evaluate(() => document.activeElement.matches(":focus-visible")));
     assert(await page.locator(".staff-roster").getByText("synthetic-main").isVisible());
     await capture(page, "roster", "en", "system", { width: 1440, height: 900 });
-    await page.getByRole("link", { name: "Create activation link" }).click();
-    await page.getByRole("link", { name: "Manage agents" }).click();
+    smokeStage = "admin: invitation return";
+    await page.locator("main").getByRole("link", { name: "Create activation link" }).click();
+    await page.locator("main").getByRole("link", { name: "Manage agents" }).click();
     assert.match(new URL(page.url()).pathname, /\/staff\/$/);
     assert(
       [403, 404].includes(
         (await page.request.get(new URL("/organizations/", origin).href)).status(),
       ),
     );
+    const adminCsrf = (await context.cookies(origin)).find((cookie) => cookie.name === "csrftoken");
+    assert(adminCsrf);
+    const deniedPost = await page.request.post(new URL("/organizations/", origin).href, {
+      form: { name: "Synthetic forbidden organization", csrfmiddlewaretoken: adminCsrf.value },
+      headers: { Origin: origin },
+    });
+    assert([403, 404].includes(deniedPost.status()));
     smokeStage = "admin: platform authentication";
     await context.close();
     const platform = await browser.newContext({
