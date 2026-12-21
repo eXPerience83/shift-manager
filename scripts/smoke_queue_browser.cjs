@@ -642,6 +642,27 @@ async function verifyAdminAcceptance(browser, origin) {
       passed(
         "Role display, Spanish dark mobile reflow, one-store organization and platform isolation",
       );
+      smokeStage = "admin: store creation without JavaScript";
+      const noScript = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await platform.storageState(),
+      });
+      try {
+        const noJsPage = await noScript.newPage();
+        await noJsPage.goto(storesUrl);
+        await noJsPage.locator("#id_name").fill("Synthetic no-JavaScript store");
+        await noJsPage.locator("#id_timezone_name").selectOption("Europe/Madrid");
+        await noJsPage.locator('#add-store button[type="submit"]').click();
+        assert(
+          await noJsPage
+            .locator("main ul.location-list")
+            .getByText("Synthetic no-JavaScript store")
+            .isVisible(),
+        );
+      } finally {
+        await noScript.close();
+      }
+      passed("Store creation with native time zone selector and JavaScript disabled");
     } finally {
       await platform.close();
     }
