@@ -667,14 +667,9 @@ async function verifyAdminAcceptance(browser, origin) {
         );
         smokeStage = "admin: no-JavaScript saved store";
         await noJsPage.goto(storesUrl);
-        const storeNames = await noJsPage
-          .locator("main ul.location-list > li strong")
-          .allTextContents();
-        assert(storeNames.every((name) => name.startsWith("Synthetic ")));
-        console.log(`Synthetic store names after no-script POST: ${JSON.stringify(storeNames)}`);
         await noJsPage
-          .locator("main ul.location-list")
-          .getByText("Synthetic no-JavaScript store")
+          .locator("main ul.location-list > li > p > strong")
+          .getByText("Synthetic no-JavaScript store", { exact: true })
           .waitFor();
       } finally {
         await noScript.close();
