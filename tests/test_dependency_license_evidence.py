@@ -16,6 +16,7 @@ from scripts.generate_dependency_license_evidence import (
     download_wheel,
     inspect_wheel,
     license_metadata,
+    notice_comparison,
     package_record,
     read_member,
     selected_wheel,
@@ -78,6 +79,26 @@ class FakeOpener:
         if url != self.url or timeout != 60:
             raise AssertionError("unexpected wheel request")
         return FakeResponse(url, self.data)
+
+
+class NoticeComparisonTests(unittest.TestCase):
+    def test_comparison_requires_complete_bytes_and_never_guesses_legal_effect(self):
+        def evidence(content):
+            return {
+                "evidence_status": "wheel_inspected",
+                "missing_declared_files": [],
+                "wheel_metadata": {"license_files": ["LICENSE"]},
+                "notice_files": {"LICENSE": {"sha256": hashlib.sha256(content).hexdigest()}},
+            }
+
+        original = evidence(b"permitted terms")
+        self.assertEqual(notice_comparison(original, evidence(b"permitted terms")), "identical")
+        self.assertEqual(notice_comparison(original, evidence(b"permitted terms\n")), "different")
+        self.assertEqual(notice_comparison(original, evidence(b"different terms")), "different")
+        self.assertEqual(notice_comparison(original, None), "insufficient")
+        missing = evidence(b"permitted terms")
+        missing["missing_declared_files"] = ["LICENSE"]
+        self.assertEqual(notice_comparison(original, missing), "insufficient")
 
 
 class DependencyLicenseEvidenceTests(unittest.TestCase):

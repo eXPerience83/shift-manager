@@ -414,6 +414,21 @@ def compare_notices(before, after):
     return {"added": added, "removed": removed, "modified": modified}
 
 
+def notice_comparison(before, after):
+    """Describe byte evidence only; legal significance requires a reviewer."""
+    for record in (before, after):
+        if (
+            not record
+            or record.get("evidence_status") != "wheel_inspected"
+            or record.get("missing_declared_files")
+            or not record.get("wheel_metadata", {}).get("license_files")
+            or not record.get("notice_files")
+        ):
+            return "insufficient"
+    diff = compare_notices(before, after)
+    return "different" if any(diff.values()) else "identical"
+
+
 def create_report(
     base_lock, candidate_lock, base_policy, candidate_policy, output_dir, base_sha, head_sha
 ):
@@ -465,6 +480,7 @@ def create_report(
                 "source_changed": (old_pkg or {}).get("source") != (new_pkg or {}).get("source"),
                 "metadata_changed": license_metadata(old_record) != license_metadata(new_record),
                 "notice_diff": compare_notices(old_record, new_record),
+                "notice_comparison": notice_comparison(old_record, new_record),
                 "human_review_required": True,
             }
         )
