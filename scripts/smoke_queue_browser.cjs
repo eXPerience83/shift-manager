@@ -570,13 +570,24 @@ async function verifyU01Evidence(browser, origin) {
       smokeStage = "u01 last field";
       await page.locator("#id_next_contact").focus();
       await capture(page, "last-field", "en", "system");
-      await page.locator("#id_email").fill("invalid-email");
-      await page.getByRole("button", { name: "Finish", exact: true }).click();
-      assert(await page.locator("#id_email").evaluate((field) => field.validity.typeMismatch));
-      await capture(page, "validation", "en", "system");
-      await page.locator("#id_email").fill("");
       await page.getByLabel("Transfer to").focus();
       await capture(page, "transfer", "en", "system");
+    }
+    smokeStage = "u01 validation";
+    await page.locator("#id_follow_up").check();
+    await page.getByRole("button", { name: "Finish", exact: true }).click();
+    await page
+      .getByText("For follow-up, enter a valid phone or supported document number.")
+      .waitFor();
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page
+        .getByText("For follow-up, enter a valid phone or supported document number.")
+        .scrollIntoViewIfNeeded();
+      await capture(page, "validation", "en", "system");
     }
     for (const viewport of [
       { width: 320, height: 568 },
