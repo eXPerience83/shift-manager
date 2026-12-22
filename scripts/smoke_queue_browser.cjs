@@ -618,6 +618,11 @@ async function verifyU01Evidence(browser, origin) {
     await page.locator("#language").selectOption("es");
     await page.locator('.user-menu form[action="/language/"] button').click();
     await page.locator("html[lang=es]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => {
+      document.activeElement.blur();
+      window.scrollTo(0, 0);
+    });
     await capture(page, "active", "es", "dark");
     evidence.result = "passed";
   } catch (error) {
