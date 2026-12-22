@@ -165,6 +165,30 @@ def license_inventory(report):
     return index, identities
 
 
+def verify_internal_tools(service, sbom, inventory, python_policy):
+    """Reject reviewed internal-only tools found in either image inventory."""
+    internal = {
+        item["name"]
+        for item in python_policy["packages"]
+        if item.get("notice_review") == "pr-evidence"
+    }
+    installed = {
+        (package["name"].lower(), package.get("versionInfo"), ref["referenceLocator"])
+        for package in sbom["packages"]
+        for ref in package.get("externalRefs", [])
+        if ref.get("referenceType") == "purl"
+    }
+    shipped = {
+        name
+        for name, _, purl in installed | inventory
+        if name in internal and purl.startswith("pkg:pypi/")
+    }
+    if shipped:
+        raise ValueError(
+            f"{service}: internal-only Python packages found: {', '.join(sorted(shipped))}"
+        )
+
+
 def verify_app_inventory(sbom, inventory, python_policy):
     """Require the reviewed Linux runtime graph in both scanner outputs."""
     expected = {
@@ -471,11 +495,13 @@ def main(argv=None, *, today=None):
     license_deferred = []
     license_blocked = []
     reviewed = license_policy.get("reviewed_platform", {})
+    python_inventory = load_python_inventory()
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
+        verify_internal_tools(service, sbom, inventory, python_inventory)
         approved_platform = set()
         if reviewed:
             approved_platform = review_platform(
@@ -493,7 +519,6 @@ def main(argv=None, *, today=None):
         if service == "app":
             if "libpq5" not in names:
                 raise ValueError("app: missing expected libpq5 in SPDX inventory")
-            python_inventory = load_python_inventory()
             verify_app_inventory(sbom, inventory, python_inventory)
             (args.reports / "python-dependency-inventory.json").write_text(
                 json.dumps(python_inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8"

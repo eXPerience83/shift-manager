@@ -20,6 +20,7 @@ from scripts.check_image_audit import (
     review_platform,
     reviewed_keys,
     validate_sbom,
+    verify_internal_tools,
     verify_notices,
 )
 
@@ -411,6 +412,28 @@ class ImageAuditTests(unittest.TestCase):
         deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
+
+    def test_internal_tool_discovered_in_either_image_scan_is_rejected(self):
+        policy = {
+            "packages": [
+                {"name": "fixture", "version": "1", "scope": "runtime", "metadata": {}},
+                {"name": "ruff", "version": "1", "scope": "dev", "notice_review": "pr-evidence"},
+            ]
+        }
+        runtime = ("fixture", "1", "pkg:pypi/fixture@1")
+        internal = ("ruff", "2", "pkg:pypi/ruff@2")
+        sbom = self.sbom(["fixture"])
+        for in_sbom, in_inventory in ((True, False), (False, True), (True, True)):
+            with self.subTest(sbom=in_sbom, inventory=in_inventory):
+                candidate = copy.deepcopy(sbom)
+                if in_sbom:
+                    candidate["packages"].extend(self.sbom(["ruff"])["packages"])
+                observed = {runtime, internal} if in_inventory else {runtime}
+                with self.assertRaisesRegex(
+                    ValueError, "internal-only Python packages found: ruff"
+                ):
+                    verify_internal_tools("app", candidate, observed, policy)
+        verify_internal_tools("db", sbom, {runtime}, policy)
 
     def test_gosu_review_requires_exact_module_inventory(self):
         sbom = self.sbom(["fixture"])
