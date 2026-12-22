@@ -1,6 +1,6 @@
-# Temporary compatibility for the official GitHub-hosted Ubuntu 26.04 runner.
-# Remove once the pinned actionlint recognizes this label natively.
-paths:
-  .github/workflows/functional-smoke.yml:
-    ignore:
-      - '^label "ubuntu-26\\.04" is unknown\\.'
+# Compatibility label for the official GitHub-hosted Ubuntu 26.04 runner.
+# actionlint v1.7.12 does not yet include it in its built-in label list.
+# Remove this exact allowlist entry when upstream recognizes the label.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

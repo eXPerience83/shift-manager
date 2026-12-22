@@ -112,7 +112,7 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/shift-playwright
         run: |
-          node -e 'const { chromium } = require("playwright"); (async () => { const browser = await chromium.launch(); await browser.close(); })().catch(error => { console.error(error.message); process.exitCode = 1; });'
+          node -e 'const { chromium } = require("playwright"); (async () => { const browser = await chromium.launch({ chromiumSandbox: true }); await browser.close(); })().catch(error => { console.error(error.message); process.exitCode = 1; });'
       - name: Run authenticated browser smoke
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/shift-playwright
