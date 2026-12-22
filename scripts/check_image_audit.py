@@ -166,7 +166,7 @@ def license_inventory(report):
 
 
 def verify_internal_tools(service, sbom, inventory, python_policy):
-    """Reject reviewed internal-only tools found in either image inventory."""
+    """Return blocking findings for internal-only tools found in either inventory."""
     internal = {
         item["name"]
         for item in python_policy["packages"]
@@ -179,14 +179,14 @@ def verify_internal_tools(service, sbom, inventory, python_policy):
         if ref.get("referenceType") == "purl"
     }
     shipped = {
-        name
-        for name, _, purl in installed | inventory
+        (name, version or "missing-version")
+        for name, version, purl in installed | inventory
         if name in internal and purl.startswith("pkg:pypi/")
     }
-    if shipped:
-        raise ValueError(
-            f"{service}: internal-only Python packages found: {', '.join(sorted(shipped))}"
-        )
+    return [
+        (service, name, version, "internal-only Python package found")
+        for name, version in sorted(shipped)
+    ]
 
 
 def verify_app_inventory(sbom, inventory, python_policy):
@@ -501,7 +501,7 @@ def main(argv=None, *, today=None):
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
-        verify_internal_tools(service, sbom, inventory, python_inventory)
+        license_blocked.extend(verify_internal_tools(service, sbom, inventory, python_inventory))
         approved_platform = set()
         if reviewed:
             approved_platform = review_platform(

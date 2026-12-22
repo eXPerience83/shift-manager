@@ -80,6 +80,7 @@ def notice_hashes_for_version(entry, version):
     refreshes = entry.get("reviewed_notice_refreshes", {})
     require(isinstance(refreshes, dict), "Invalid reviewed notice refreshes")
     if refreshes:
+        require(isinstance(baseline, dict), "Notice refresh requires a historical baseline")
         require(version_refresh_allowed(entry), "Notice refresh requires reviewed SPDX evidence")
     for candidate_version, hashes in refreshes.items():
         require(

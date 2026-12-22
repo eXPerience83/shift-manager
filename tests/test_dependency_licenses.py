@@ -89,6 +89,12 @@ class DependencyLicenseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Scope changed"):
                     check_lock(lock, self.policy)
 
+    def test_internal_notice_policy_rejects_historical_refreshes(self):
+        entry = next(p for p in self.policy["packages"] if p["name"] == "ruff")
+        invalid = {**entry, "reviewed_notice_refreshes": {"999.0.0": {"LICENSE": "a" * 64}}}
+        with self.assertRaisesRegex(ValueError, "Notice refresh requires a historical baseline"):
+            notice_hashes_for_version(invalid, "999.0.0")
+
     def test_internal_transitive_promoted_into_runtime_is_rejected(self):
         lock = copy.deepcopy(self.lock)
         django = next(p for p in lock["package"] if p["name"] == "django")
