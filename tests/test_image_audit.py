@@ -17,6 +17,7 @@ from scripts.check_image_audit import (
     classify_licenses,
     main,
     official_platform_inventory,
+    platform_build_digest,
     review_platform,
     reviewed_keys,
     validate_sbom,
@@ -578,7 +579,7 @@ class ImageAuditTests(unittest.TestCase):
                         "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
                     }
                 },
-                "build_inputs": {},
+                "build_inputs": {"app": {}},
             }
             observed = root / "app-dpkg-sources.tsv"
             inventory = {("demo", "1", purl)}
@@ -611,7 +612,7 @@ class ImageAuditTests(unittest.TestCase):
                         "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
                     }
                 },
-                "build_inputs": {build_input.name: expected},
+                "build_inputs": {"app": {build_input.name: expected}},
             }
             observed = root / "app-dpkg-sources.tsv"
             inventory = {("demo", "1", purl)}
@@ -662,6 +663,28 @@ class ImageAuditTests(unittest.TestCase):
                 )
                 self.assertIn("path=Dockerfile", output.getvalue())
                 self.assertIn("observed=MISSING", output.getvalue())
+
+    def test_uv_build_reference_only_normalizes_exact_pinned_copy(self):
+        reference = (
+            "COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:"
+            + "a" * 64
+            + " /uv /usr/local/bin/uv"
+        )
+        candidate = reference.replace("0.13.15", "0.14.0").replace("a" * 64, "b" * 64)
+        baseline = f"FROM base AS builder\n{reference}\nFROM base AS runtime\n".encode()
+        changed = baseline.replace(reference.encode(), candidate.encode())
+        expected = hashlib.sha256(baseline).hexdigest()
+        self.assertEqual(platform_build_digest(changed, reference), expected)
+        self.assertNotEqual(platform_build_digest(changed), expected)
+        for invalid in (
+            changed.replace(b"FROM base AS runtime", b"FROM other AS runtime"),
+            changed.replace(b"ghcr.io/astral-sh/uv", b"ghcr.io/other/uv"),
+            changed.replace(b"/usr/local/bin/uv", b"/usr/local/bin/other"),
+            changed.replace(b"@sha256:" + b"b" * 64, b""),
+            changed + candidate.encode() + b"\n",
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertNotEqual(platform_build_digest(invalid, reference), expected)
 
     def test_required_notice_is_present_and_unchanged(self):
         with TemporaryDirectory() as directory:
