@@ -88,12 +88,14 @@ def seed(profile):
     credentials = {}
     users = []
     accounts = [("", "synthetic-main"), ("PEER_", "synthetic-peer")]
-    if profile == "focus":
+    if profile in {"focus", "admin"}:
         accounts += [
             ("STORE_ADMIN_", "synthetic-store-admin"),
             ("COORDINATOR_", "synthetic-coordinator"),
             ("PLATFORM_", "synthetic-platform-admin"),
         ]
+    if profile == "admin":
+        accounts.append(("SINGLE_", "synthetic-single-agent"))
     for prefix, username in accounts:
         password = secrets.token_urlsafe(24)
         user = User.objects.create_user(
@@ -115,7 +117,7 @@ def seed(profile):
     location = Location.objects.get(name="Synthetic Store 01")
     roles = LocationGrant.Role
     grants = [(users[1], roles.AGENT)]
-    if profile == "focus":
+    if profile in {"focus", "admin"}:
         ServiceCategory.objects.create(
             organization=location.organization,
             name="Synthetic consultation with an extended category description for tablet layout",
@@ -128,6 +130,14 @@ def seed(profile):
                 (users[3], roles.COORDINATOR),
             ]
         )
+        if profile == "admin":
+            grants.append((users[5], roles.AGENT))
+            long_name = User.objects.create_user(username="synthetic-" + "longname" * 12)
+            grants.append((long_name, roles.AGENT))
+            for number in range(3, 35):
+                Location.objects.create(
+                    name=f"Synthetic Store {number:02}", organization=location.organization
+                )
         other_location = Location.objects.create(
             name="Synthetic Store 02", organization=location.organization
         )
@@ -160,6 +170,13 @@ def run(profile):
     if not certutil or not node or not os.getenv("PLAYWRIGHT_BROWSERS_PATH"):
         raise RuntimeError("Provide certutil, Node.js and an explicit Playwright browser path.")
     credentials = seed(profile)
+    from django.db import connection
+
+    versions = {
+        "SHIFT_SMOKE_PYTHON_VERSION": sys.version.split()[0],
+        "SHIFT_SMOKE_DJANGO_VERSION": django.get_version(),
+        "SHIFT_SMOKE_POSTGRES_VERSION": str(connection.pg_version),
+    }
     with tempfile.TemporaryDirectory(prefix="shift-functional-") as tmp:
         directory = Path(tmp)
         certificates(directory)
@@ -233,10 +250,13 @@ def run(profile):
                     env={
                         **browser_env,
                         **credentials,
+                        **versions,
                         "NODE_EXTRA_CA_CERTS": str(directory / "ca.pem"),
                         "SHIFT_SMOKE_URL": origin,
                         "SHIFT_SMOKE_QUEUE_REGRESSION": profile,
                         "SHIFT_SMOKE_PYTHON": sys.executable,
+                        "SHIFT_SMOKE_EVIDENCE": os.getenv("SHIFT_SMOKE_EVIDENCE", ""),
+                        "SHIFT_SMOKE_SHA": os.getenv("SHIFT_SMOKE_SHA", "local"),
                     },
                     check=True,
                 )
@@ -250,5 +270,5 @@ def run(profile):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=["focus", "transfer"])
+    parser.add_argument("profile", choices=["focus", "transfer", "admin"])
     run(parser.parse_args().profile)

@@ -4,6 +4,9 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
+const fs = require("node:fs");
+const path = require("node:path");
+const { createHash } = require("node:crypto");
 
 function required(name) {
   const value = process.env[name];
@@ -418,6 +421,420 @@ async function verifyAdministrativeSurfaces(browser, queueUrl) {
     }
   }
   console.log("B05: authenticated store, coordinator and platform surfaces passed.");
+}
+
+async function verifyAdminAcceptance(browser, origin) {
+  const directory = required("SHIFT_SMOKE_EVIDENCE");
+  fs.mkdirSync(directory, { recursive: true });
+  const evidence = {
+    sha: required("SHIFT_SMOKE_SHA"),
+    profile: "admin",
+    result: "running",
+    captures: [],
+    checks: [],
+    versions: {
+      node: process.version,
+      playwright: require("playwright/package.json").version,
+      python: required("SHIFT_SMOKE_PYTHON_VERSION"),
+      django: required("SHIFT_SMOKE_DJANGO_VERSION"),
+      postgresql: required("SHIFT_SMOKE_POSTGRES_VERSION"),
+    },
+    fixtures: "Synthetic accounts and fictional organizations A (34 stores) and B (one store)",
+    coverage: [
+      "tests/test_shell_navigation.py: role and mixed-scope navigation",
+      "tests/test_reassignment.py: MFA, revocation, isolation, audit and concurrency",
+      "tests/test_staff_invitation.py: invitations, MFA, revocation and return",
+      "tests/test_location_staff.py: staff forms, authorization and revocation",
+      "tests/test_platform_admin.py: denied writes, organization isolation and time-zone validation",
+    ],
+  };
+  const writeEvidence = () => {
+    evidence.stage = smokeStage;
+    evidence.browser = browser.version();
+    fs.writeFileSync(
+      path.join(directory, "manifest.json"),
+      `${JSON.stringify(evidence, null, 2)}\n`,
+    );
+    const rows = evidence.captures.map(
+      (item) =>
+        `- ${item.file} · ${item.language} · ${item.theme} · ${item.viewport} · SHA-256 ${item.sha256}`,
+    );
+    fs.writeFileSync(
+      path.join(directory, "README.md"),
+      [
+        "# C07.1 synthetic administrative evidence",
+        "",
+        `Commit: ${evidence.sha}`,
+        `Result: ${evidence.result}`,
+        `Stage: ${smokeStage}`,
+        ...(evidence.failure
+          ? [`Failure: ${evidence.failure.kind} (${evidence.failure.location})`]
+          : []),
+        `Versions: ${JSON.stringify(evidence.versions)}; Chromium ${evidence.browser}`,
+        `Fixtures: ${evidence.fixtures}`,
+        "",
+        "## Existing PostgreSQL coverage",
+        ...evidence.coverage.map((item) => `- ${item}`),
+        "",
+        "## Completed checks",
+        ...evidence.checks.map((check) => `- ${check}`),
+        "",
+        "## Captures",
+        ...rows,
+        "",
+      ].join("\n"),
+    );
+  };
+  const passed = (check) => {
+    evidence.checks.push(check);
+    writeEvidence();
+  };
+  const capture = async (page, screen, language, theme, viewport) => {
+    const permitted = {
+      organizations: /^\/organizations\/$/,
+      stores: /^\/organizations\/\d+\/$/,
+      roles: /^\/organizations\/\d+\/stores\/\d+\/roles\/$/,
+      roster: /^\/queue\/\d+\/staff\/$/,
+      timezone: /^\/organizations\/\d+\/$/,
+      selector: /^\/queue\/$/,
+      "roster-invalid": /^\/queue\/\d+\/staff\/$/,
+    };
+    assert(
+      permitted[screen]?.test(new URL(page.url()).pathname),
+      "Screen is not permitted for evidence",
+    );
+    const file = `${screen}-${language}-${theme}-${viewport.width}x${viewport.height}.png`;
+    const bytes = await page.screenshot({ animations: "disabled" });
+    fs.writeFileSync(path.join(directory, file), bytes);
+    evidence.captures.push({
+      file,
+      language,
+      theme,
+      viewport: `${viewport.width}x${viewport.height}`,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    });
+    writeEvidence();
+  };
+  writeEvidence();
+  let context;
+  try {
+    smokeStage = "admin: browser context setup";
+    context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Europe/Madrid",
+    });
+    const page = await context.newPage();
+    smokeStage = "admin: store administrator authentication";
+    await signIn(page, origin, {
+      username: required("SHIFT_SMOKE_STORE_ADMIN_USERNAME"),
+      password: required("SHIFT_SMOKE_STORE_ADMIN_PASSWORD"),
+      seed: required("SHIFT_SMOKE_STORE_ADMIN_TOTP_SEED"),
+    });
+    await page.goto(new URL("/queue/", origin).href);
+    await page
+      .locator(".store-card")
+      .filter({ hasText: required("SHIFT_SMOKE_LOCATION") })
+      .click();
+    const queueUrl = page.url();
+    smokeStage = "admin: roster and contextual invitation";
+    await page.locator(".sidebar nav").getByRole("link", { name: "Manage agents" }).click();
+    await page.getByRole("heading", { name: "Assigned agents" }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), "BODY");
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    assert(
+      await page
+        .locator("#roster")
+        .evaluate(
+          (element) =>
+            element.getBoundingClientRect().top <
+            document.querySelector("#new-agent").getBoundingClientRect().top,
+        ),
+    );
+    await page.keyboard.press("Tab");
+    assert(await page.evaluate(() => document.activeElement.matches(":focus-visible")));
+    await page.evaluate(() => document.activeElement.blur());
+    assert(await page.locator(".staff-roster").getByText("synthetic-main").isVisible());
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const longName = page.locator(".staff-roster span").filter({
+      hasText: `synthetic-${"longname".repeat(12)}`,
+    });
+    assert(await longName.isVisible());
+    assert(
+      await longName.evaluate(
+        (element) =>
+          element.scrollWidth <= element.clientWidth &&
+          element.scrollHeight <= element.clientHeight,
+      ),
+    );
+    await capture(page, "roster", "en", "system", { width: 390, height: 844 });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await capture(page, "roster", "en", "system", { width: 1440, height: 900 });
+    smokeStage = "admin: invalid staff form";
+    await page.locator("#new-agent summary").click();
+    await page.locator("#new-agent form").evaluate((form) => {
+      form.noValidate = true;
+      form.requestSubmit();
+    });
+    await page.locator("#new-agent[open] .errorlist").first().waitFor();
+    const invalidUsername = page.locator("#new-agent #id_username");
+    await page.waitForFunction(() => document.activeElement?.id === "id_username");
+    assert(await invalidUsername.evaluate((element) => element.matches(":focus")));
+    assert.equal(await page.locator('#new-agent input[type="password"]').count(), 2);
+    assert.deepEqual(
+      await page
+        .locator('#new-agent input[type="password"]')
+        .evaluateAll((fields) => fields.map((field) => field.value)),
+      ["", ""],
+    );
+    await capture(page, "roster-invalid", "en", "system", { width: 1440, height: 900 });
+    await page.goto(new URL("staff/", queueUrl).href);
+    passed("Invalid staff form opens and focuses the invalid username");
+    smokeStage = "admin: invitation return";
+    await page.locator("main").getByRole("link", { name: "Create activation link" }).click();
+    await page.locator("main").getByRole("link", { name: "Manage agents" }).click();
+    assert.match(new URL(page.url()).pathname, /\/staff\/$/);
+    assert(
+      [403, 404].includes(
+        (await page.request.get(new URL("/organizations/", origin).href)).status(),
+      ),
+    );
+    const adminCsrf = (await context.cookies(origin)).find((cookie) => cookie.name === "csrftoken");
+    assert(adminCsrf);
+    const deniedPost = await page.request.post(new URL("/organizations/", origin).href, {
+      form: { name: "Synthetic forbidden organization", csrfmiddlewaretoken: adminCsrf.value },
+      headers: { Origin: origin },
+    });
+    assert([403, 404].includes(deniedPost.status()));
+    passed("Roster priority, focus, long name, invitation return and unauthorized GET/POST");
+    smokeStage = "admin: platform authentication";
+    await context.close();
+    const platform = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Europe/Madrid",
+    });
+    try {
+      const admin = await platform.newPage();
+      await signIn(admin, origin, {
+        username: required("SHIFT_SMOKE_PLATFORM_USERNAME"),
+        password: required("SHIFT_SMOKE_PLATFORM_PASSWORD"),
+        seed: required("SHIFT_SMOKE_PLATFORM_TOTP_SEED"),
+      });
+      smokeStage = "admin: organizations and 34 stores";
+      await admin.goto(new URL("/organizations/", origin).href);
+      assert.equal(
+        await admin.getByText("Synthetic forbidden organization", { exact: true }).count(),
+        0,
+      );
+      await capture(admin, "organizations", "en", "system", { width: 1440, height: 900 });
+      await admin.locator(".store-card").filter({ hasText: "Fictional Stores A" }).click();
+      assert.equal(await admin.locator("main ul.location-list > li").count(), 34);
+      const storesUrl = admin.url();
+      passed("Organization with 34 synthetic stores");
+      await capture(admin, "stores", "en", "system", { width: 1440, height: 900 });
+      smokeStage = "admin: time zone picker";
+      const picker = admin.locator("[data-time-zone-picker]");
+      const select = picker.locator("select");
+      assert.equal(await select.evaluate((element) => element.tagName), "SELECT");
+      await select.selectOption("UTC");
+      await picker.locator("summary").click();
+      await picker.locator('input[type="search"]').fill("Madrid");
+      assert.equal(await select.inputValue(), "UTC");
+      assert.equal(await select.locator('option[value="Europe/Madrid"]').count(), 1);
+      await picker.locator('input[type="search"]').fill("no-synthetic-match-98765");
+      assert(await picker.locator("[data-zone-no-matches]").isVisible());
+      assert.equal(await select.inputValue(), "UTC");
+      await picker.locator("summary").click();
+      await admin.waitForFunction(
+        () => document.querySelector("[data-time-zone-picker] select").options.length > 100,
+      );
+      assert.equal(await picker.locator('input[type="search"]').inputValue(), "");
+      assert.equal(await select.inputValue(), "UTC");
+      await picker.locator("[data-zone-suggestion]").click();
+      assert.equal(await select.inputValue(), "Europe/Madrid");
+      await picker.scrollIntoViewIfNeeded();
+      await capture(admin, "timezone", "en", "system", { width: 1440, height: 900 });
+      const csrf = (await platform.cookies(origin)).find((cookie) => cookie.name === "csrftoken");
+      assert(csrf);
+      const invalid = await platform.request.post(storesUrl, {
+        form: {
+          name: "Synthetic invalid zone",
+          timezone_name: "Invalid/Zone",
+          csrfmiddlewaretoken: csrf.value,
+        },
+        headers: { Origin: origin },
+      });
+      assert.equal(invalid.status(), 400);
+      assert.match(await invalid.text(), /Select a valid choice/);
+      await admin.goto(storesUrl);
+      assert.equal(await admin.getByText("Synthetic invalid zone", { exact: true }).count(), 0);
+      await admin.locator("#id_name").fill("Synthetic JavaScript store");
+      await admin.locator("#id_timezone_name").selectOption("Europe/Madrid");
+      await admin.locator('#add-store button[type="submit"]').click();
+      const savedWithJs = admin.locator("main ul.location-list > li").filter({
+        has: admin.locator("strong").filter({ hasText: /^Synthetic JavaScript store$/ }),
+      });
+      await savedWithJs.waitFor();
+      assert.match(await savedWithJs.locator("p").textContent(), /Europe\/Madrid/);
+      const plain = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await platform.storageState(),
+      });
+      try {
+        const noJs = await plain.newPage();
+        await noJs.goto(storesUrl);
+        assert(await noJs.locator("[data-time-zone-picker] select").isVisible());
+        assert(await noJs.locator("[data-time-zone-tools]").isHidden());
+      } finally {
+        await plain.close();
+      }
+      passed(
+        "Native time zone, search, no match, browser suggestion, invalid value and no-JavaScript rendering",
+      );
+      smokeStage = "admin: store roles";
+      await admin
+        .locator("main ul.location-list > li")
+        .filter({ hasText: "Synthetic Store 01" })
+        .getByRole("link", { name: /Administrative roles/ })
+        .click();
+      await admin.getByRole("heading", { name: "Administrative roles" }).waitFor();
+      await capture(admin, "roles", "en", "system", { width: 1440, height: 900 });
+      smokeStage = "admin: Spanish mobile presentation";
+      await admin.locator(".user-menu summary").click();
+      await admin.locator("#language").selectOption("es");
+      await admin.locator('.user-menu form[action="/language/"] button').click();
+      await admin.locator("html[lang=es]").waitFor();
+      await admin.setViewportSize({ width: 390, height: 844 });
+      await admin.locator(".user-menu summary").click();
+      await admin.locator("#theme").selectOption("dark");
+      await admin.locator(".user-menu summary").click();
+      assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await capture(admin, "roles", "es", "dark", { width: 390, height: 844 });
+      await admin.goto(storesUrl);
+      assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await capture(admin, "stores", "es", "dark", { width: 390, height: 844 });
+      await admin.goto(new URL("/organizations/", origin).href);
+      await admin.locator(".store-card").filter({ hasText: "Fictional Stores B" }).click();
+      assert.equal(await admin.locator("main ul.location-list > li").count(), 1);
+      assert([403, 404].includes((await admin.request.get(queueUrl)).status()));
+      passed(
+        "Role display, Spanish dark mobile reflow, one-store organization and platform isolation",
+      );
+      smokeStage = "admin: store creation without JavaScript";
+      const noScript = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await platform.storageState(),
+      });
+      try {
+        const noJsPage = await noScript.newPage();
+        await noJsPage.goto(storesUrl);
+        smokeStage = "admin: no-JavaScript name";
+        await noJsPage.locator("#id_name").fill("Synthetic no-JavaScript store");
+        smokeStage = "admin: no-JavaScript time zone";
+        await noJsPage.locator("#id_timezone_name").selectOption("Europe/Madrid");
+        smokeStage = "admin: no-JavaScript submission";
+        const [submission] = await Promise.all([
+          noJsPage.waitForResponse((response) => response.request().method() === "POST"),
+          noJsPage.locator('#add-store button[type="submit"]').click(),
+        ]);
+        smokeStage = `admin: no-JavaScript submission status ${submission.status()}`;
+        assert.equal(submission.status(), 302);
+        assert.equal(
+          new URL(submission.headers().location, origin).pathname,
+          new URL(storesUrl).pathname,
+        );
+        smokeStage = "admin: no-JavaScript saved store";
+        await noJsPage.goto(storesUrl);
+        const savedStore = noJsPage.locator("main ul.location-list > li").filter({
+          has: noJsPage.locator("strong").filter({ hasText: /^Synthetic no-JavaScript store$/ }),
+        });
+        await savedStore.waitFor();
+        assert.match(await savedStore.locator("p").textContent(), /Europe\/Madrid/);
+      } finally {
+        await noScript.close();
+      }
+      passed("Store creation with native time zone selector and JavaScript disabled");
+    } finally {
+      await platform.close();
+    }
+    for (const role of ["SINGLE", "COORDINATOR"]) {
+      smokeStage = `admin: ${role} navigation`;
+      const roleContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      try {
+        const rolePage = await roleContext.newPage();
+        await signIn(rolePage, origin, {
+          username: required(`SHIFT_SMOKE_${role}_USERNAME`),
+          password: required(`SHIFT_SMOKE_${role}_PASSWORD`),
+          seed: required(`SHIFT_SMOKE_${role}_TOTP_SEED`),
+        });
+        if (role === "SINGLE") {
+          assert.match(new URL(rolePage.url()).pathname, /^\/queue\/\d+\/$/);
+          assert.equal(await rolePage.locator("a.active-store").count(), 0);
+          assert(
+            [403, 404].includes(
+              (await rolePage.request.get(new URL("/organizations/", origin).href)).status(),
+            ),
+          );
+        } else {
+          await rolePage.goto(new URL("/queue/", origin).href);
+          const cards = rolePage.locator("main .store-card");
+          assert.deepEqual(await cards.locator("strong").allTextContents(), [
+            "Synthetic Store 01",
+            "Synthetic Store 02",
+          ]);
+          await capture(rolePage, "selector", "en", "system", { width: 1440, height: 900 });
+          await cards.last().click();
+          assert.equal(
+            (await rolePage.locator(".active-store-name").textContent()).trim(),
+            "Synthetic Store 02",
+          );
+          await rolePage
+            .locator(".sidebar nav")
+            .getByRole("link", { name: "Reports", exact: true })
+            .click();
+          assert.equal(
+            (await rolePage.locator(".active-store-name").textContent()).trim(),
+            "Synthetic Store 02",
+          );
+          await rolePage.locator("a.active-store").click();
+          await rolePage.locator("main .store-card").first().click();
+          assert.equal(
+            (await rolePage.locator(".active-store-name").textContent()).trim(),
+            "Synthetic Store 01",
+          );
+          await rolePage.goto(new URL("/queue/", origin).href);
+          await rolePage.locator(".user-menu summary").click();
+          await rolePage.locator("#language").selectOption("es");
+          await rolePage.locator('.user-menu form[action="/language/"] button').click();
+          await rolePage.locator("html[lang=es]").waitFor();
+          await rolePage.setViewportSize({ width: 390, height: 844 });
+          assert(await rolePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          await capture(rolePage, "selector", "es", "system", { width: 390, height: 844 });
+          assert(
+            [403, 404].includes(
+              (await rolePage.request.get(new URL("staff/", queueUrl).href)).status(),
+            ),
+          );
+        }
+      } finally {
+        await roleContext.close();
+      }
+      passed(`${role} navigation and authorization`);
+    }
+    smokeStage = "admin: completed";
+    evidence.result = "passed";
+  } catch (error) {
+    evidence.result = "failed";
+    const location = String(error.stack || "").match(/smoke_queue_browser\.cjs:\d+:\d+/)?.[0];
+    evidence.failure = {
+      kind: ["AssertionError", "TimeoutError"].includes(error.name) ? error.name : "Error",
+      location: location || "unavailable",
+    };
+    throw error;
+  } finally {
+    writeEvidence();
+    if (context) await context.close();
+  }
 }
 
 async function verifyUnavailableAppearanceStorage(page, queueUrl) {
@@ -1555,6 +1972,10 @@ async function smoke() {
     }
     if (rounds) {
       await measureStores(browser, url.origin, rounds, stores);
+      return;
+    }
+    if (process.env.SHIFT_SMOKE_QUEUE_REGRESSION === "admin") {
+      await verifyAdminAcceptance(browser, url.origin);
       return;
     }
     const username = required("SHIFT_SMOKE_USERNAME");
