@@ -71,10 +71,16 @@
       }
     },
     "build_inputs": {
-      "Dockerfile": "bafb9d1d598a871dcd8ee8b445955dc5e6559ee8618c3193358e054b4fb60cf7",
-      "docker/postgres.Dockerfile": "6af583ceeb36da6bc0a4d86484f711beda4dad2d76110201e07e92184a939c42",
-      "compose.yaml": "daeb9e51eab0359fc5e0855ec1d9e46b14624b40ef221ffd3f252072ebe6069f"
-    }
+      "app": {
+        "Dockerfile": "bafb9d1d598a871dcd8ee8b445955dc5e6559ee8618c3193358e054b4fb60cf7",
+        "compose.yaml": "daeb9e51eab0359fc5e0855ec1d9e46b14624b40ef221ffd3f252072ebe6069f"
+      },
+      "db": {
+        "docker/postgres.Dockerfile": "6af583ceeb36da6bc0a4d86484f711beda4dad2d76110201e07e92184a939c42",
+        "compose.yaml": "daeb9e51eab0359fc5e0855ec1d9e46b14624b40ef221ffd3f252072ebe6069f"
+      }
+    },
+    "uv_build_reference": "COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /usr/local/bin/uv"
   },
   "required_notices": {
     "app": {

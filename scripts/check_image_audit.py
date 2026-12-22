@@ -5,6 +5,7 @@ import collections
 import csv
 import hashlib
 import json
+import re
 import tarfile
 import tomllib
 from datetime import UTC, date, datetime
@@ -243,6 +244,30 @@ def read_platform_rows(path, fields):
     return set(rows)
 
 
+UV_BUILD_COPY = re.compile(
+    rb"COPY --from=ghcr\.io/astral-sh/uv:[0-9]+\.[0-9]+\.[0-9]+"
+    rb"@sha256:[a-f0-9]{64} /uv /usr/local/bin/uv"
+)
+
+
+def platform_build_digest(content, uv_reference=None):
+    """Fingerprint all bytes except the exact pinned uv builder reference."""
+    if uv_reference is not None:
+        reference = uv_reference.encode("ascii")
+        if not UV_BUILD_COPY.fullmatch(reference):
+            raise ValueError("Invalid reviewed uv build reference")
+        lines = content.splitlines(keepends=True)
+        matches = [
+            index for index, line in enumerate(lines) if UV_BUILD_COPY.fullmatch(line.rstrip(b"\n"))
+        ]
+        if len(matches) == 1:
+            index = matches[0]
+            ending = b"\n" if lines[index].endswith(b"\n") else b""
+            lines[index] = reference + ending
+            content = b"".join(lines)
+    return hashlib.sha256(content).hexdigest()
+
+
 def review_platform(service, reports, policy, scanner_inventory):
     baseline = policy["inventories"][service]
     baseline_path = DOCS / baseline["path"]
@@ -255,14 +280,19 @@ def review_platform(service, reports, policy, scanner_inventory):
     build_input_mismatches = []
     transition = policy.get("build_input_transition", {})
     repository = DOCS.parent.resolve()
-    for path, digest in sorted(policy["build_inputs"].items()):
+    for path, digest in sorted(policy["build_inputs"][service].items()):
         candidate = DOCS.parent / path
         try:
             source = candidate.resolve(strict=True)
             if not source.is_relative_to(repository) or not source.is_file():
                 observed_build = None
             else:
-                observed_build = hashlib.sha256(source.read_bytes()).hexdigest()
+                uv_reference = (
+                    policy.get("uv_build_reference")
+                    if service == "app" and path == "Dockerfile"
+                    else None
+                )
+                observed_build = platform_build_digest(source.read_bytes(), uv_reference)
         except OSError:
             observed_build = None
         if observed_build is not None and observed_build == digest:
@@ -276,11 +306,8 @@ def review_platform(service, reports, policy, scanner_inventory):
             continue
         mismatch = {"path": path, "expected": digest, "observed": observed_build}
         build_input_mismatches.append(mismatch)
-        if service == "app":
-            printed_observed = observed_build if observed_build is not None else "MISSING"
-            print(
-                f"Build input mismatch: path={path} expected={digest} observed={printed_observed}"
-            )
+        printed_observed = observed_build if observed_build is not None else "MISSING"
+        print(f"Build input mismatch: path={path} expected={digest} observed={printed_observed}")
     build_inputs_match = not build_input_mismatches
     delta = {
         "status": "UNREVIEWED_CANDIDATE",
