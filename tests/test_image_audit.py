@@ -266,7 +266,13 @@ class ImageAuditTests(unittest.TestCase):
                         try:
                             inventory = json.loads(python_path.read_text())
                             inventory["packages"].append(
-                                {"name": "ruff", "notice_review": "pr-evidence"}
+                                {
+                                    "name": "ruff",
+                                    "version": "1",
+                                    "scope": "dev",
+                                    "metadata": {},
+                                    "notice_review": "pr-evidence",
+                                }
                             )
                             with patch(
                                 "scripts.check_image_audit.load_python_inventory",
