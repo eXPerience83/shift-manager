@@ -479,9 +479,7 @@ class ImageAuditTests(unittest.TestCase):
                 for service in ("app", "db"):
                     findings = verify_internal_tools(service, candidate, observed, policy)
                     self.assertTrue(findings)
-                    self.assertTrue(
-                        all(row[0] == service and row[1] == "ruff" for row in findings)
-                    )
+                    self.assertTrue(all(row[0] == service and row[1] == "ruff" for row in findings))
         self.assertEqual(verify_internal_tools("db", sbom, {runtime}, policy), [])
 
     def test_gosu_review_requires_exact_module_inventory(self):
