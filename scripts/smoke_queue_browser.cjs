@@ -445,11 +445,18 @@ async function verifyU01Evidence(browser, origin) {
       postgresql: required("SHIFT_SMOKE_POSTGRES_VERSION"),
     },
   };
-  const write = () =>
+  const write = () => {
+    const metrics = `${JSON.stringify(evidence.measurements, null, 2)}\n`;
+    fs.writeFileSync(path.join(directory, "metrics.json"), metrics);
+    evidence.metrics = {
+      file: "metrics.json",
+      sha256: createHash("sha256").update(metrics).digest("hex"),
+    };
     fs.writeFileSync(
       path.join(directory, "manifest.json"),
       `${JSON.stringify(evidence, null, 2)}\n`,
     );
+  };
   const measure = async (page, state) => {
     const geometry = await page.evaluate(() => {
       const rect = (selector) => {
@@ -497,7 +504,10 @@ async function verifyU01Evidence(browser, origin) {
   const capture = async (page, state, locale, theme) => {
     const current = new URL(page.url());
     assert.equal(current.origin, origin);
-    assert(/^\/queue\/\d+\/(?:visits\/\d+\/\d+\/close\/)?$/.test(current.pathname));
+    const permitted = ["queue", "create"].includes(state)
+      ? /^\/queue\/\d+\/$/
+      : /^\/queue\/\d+\/visits\/\d+\/\d+\/close\/$/;
+    assert(permitted.test(current.pathname));
     assert.equal(await page.locator(".user-menu form[action='/sign-out/']").count(), 1);
     assert.equal(await page.locator("html").getAttribute("lang"), locale);
     const viewport = page.viewportSize();
