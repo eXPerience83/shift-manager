@@ -456,6 +456,10 @@ async function verifyU01Evidence(browser, origin) {
       path.join(directory, "manifest.json"),
       `${JSON.stringify(evidence, null, 2)}\n`,
     );
+    fs.writeFileSync(
+      path.join(directory, "README.md"),
+      `# U01 synthetic visual evidence\n\nCheckout: ${sha}\nResult: ${evidence.result}\nSee manifest.json and metrics.json for details.\n`,
+    );
   };
   const measure = async (page, state) => {
     const geometry = await page.evaluate(() => {
