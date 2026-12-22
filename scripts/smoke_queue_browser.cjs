@@ -564,7 +564,8 @@ async function verifyU01Evidence(browser, origin) {
       await capture(page, "active", "en", "system");
       await page.getByLabel("Name or business name").focus();
       await capture(page, "focused", "en", "system");
-      await page.getByLabel("Notes", { exact: true }).focus();
+      smokeStage = "u01 last field";
+      await page.locator("#id_notes").focus();
       await capture(page, "last-field", "en", "system");
       await page.locator("#id_email").fill("invalid-email");
       await page.getByRole("button", { name: "Finish", exact: true }).click();
@@ -580,7 +581,7 @@ async function verifyU01Evidence(browser, origin) {
       { width: 390, height: 390 },
     ]) {
       await page.setViewportSize(viewport);
-      await page.getByLabel("Notes", { exact: true }).focus();
+      await page.locator("#id_notes").focus();
       await measure(page, `focused-${viewport.width}x${viewport.height}`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
