@@ -60,7 +60,8 @@ class DependencyLicenseTests(unittest.TestCase):
         policy = copy.deepcopy(self.policy)
         for name in ("cryptography", "packaging"):
             entry = next(p for p in policy["packages"] if p["name"] == name)
-            entry["notice_sha256"] = dict.fromkeys(entry["metadata"]["files"], "a" * 64)
+            if name == "cryptography":
+                entry["notice_sha256"] = dict.fromkeys(entry["metadata"]["files"], "a" * 64)
             next(p for p in lock["package"] if p["name"] == name)["version"] = "999.0.0"
         inventory = candidate_inventory(lock, policy)
         for name in ("cryptography", "packaging"):
@@ -70,6 +71,47 @@ class DependencyLicenseTests(unittest.TestCase):
             self.assertEqual(entry["source"], f"https://pypi.org/project/{name}/999.0.0/")
         self.assertEqual(inventory, candidate_inventory(lock, policy))
         self.assertNotEqual(policy["packages"], inventory["packages"])
+
+    def test_internal_notice_refresh_and_runtime_boundary(self):
+        names = ("ruff", "pytest", "iniconfig", "packaging", "pygments")
+        _, runtime, dev = check_lock(self.lock, self.policy)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertIn(name, dev)
+                self.assertNotIn(name, runtime)
+                entry = next(p for p in self.policy["packages"] if p["name"] == name)
+                self.assertNotIn("notice_sha256", entry)
+                lock = copy.deepcopy(self.lock)
+                next(p for p in lock["package"] if p["name"] == name)["version"] = "999.0.0"
+                check_lock(lock, self.policy)
+                project = next(p for p in lock["package"] if p["name"] == "shift-manager")
+                project["dependencies"].append({"name": name})
+                with self.assertRaisesRegex(ValueError, "Scope changed"):
+                    check_lock(lock, self.policy)
+
+    def test_internal_notice_policy_rejects_historical_refreshes(self):
+        entry = next(p for p in self.policy["packages"] if p["name"] == "ruff")
+        invalid = {**entry, "reviewed_notice_refreshes": {"999.0.0": {"LICENSE": "a" * 64}}}
+        with self.assertRaisesRegex(ValueError, "Notice refresh requires a historical baseline"):
+            notice_hashes_for_version(invalid, "999.0.0")
+
+    def test_internal_transitive_promoted_into_runtime_is_rejected(self):
+        lock = copy.deepcopy(self.lock)
+        django = next(p for p in lock["package"] if p["name"] == "django")
+        django["dependencies"].append({"name": "ruff"})
+        with self.assertRaisesRegex(ValueError, "Scope changed: ruff"):
+            check_lock(lock, self.policy)
+
+    def test_internal_marker_cannot_relax_runtime_or_exceptions(self):
+        for name in ("django", "psycopg"):
+            with self.subTest(name=name):
+                policy = copy.deepcopy(self.policy)
+                entry = next(p for p in policy["packages"] if p["name"] == name)
+                entry.pop("notice_sha256", None)
+                entry.pop("reviewed_notice_refreshes", None)
+                entry["notice_review"] = "pr-evidence"
+                with self.assertRaisesRegex(ValueError, "Invalid notice baseline"):
+                    check_lock(self.lock, policy)
 
     def test_exception_and_legacy_versions_remain_pinned(self):
         for name in ("psycopg", "sqlparse", "tzdata"):
@@ -130,6 +172,29 @@ class DependencyLicenseTests(unittest.TestCase):
             m.replace_header("License-Expression", "GPL-3.0-only")
             with self.assertRaisesRegex(ValueError, "metadata differs"):
                 check_installed(reviewed, {"example"}, [dist])
+
+    def test_internal_installed_notice_is_required_but_not_hash_pinned(self):
+        entry = copy.deepcopy(next(p for p in self.policy["packages"] if p["name"] == "ruff"))
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "ruff.dist-info" / "licenses" / "LICENSE"
+            path.parent.mkdir(parents=True)
+            m = Message()
+            m["Name"] = "ruff"
+            m["License-Expression"] = "MIT"
+            m["License-File"] = "LICENSE"
+            dist = SimpleNamespace(
+                metadata=m,
+                version=entry["version"],
+                files=[path.relative_to(root)],
+                locate_file=lambda relative: root / relative,
+            )
+            for contents in (b"identical notice", b"changed terms requiring human review"):
+                path.write_bytes(contents)
+                check_installed({"ruff": entry}, {"ruff"}, [dist])
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing or ambiguous installed license file"):
+                check_installed({"ruff": entry}, {"ruff"}, [dist])
 
     def test_exact_reviewed_notice_refresh(self):
         entry = next(p for p in self.policy["packages"] if p["name"] == "django")

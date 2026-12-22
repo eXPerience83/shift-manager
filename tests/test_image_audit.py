@@ -17,9 +17,11 @@ from scripts.check_image_audit import (
     classify_licenses,
     main,
     official_platform_inventory,
+    platform_build_digest,
     review_platform,
     reviewed_keys,
     validate_sbom,
+    verify_internal_tools,
     verify_notices,
 )
 
@@ -251,6 +253,53 @@ class ImageAuditTests(unittest.TestCase):
                     main([directory], today=date(2026, 12, 1))
                 self.assertEqual(failure.exception.code, 1)
 
+                for services in (("app",), ("db",), ("app", "db")):
+                    with self.subTest(services=services):
+                        original = {}
+                        for service in services:
+                            path = root / f"{service}.spdx.json"
+                            original[path] = path.read_text()
+                            sbom = json.loads(original[path])
+                            package = self.sbom(["ruff"])["packages"][0]
+                            package["SPDXID"] = "SPDXRef-ruff"
+                            sbom["packages"].append(package)
+                            path.write_text(json.dumps(sbom))
+                        try:
+                            inventory = json.loads(python_path.read_text())
+                            inventory["packages"].append(
+                                {
+                                    "name": "ruff",
+                                    "version": "1",
+                                    "scope": "dev",
+                                    "metadata": {},
+                                    "notice_review": "pr-evidence",
+                                }
+                            )
+                            with patch(
+                                "scripts.check_image_audit.load_python_inventory",
+                                return_value=inventory,
+                            ):
+                                for flags in ([], ["--private-ci"]):
+                                    with (
+                                        redirect_stdout(io.StringIO()) as output,
+                                        self.assertRaises(SystemExit) as failure,
+                                    ):
+                                        main([directory, *flags], today=date(2026, 12, 1))
+                                    self.assertEqual(failure.exception.code, 1)
+                                    report = output.getvalue()
+                                    for service in services:
+                                        self.assertIn(
+                                            f"LICENSE BLOCKING: {service} ruff 1 "
+                                            "internal-only Python package found",
+                                            report,
+                                        )
+                                    self.assertIn("app: vulnerability counts", report)
+                                    self.assertIn("db: vulnerability counts", report)
+                                    self.assertIn("Strict release status: BLOCKED", report)
+                        finally:
+                            for path, content in original.items():
+                                path.write_text(content)
+
                 app_sbom_path = root / "app.spdx.json"
                 app_sbom = json.loads(app_sbom_path.read_text())
                 app_sbom["packages"] = [
@@ -412,6 +461,28 @@ class ImageAuditTests(unittest.TestCase):
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
 
+    def test_internal_tool_discovered_in_either_image_scan_is_rejected(self):
+        policy = {
+            "packages": [
+                {"name": "fixture", "version": "1", "scope": "runtime", "metadata": {}},
+                {"name": "ruff", "version": "1", "scope": "dev", "notice_review": "pr-evidence"},
+            ]
+        }
+        runtime = ("fixture", "1", "pkg:pypi/fixture@1")
+        internal = ("ruff", "2", "pkg:pypi/ruff@2")
+        sbom = self.sbom(["fixture"])
+        for in_sbom, in_inventory in ((True, False), (False, True), (True, True)):
+            with self.subTest(sbom=in_sbom, inventory=in_inventory):
+                candidate = copy.deepcopy(sbom)
+                if in_sbom:
+                    candidate["packages"].extend(self.sbom(["ruff"])["packages"])
+                observed = {runtime, internal} if in_inventory else {runtime}
+                for service in ("app", "db"):
+                    findings = verify_internal_tools(service, candidate, observed, policy)
+                    self.assertTrue(findings)
+                    self.assertTrue(all(row[0] == service and row[1] == "ruff" for row in findings))
+        self.assertEqual(verify_internal_tools("db", sbom, {runtime}, policy), [])
+
     def test_gosu_review_requires_exact_module_inventory(self):
         sbom = self.sbom(["fixture"])
         package = sbom["packages"][0]
@@ -508,7 +579,7 @@ class ImageAuditTests(unittest.TestCase):
                         "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
                     }
                 },
-                "build_inputs": {},
+                "build_inputs": {"app": {}},
             }
             observed = root / "app-dpkg-sources.tsv"
             inventory = {("demo", "1", purl)}
@@ -541,7 +612,7 @@ class ImageAuditTests(unittest.TestCase):
                         "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
                     }
                 },
-                "build_inputs": {build_input.name: expected},
+                "build_inputs": {"app": {build_input.name: expected}},
             }
             observed = root / "app-dpkg-sources.tsv"
             inventory = {("demo", "1", purl)}
@@ -592,6 +663,26 @@ class ImageAuditTests(unittest.TestCase):
                 )
                 self.assertIn("path=Dockerfile", output.getvalue())
                 self.assertIn("observed=MISSING", output.getvalue())
+
+    def test_uv_build_reference_only_normalizes_exact_pinned_copy(self):
+        reference = (
+            "COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:" + "a" * 64 + " /uv /usr/local/bin/uv"
+        )
+        candidate = reference.replace("0.13.15", "0.14.0").replace("a" * 64, "b" * 64)
+        baseline = f"FROM base AS builder\n{reference}\nFROM base AS runtime\n".encode()
+        changed = baseline.replace(reference.encode(), candidate.encode())
+        expected = hashlib.sha256(baseline).hexdigest()
+        self.assertEqual(platform_build_digest(changed, reference), expected)
+        self.assertNotEqual(platform_build_digest(changed), expected)
+        for invalid in (
+            changed.replace(b"FROM base AS runtime", b"FROM other AS runtime"),
+            changed.replace(b"ghcr.io/astral-sh/uv", b"ghcr.io/other/uv"),
+            changed.replace(b"/usr/local/bin/uv", b"/usr/local/bin/other"),
+            changed.replace(b"@sha256:" + b"b" * 64, b""),
+            changed + candidate.encode() + b"\n",
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertNotEqual(platform_build_digest(invalid, reference), expected)
 
     def test_required_notice_is_present_and_unchanged(self):
         with TemporaryDirectory() as directory:

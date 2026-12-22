@@ -5,6 +5,7 @@ import collections
 import csv
 import hashlib
 import json
+import re
 import tarfile
 import tomllib
 from datetime import UTC, date, datetime
@@ -165,6 +166,30 @@ def license_inventory(report):
     return index, identities
 
 
+def verify_internal_tools(service, sbom, inventory, python_policy):
+    """Return blocking findings for internal-only tools found in either inventory."""
+    internal = {
+        item["name"]
+        for item in python_policy["packages"]
+        if item.get("notice_review") == "pr-evidence"
+    }
+    installed = {
+        (package["name"].lower(), package.get("versionInfo"), ref["referenceLocator"])
+        for package in sbom["packages"]
+        for ref in package.get("externalRefs", [])
+        if ref.get("referenceType") == "purl"
+    }
+    shipped = {
+        (name, version or "missing-version")
+        for name, version, purl in installed | inventory
+        if name in internal and purl.startswith("pkg:pypi/")
+    }
+    return [
+        (service, name, version, "internal-only Python package found")
+        for name, version in sorted(shipped)
+    ]
+
+
 def verify_app_inventory(sbom, inventory, python_policy):
     """Require the reviewed Linux runtime graph in both scanner outputs."""
     expected = {
@@ -219,6 +244,30 @@ def read_platform_rows(path, fields):
     return set(rows)
 
 
+UV_BUILD_COPY = re.compile(
+    rb"COPY --from=ghcr\.io/astral-sh/uv:[0-9]+\.[0-9]+\.[0-9]+"
+    rb"@sha256:[a-f0-9]{64} /uv /usr/local/bin/uv"
+)
+
+
+def platform_build_digest(content, uv_reference=None):
+    """Fingerprint all bytes except the exact pinned uv builder reference."""
+    if uv_reference is not None:
+        reference = uv_reference.encode("ascii")
+        if not UV_BUILD_COPY.fullmatch(reference):
+            raise ValueError("Invalid reviewed uv build reference")
+        lines = content.splitlines(keepends=True)
+        matches = [
+            index for index, line in enumerate(lines) if UV_BUILD_COPY.fullmatch(line.rstrip(b"\n"))
+        ]
+        if len(matches) == 1:
+            index = matches[0]
+            ending = b"\n" if lines[index].endswith(b"\n") else b""
+            lines[index] = reference + ending
+            content = b"".join(lines)
+    return hashlib.sha256(content).hexdigest()
+
+
 def review_platform(service, reports, policy, scanner_inventory):
     baseline = policy["inventories"][service]
     baseline_path = DOCS / baseline["path"]
@@ -231,14 +280,19 @@ def review_platform(service, reports, policy, scanner_inventory):
     build_input_mismatches = []
     transition = policy.get("build_input_transition", {})
     repository = DOCS.parent.resolve()
-    for path, digest in sorted(policy["build_inputs"].items()):
+    for path, digest in sorted(policy["build_inputs"][service].items()):
         candidate = DOCS.parent / path
         try:
             source = candidate.resolve(strict=True)
             if not source.is_relative_to(repository) or not source.is_file():
                 observed_build = None
             else:
-                observed_build = hashlib.sha256(source.read_bytes()).hexdigest()
+                uv_reference = (
+                    policy.get("uv_build_reference")
+                    if service == "app" and path == "Dockerfile"
+                    else None
+                )
+                observed_build = platform_build_digest(source.read_bytes(), uv_reference)
         except OSError:
             observed_build = None
         if observed_build is not None and observed_build == digest:
@@ -252,11 +306,8 @@ def review_platform(service, reports, policy, scanner_inventory):
             continue
         mismatch = {"path": path, "expected": digest, "observed": observed_build}
         build_input_mismatches.append(mismatch)
-        if service == "app":
-            printed_observed = observed_build if observed_build is not None else "MISSING"
-            print(
-                f"Build input mismatch: path={path} expected={digest} observed={printed_observed}"
-            )
+        printed_observed = observed_build if observed_build is not None else "MISSING"
+        print(f"Build input mismatch: path={path} expected={digest} observed={printed_observed}")
     build_inputs_match = not build_input_mismatches
     delta = {
         "status": "UNREVIEWED_CANDIDATE",
@@ -471,11 +522,13 @@ def main(argv=None, *, today=None):
     license_deferred = []
     license_blocked = []
     reviewed = license_policy.get("reviewed_platform", {})
+    python_inventory = load_python_inventory()
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
+        license_blocked.extend(verify_internal_tools(service, sbom, inventory, python_inventory))
         approved_platform = set()
         if reviewed:
             approved_platform = review_platform(
@@ -493,7 +546,6 @@ def main(argv=None, *, today=None):
         if service == "app":
             if "libpq5" not in names:
                 raise ValueError("app: missing expected libpq5 in SPDX inventory")
-            python_inventory = load_python_inventory()
             verify_app_inventory(sbom, inventory, python_inventory)
             (args.reports / "python-dependency-inventory.json").write_text(
                 json.dumps(python_inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8"
