@@ -35,7 +35,7 @@ concurrency:
 jobs:
   browser:
     name: Browser smoke (${{ matrix.profile }})
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -108,6 +108,24 @@ jobs:
           ./node_modules/.bin/playwright install --with-deps --only-shell chromium
           ./node_modules/.bin/playwright --version
           ./node_modules/.bin/playwright install --list
+      - name: Permit sandbox namespaces for the locked Chromium executable
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/shift-playwright
+        run: |
+          set -euo pipefail
+          if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" == 1 ]]; then
+            # Default headless launch uses the installed headless shell, not full Chromium.
+            browser_path="$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f -name chrome-headless-shell -print)"
+            test -f "$browser_path"
+            [[ "$browser_path" =~ ^/[a-zA-Z0-9_./-]+$ ]]
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile shift-smoke-chromium "%s" flags=(unconfined) {\n  userns,\n}\n' "$browser_path" | sudo tee /etc/apparmor.d/shift-smoke-chromium >/dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/shift-smoke-chromium
+          fi
+      - name: Verify locked Chromium launch before application startup
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/shift-playwright
+        run: |
+          node -e 'const { chromium } = require("playwright"); (async () => { const browser = await chromium.launch({ chromiumSandbox: true }); await browser.close(); })().catch(error => { console.error(error.message); process.exitCode = 1; });'
       - name: Run authenticated browser smoke
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/shift-playwright
