@@ -270,5 +270,5 @@ def run(profile):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=["focus", "transfer", "admin"])
+    parser.add_argument("profile", choices=["focus", "transfer", "admin", "u01"])
     run(parser.parse_args().profile)

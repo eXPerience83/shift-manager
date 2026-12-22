@@ -9,6 +9,7 @@ on:
         options:
           - standard
           - admin
+          - u01
         default: standard
   pull_request:
     paths:
@@ -40,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ${{ fromJSON(inputs.profile == 'admin' && '["admin"]' || '["focus","transfer"]') }}
+        profile: ${{ fromJSON(inputs.profile == 'admin' && '["admin"]' || inputs.profile == 'u01' && '["u01"]' || '["focus","transfer"]') }}
     services:
       postgres:
         image: postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
@@ -61,15 +62,15 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Initialize administrative evidence
-        if: ${{ matrix.profile == 'admin' }}
+        if: ${{ contains(fromJSON('["admin","u01"]'), matrix.profile) }}
         id: evidence
         env:
-          EVIDENCE_DIR: ${{ runner.temp }}/c07-1-evidence
+          EVIDENCE_DIR: ${{ runner.temp }}/browser-evidence
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           mkdir -p "$EVIDENCE_DIR"
           checkout_sha=$(git rev-parse HEAD)
-          printf '# C07.1 synthetic administrative evidence\n\nCheckout: %s\nExpected: %s\nResult: startup did not complete\n' "$checkout_sha" "$EXPECTED_SHA" > "$EVIDENCE_DIR/README.md"
+          printf '# Synthetic browser evidence\n\nCheckout: %s\nExpected: %s\nResult: startup did not complete\n' "$checkout_sha" "$EXPECTED_SHA" > "$EVIDENCE_DIR/README.md"
           test "$checkout_sha" = "$EXPECTED_SHA"
           printf 'sha=%s\n' "$checkout_sha" >> "$GITHUB_OUTPUT"
       - name: Set up pinned Node.js
@@ -118,14 +119,14 @@ jobs:
           SHIFT_MANAGER_DB_HOST: 127.0.0.1
           SHIFT_MANAGER_DB_PORT: '5432'
           SMOKE_PROFILE: ${{ matrix.profile }}
-          SHIFT_SMOKE_EVIDENCE: ${{ runner.temp }}/c07-1-evidence
+          SHIFT_SMOKE_EVIDENCE: ${{ runner.temp }}/browser-evidence
           SHIFT_SMOKE_SHA: ${{ steps.evidence.outputs.sha }}
         run: .venv/bin/python scripts/run_functional_smoke.py "$SMOKE_PROFILE"
       - name: Upload administrative evidence
-        if: ${{ !cancelled() && matrix.profile == 'admin' }}
+        if: ${{ !cancelled() && contains(fromJSON('["admin","u01"]'), matrix.profile) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: c07-1-admin-${{ steps.evidence.outputs.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/c07-1-evidence/
+          name: ${{ matrix.profile }}-${{ steps.evidence.outputs.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-evidence/
           if-no-files-found: warn
           retention-days: 14

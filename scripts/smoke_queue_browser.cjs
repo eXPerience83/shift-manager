@@ -423,6 +423,181 @@ async function verifyAdministrativeSurfaces(browser, queueUrl) {
   console.log("B05: authenticated store, coordinator and platform surfaces passed.");
 }
 
+async function verifyU01Evidence(browser, origin) {
+  const directory = required("SHIFT_SMOKE_EVIDENCE");
+  const sha = required("SHIFT_SMOKE_SHA");
+  assert.match(sha, /^[a-f0-9]{40}$/);
+  assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), sha);
+  assert.equal(new URL(origin).hostname, "127.0.0.1");
+  fs.mkdirSync(directory, { recursive: true });
+  const evidence = {
+    profile: "u01",
+    sha,
+    result: "running",
+    captures: [],
+    measurements: [],
+    versions: {
+      node: process.version,
+      playwright: require("playwright/package.json").version,
+      chromium: browser.version(),
+      python: required("SHIFT_SMOKE_PYTHON_VERSION"),
+      django: required("SHIFT_SMOKE_DJANGO_VERSION"),
+      postgresql: required("SHIFT_SMOKE_POSTGRES_VERSION"),
+    },
+  };
+  const write = () =>
+    fs.writeFileSync(
+      path.join(directory, "manifest.json"),
+      `${JSON.stringify(evidence, null, 2)}\n`,
+    );
+  const measure = async (page, state) => {
+    const geometry = await page.evaluate(() => {
+      const rect = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element || getComputedStyle(element).display === "none") return null;
+        const r = element.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom };
+      };
+      const active = document.activeElement;
+      const focused = active && active.matches("input,select,textarea") ? active : null;
+      const focusRect = focused?.getBoundingClientRect();
+      const header = rect(".topbar");
+      const heading = rect(".visit-heading");
+      const nav = rect(".agent-frame .sidebar nav");
+      const bar = rect(".visit-action-bar");
+      const top = Math.max(0, header?.bottom || 0);
+      const bottom = Math.min(
+        innerHeight,
+        ...[nav, bar].filter((r) => r && r.y >= top).map((r) => r.y),
+      );
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        scrollY,
+        header,
+        heading,
+        nav,
+        bar,
+        visibleBand: { top, bottom, height: Math.max(0, bottom - top) },
+        focus: focused
+          ? {
+              id: focused.id,
+              visible: focusRect.top >= top && focusRect.bottom <= bottom,
+              focusVisible: focused.matches(":focus-visible"),
+              rect: { top: focusRect.top, bottom: focusRect.bottom },
+            }
+          : null,
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    evidence.measurements.push({ state, ...geometry });
+    write();
+  };
+  const capture = async (page, state, locale, theme) => {
+    const current = new URL(page.url());
+    assert.equal(current.origin, origin);
+    assert(/^\/queue\/\d+\/(?:visits\/\d+\/\d+\/close\/)?$/.test(current.pathname));
+    assert.equal(await page.locator(".user-menu form[action='/sign-out/']").count(), 1);
+    assert.equal(await page.locator("html").getAttribute("lang"), locale);
+    const viewport = page.viewportSize();
+    const file = `${state}-${locale}-${theme}-${viewport.width}x${viewport.height}.png`;
+    const bytes = await page.screenshot({ animations: "disabled" });
+    fs.writeFileSync(path.join(directory, file), bytes);
+    evidence.captures.push({ file, sha256: createHash("sha256").update(bytes).digest("hex") });
+    await measure(page, `${state}-${locale}-${theme}-${viewport.width}x${viewport.height}`);
+  };
+  write();
+  let context, peer;
+  try {
+    context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      timezoneId: "Europe/Madrid",
+      serviceWorkers: "block",
+    });
+    const page = await context.newPage();
+    peer = await browser.newPage({ serviceWorkers: "block" });
+    smokeStage = "u01 authentication";
+    await signIn(page, origin, {
+      username: required("SHIFT_SMOKE_USERNAME"),
+      password: required("SHIFT_SMOKE_PASSWORD"),
+      seed: required("SHIFT_SMOKE_TOTP_SEED"),
+    });
+    await signIn(peer, origin, {
+      username: required("SHIFT_SMOKE_PEER_USERNAME"),
+      password: required("SHIFT_SMOKE_PEER_PASSWORD"),
+      seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
+    });
+    const queueUrl = page.url();
+    assert.match(new URL(queueUrl).pathname, /^\/queue\/\d+\/$/);
+    await peer.goto(queueUrl);
+    smokeStage = "u01 queue";
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await capture(page, "queue", "en", "system");
+      await page.locator("#category").selectOption({ index: 1 });
+      await capture(page, "create", "en", "system");
+    }
+    await createTicket(page);
+    await page.getByRole("button", { name: "Call next" }).click();
+    await page.locator("[data-visit-form]").waitFor();
+    await page
+      .getByLabel("Transfer to")
+      .selectOption({ label: required("SHIFT_SMOKE_PEER_USERNAME") });
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.evaluate(() => {
+        document.activeElement.blur();
+        window.scrollTo(0, 0);
+      });
+      await capture(page, "active", "en", "system");
+      await page.getByLabel("Name or business name").focus();
+      await capture(page, "focused", "en", "system");
+      await page.getByLabel("Notes", { exact: true }).focus();
+      await capture(page, "last-field", "en", "system");
+      await page.locator("#id_email").fill("invalid-email");
+      await page.getByRole("button", { name: "Finish", exact: true }).click();
+      assert(await page.locator("#id_email").evaluate((field) => field.validity.typeMismatch));
+      await capture(page, "validation", "en", "system");
+      await page.locator("#id_email").fill("");
+      await page.getByLabel("Transfer to").focus();
+      await capture(page, "transfer", "en", "system");
+    }
+    for (const viewport of [
+      { width: 320, height: 568 },
+      { width: 667, height: 375 },
+      { width: 390, height: 390 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.getByLabel("Notes", { exact: true }).focus();
+      await measure(page, `focused-${viewport.width}x${viewport.height}`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".user-menu summary").click();
+    await page.locator("#theme").selectOption("dark");
+    await page.locator("#language").selectOption("es");
+    await page.locator('.user-menu form[action="/language/"] button').click();
+    await page.locator("html[lang=es]").waitFor();
+    await capture(page, "active", "es", "dark");
+    evidence.result = "passed";
+  } catch (error) {
+    evidence.result = "failed";
+    evidence.failure = {
+      stage: smokeStage,
+      kind: ["AssertionError", "TimeoutError"].includes(error.name) ? error.name : "Error",
+    };
+    throw error;
+  } finally {
+    write();
+    if (peer) await peer.close();
+    if (context) await context.close();
+  }
+}
+
 async function verifyAdminAcceptance(browser, origin) {
   const directory = required("SHIFT_SMOKE_EVIDENCE");
   fs.mkdirSync(directory, { recursive: true });
@@ -1972,6 +2147,10 @@ async function smoke() {
     }
     if (rounds) {
       await measureStores(browser, url.origin, rounds, stores);
+      return;
+    }
+    if (process.env.SHIFT_SMOKE_QUEUE_REGRESSION === "u01") {
+      await verifyU01Evidence(browser, url.origin);
       return;
     }
     if (process.env.SHIFT_SMOKE_QUEUE_REGRESSION === "admin") {
