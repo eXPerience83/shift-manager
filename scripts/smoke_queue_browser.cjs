@@ -459,7 +459,7 @@ async function verifyU01Evidence(browser, origin) {
         return { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom };
       };
       const active = document.activeElement;
-      const focused = active && active.matches("input,select,textarea") ? active : null;
+      const focused = active?.matches("input,select,textarea") ? active : null;
       const focusRect = focused?.getBoundingClientRect();
       const header = rect(".topbar");
       const heading = rect(".visit-heading");
@@ -468,7 +468,9 @@ async function verifyU01Evidence(browser, origin) {
       const top = Math.max(0, header?.bottom || 0);
       const bottom = Math.min(
         innerHeight,
-        ...[nav, bar].filter((r) => r && r.y >= top).map((r) => r.y),
+        ...[innerWidth < 992 ? nav : null, bar]
+          .filter((r) => r && r.y >= top && r.y < innerHeight)
+          .map((r) => r.y),
       );
       return {
         viewport: { width: innerWidth, height: innerHeight },
@@ -542,6 +544,7 @@ async function verifyU01Evidence(browser, origin) {
       { width: 1440, height: 900 },
     ]) {
       await page.setViewportSize(viewport);
+      await page.locator("#category").selectOption("");
       await capture(page, "queue", "en", "system");
       await page.locator("#category").selectOption({ index: 1 });
       await capture(page, "create", "en", "system");
@@ -565,7 +568,7 @@ async function verifyU01Evidence(browser, origin) {
       await page.getByLabel("Name or business name").focus();
       await capture(page, "focused", "en", "system");
       smokeStage = "u01 last field";
-      await page.locator("#id_notes").focus();
+      await page.locator("#id_next_contact").focus();
       await capture(page, "last-field", "en", "system");
       await page.locator("#id_email").fill("invalid-email");
       await page.getByRole("button", { name: "Finish", exact: true }).click();
@@ -581,7 +584,7 @@ async function verifyU01Evidence(browser, origin) {
       { width: 390, height: 390 },
     ]) {
       await page.setViewportSize(viewport);
-      await page.locator("#id_notes").focus();
+      await page.locator("#id_next_contact").focus();
       await measure(page, `focused-${viewport.width}x${viewport.height}`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
