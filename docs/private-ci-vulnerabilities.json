@@ -953,7 +953,7 @@
     },
     {
       "id": "CVE-2026-146838",
-      "rationale": "Owner-approved 2026-12-22 temporary residual risk for private synthetic CI only. Debian tracker reports no stable fix; synthetic fixtures do not intentionally exercise affected character conversion paths. Not proof of non-reachability. Exact findings from run 51031568788 under existing Debian source and empty FixedVersion gate. Remove on signed stable fix; existing expiry unchanged. No startup, production or distribution admission.",
+      "rationale": "Owner-approved 2026-12-22 temporary residual risk for private synthetic CI only. Debian tracker reports no stable fix; fixture coverage of affected character conversion paths has not been verified. Reachability remains unverified. Exact findings from run 51031568788 under existing Debian source and empty FixedVersion gate. Remove on signed stable fix; existing expiry unchanged. No startup, production or distribution admission.",
       "reference": "https://security-tracker.debian.org/tracker/CVE-2026-146838",
       "matches": [
         {
@@ -996,7 +996,7 @@
     },
     {
       "id": "CVE-2026-144713",
-      "rationale": "Owner-approved 2026-12-22 temporary residual risk for private synthetic CI only. Debian tracker reports no stable fix; synthetic fixtures do not intentionally exercise cross-realm Kerberos authentication. Not proof of non-reachability. Exact findings from run 51031568788 under existing Debian source and empty FixedVersion gate. Remove on signed stable fix; existing expiry unchanged. No startup, production or distribution admission.",
+      "rationale": "Owner-approved 2026-12-22 temporary residual risk for private synthetic CI only. Debian tracker reports no stable fix; fixture coverage of cross-realm Kerberos authentication has not been verified. Reachability remains unverified. Exact findings from run 51031568788 under existing Debian source and empty FixedVersion gate. Remove on signed stable fix; existing expiry unchanged. No startup, production or distribution admission.",
       "reference": "https://security-tracker.debian.org/tracker/CVE-2026-144713",
       "matches": [
         {
