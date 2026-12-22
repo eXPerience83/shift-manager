@@ -170,6 +170,13 @@ def run(profile):
     if not certutil or not node or not os.getenv("PLAYWRIGHT_BROWSERS_PATH"):
         raise RuntimeError("Provide certutil, Node.js and an explicit Playwright browser path.")
     credentials = seed(profile)
+    from django.db import connection
+
+    versions = {
+        "SHIFT_SMOKE_PYTHON_VERSION": sys.version.split()[0],
+        "SHIFT_SMOKE_DJANGO_VERSION": django.get_version(),
+        "SHIFT_SMOKE_POSTGRES_VERSION": str(connection.pg_version),
+    }
     with tempfile.TemporaryDirectory(prefix="shift-functional-") as tmp:
         directory = Path(tmp)
         certificates(directory)
@@ -243,6 +250,7 @@ def run(profile):
                     env={
                         **browser_env,
                         **credentials,
+                        **versions,
                         "NODE_EXTRA_CA_CERTS": str(directory / "ca.pem"),
                         "SHIFT_SMOKE_URL": origin,
                         "SHIFT_SMOKE_QUEUE_REGRESSION": profile,

@@ -432,6 +432,21 @@ async function verifyAdminAcceptance(browser, origin) {
     result: "running",
     captures: [],
     checks: [],
+    versions: {
+      node: process.version,
+      playwright: require("playwright/package.json").version,
+      python: required("SHIFT_SMOKE_PYTHON_VERSION"),
+      django: required("SHIFT_SMOKE_DJANGO_VERSION"),
+      postgresql: required("SHIFT_SMOKE_POSTGRES_VERSION"),
+    },
+    fixtures: "Synthetic accounts and fictional organizations A (34 stores) and B (one store)",
+    coverage: [
+      "tests/test_shell_navigation.py: role and mixed-scope navigation",
+      "tests/test_reassignment.py: MFA, revocation, isolation, audit and concurrency",
+      "tests/test_staff_invitation.py: invitations, MFA, revocation and return",
+      "tests/test_location_staff.py: staff forms, authorization and revocation",
+      "tests/test_platform_admin.py: denied writes, organization isolation and time-zone validation",
+    ],
   };
   const writeEvidence = () => {
     evidence.stage = smokeStage;
@@ -452,6 +467,14 @@ async function verifyAdminAcceptance(browser, origin) {
         `Commit: ${evidence.sha}`,
         `Result: ${evidence.result}`,
         `Stage: ${smokeStage}`,
+        ...(evidence.failure
+          ? [`Failure: ${evidence.failure.kind} (${evidence.failure.location})`]
+          : []),
+        `Versions: ${JSON.stringify(evidence.versions)}; Chromium ${evidence.browser}`,
+        `Fixtures: ${evidence.fixtures}`,
+        "",
+        "## Existing PostgreSQL coverage",
+        ...evidence.coverage.map((item) => `- ${item}`),
         "",
         "## Completed checks",
         ...evidence.checks.map((check) => `- ${check}`),
@@ -473,6 +496,8 @@ async function verifyAdminAcceptance(browser, origin) {
       roles: /^\/organizations\/\d+\/stores\/\d+\/roles\/$/,
       roster: /^\/queue\/\d+\/staff\/$/,
       timezone: /^\/organizations\/\d+\/$/,
+      selector: /^\/queue\/$/,
+      "roster-invalid": /^\/queue\/\d+\/staff\/$/,
     };
     assert(
       permitted[screen]?.test(new URL(page.url()).pathname),
@@ -545,6 +570,26 @@ async function verifyAdminAcceptance(browser, origin) {
     await capture(page, "roster", "en", "system", { width: 390, height: 844 });
     await page.setViewportSize({ width: 1440, height: 900 });
     await capture(page, "roster", "en", "system", { width: 1440, height: 900 });
+    smokeStage = "admin: invalid staff form";
+    await page.locator("#new-agent summary").click();
+    await page.locator("#new-agent form").evaluate((form) => {
+      form.noValidate = true;
+      form.requestSubmit();
+    });
+    await page.locator("#new-agent[open] .errorlist").first().waitFor();
+    const invalidUsername = page.locator("#new-agent #id_username");
+    await page.waitForFunction(() => document.activeElement?.id === "id_username");
+    assert(await invalidUsername.evaluate((element) => element.matches(":focus")));
+    assert.equal(await page.locator('#new-agent input[type="password"]').count(), 2);
+    assert.deepEqual(
+      await page
+        .locator('#new-agent input[type="password"]')
+        .evaluateAll((fields) => fields.map((field) => field.value)),
+      ["", ""],
+    );
+    await capture(page, "roster-invalid", "en", "system", { width: 1440, height: 900 });
+    await page.goto(new URL("staff/", queueUrl).href);
+    passed("Invalid staff form opens and focuses the invalid username");
     smokeStage = "admin: invitation return";
     await page.locator("main").getByRole("link", { name: "Create activation link" }).click();
     await page.locator("main").getByRole("link", { name: "Manage agents" }).click();
@@ -577,6 +622,10 @@ async function verifyAdminAcceptance(browser, origin) {
       });
       smokeStage = "admin: organizations and 34 stores";
       await admin.goto(new URL("/organizations/", origin).href);
+      assert.equal(
+        await admin.getByText("Synthetic forbidden organization", { exact: true }).count(),
+        0,
+      );
       await capture(admin, "organizations", "en", "system", { width: 1440, height: 900 });
       await admin.locator(".store-card").filter({ hasText: "Fictional Stores A" }).click();
       assert.equal(await admin.locator("main ul.location-list > li").count(), 34);
@@ -595,6 +644,12 @@ async function verifyAdminAcceptance(browser, origin) {
       await picker.locator('input[type="search"]').fill("no-synthetic-match-98765");
       assert(await picker.locator("[data-zone-no-matches]").isVisible());
       assert.equal(await select.inputValue(), "UTC");
+      await picker.locator("summary").click();
+      await admin.waitForFunction(
+        () => document.querySelector("[data-time-zone-picker] select").options.length > 100,
+      );
+      assert.equal(await picker.locator('input[type="search"]').inputValue(), "");
+      assert.equal(await select.inputValue(), "UTC");
       await picker.locator("[data-zone-suggestion]").click();
       assert.equal(await select.inputValue(), "Europe/Madrid");
       await picker.scrollIntoViewIfNeeded();
@@ -611,6 +666,16 @@ async function verifyAdminAcceptance(browser, origin) {
       });
       assert.equal(invalid.status(), 400);
       assert.match(await invalid.text(), /Select a valid choice/);
+      await admin.goto(storesUrl);
+      assert.equal(await admin.getByText("Synthetic invalid zone", { exact: true }).count(), 0);
+      await admin.locator("#id_name").fill("Synthetic JavaScript store");
+      await admin.locator("#id_timezone_name").selectOption("Europe/Madrid");
+      await admin.locator('#add-store button[type="submit"]').click();
+      const savedWithJs = admin.locator("main ul.location-list > li").filter({
+        has: admin.locator("strong").filter({ hasText: /^Synthetic JavaScript store$/ }),
+      });
+      await savedWithJs.waitFor();
+      assert.match(await savedWithJs.locator("p").textContent(), /Europe\/Madrid/);
       const plain = await browser.newContext({
         javaScriptEnabled: false,
         storageState: await platform.storageState(),
@@ -680,10 +745,11 @@ async function verifyAdminAcceptance(browser, origin) {
         );
         smokeStage = "admin: no-JavaScript saved store";
         await noJsPage.goto(storesUrl);
-        await noJsPage
-          .locator("main ul.location-list > li > p > strong")
-          .filter({ hasText: /^Synthetic no-JavaScript store$/ })
-          .waitFor();
+        const savedStore = noJsPage.locator("main ul.location-list > li").filter({
+          has: noJsPage.locator("strong").filter({ hasText: /^Synthetic no-JavaScript store$/ }),
+        });
+        await savedStore.waitFor();
+        assert.match(await savedStore.locator("p").textContent(), /Europe\/Madrid/);
       } finally {
         await noScript.close();
       }
@@ -693,7 +759,7 @@ async function verifyAdminAcceptance(browser, origin) {
     }
     for (const role of ["SINGLE", "COORDINATOR"]) {
       smokeStage = `admin: ${role} navigation`;
-      const roleContext = await browser.newContext();
+      const roleContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       try {
         const rolePage = await roleContext.newPage();
         await signIn(rolePage, origin, {
@@ -711,7 +777,39 @@ async function verifyAdminAcceptance(browser, origin) {
           );
         } else {
           await rolePage.goto(new URL("/queue/", origin).href);
-          assert.equal(await rolePage.locator(".store-card").count(), 2);
+          const cards = rolePage.locator("main .store-card");
+          assert.deepEqual(await cards.locator("strong").allTextContents(), [
+            "Synthetic Store 01",
+            "Synthetic Store 02",
+          ]);
+          await capture(rolePage, "selector", "en", "system", { width: 1440, height: 900 });
+          await cards.last().click();
+          assert.equal(
+            (await rolePage.locator(".active-store-name").textContent()).trim(),
+            "Synthetic Store 02",
+          );
+          await rolePage
+            .locator(".sidebar nav")
+            .getByRole("link", { name: "Reports", exact: true })
+            .click();
+          assert.equal(
+            (await rolePage.locator(".active-store-name").textContent()).trim(),
+            "Synthetic Store 02",
+          );
+          await rolePage.locator("a.active-store").click();
+          await rolePage.locator("main .store-card").first().click();
+          assert.equal(
+            (await rolePage.locator(".active-store-name").textContent()).trim(),
+            "Synthetic Store 01",
+          );
+          await rolePage.goto(new URL("/queue/", origin).href);
+          await rolePage.locator(".user-menu summary").click();
+          await rolePage.locator("#language").selectOption("es");
+          await rolePage.locator('.user-menu form[action="/language/"] button').click();
+          await rolePage.locator("html[lang=es]").waitFor();
+          await rolePage.setViewportSize({ width: 390, height: 844 });
+          assert(await rolePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          await capture(rolePage, "selector", "es", "system", { width: 390, height: 844 });
           assert(
             [403, 404].includes(
               (await rolePage.request.get(new URL("staff/", queueUrl).href)).status(),
@@ -727,6 +825,11 @@ async function verifyAdminAcceptance(browser, origin) {
     evidence.result = "passed";
   } catch (error) {
     evidence.result = "failed";
+    const location = String(error.stack || "").match(/smoke_queue_browser\.cjs:\d+:\d+/)?.[0];
+    evidence.failure = {
+      kind: ["AssertionError", "TimeoutError"].includes(error.name) ? error.name : "Error",
+      location: location || "unavailable",
+    };
     throw error;
   } finally {
     writeEvidence();
