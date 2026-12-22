@@ -526,6 +526,13 @@ async function verifyU01Evidence(browser, origin) {
       password: required("SHIFT_SMOKE_PEER_PASSWORD"),
       seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
     });
+    if (new URL(page.url()).pathname === "/") {
+      await page.getByRole("link", { name: "Open the queue", exact: true }).click();
+      await page
+        .locator(".location-list .store-card")
+        .filter({ hasText: required("SHIFT_SMOKE_LOCATION") })
+        .click();
+    }
     const queueUrl = page.url();
     assert.match(new URL(queueUrl).pathname, /^\/queue\/\d+\/$/);
     await peer.goto(queueUrl);
