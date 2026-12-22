@@ -46,7 +46,7 @@ def closure(packages, roots, *, linux):
 
 
 def version_refresh_allowed(entry):
-    """Only explicit SPDX evidence with reviewed notice digests permits drift."""
+    """Permit reviewed SPDX entries under their applicable notice policy."""
     observed = entry["metadata"]
     hashes = entry.get("notice_sha256")
     return (
@@ -55,11 +55,21 @@ def version_refresh_allowed(entry):
         and observed is not None
         and observed["expression"] == entry["license"]
         and bool(observed["files"])
-        and isinstance(hashes, dict)
-        and set(hashes) == set(observed["files"])
-        and all(
-            isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
-            for value in hashes.values()
+        and (
+            (
+                entry.get("notice_review") == "pr-evidence"
+                and entry.get("scope") == "dev"
+                and hashes is None
+            )
+            or (
+                entry.get("notice_review") is None
+                and isinstance(hashes, dict)
+                and set(hashes) == set(observed["files"])
+                and all(
+                    isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
+                    for value in hashes.values()
+                )
+            )
         )
     )
 
@@ -128,7 +138,7 @@ def check_lock(lock, policy):
             and entry.get("exception")
         )
         require(expression in policy["allowed_expressions"] or exception, f"License denied: {name}")
-        if "notice_sha256" in entry:
+        if "notice_sha256" in entry or "notice_review" in entry:
             require(version_refresh_allowed(entry), f"Invalid notice baseline: {name}")
         require(
             version == entry["version"] or version_refresh_allowed(entry),

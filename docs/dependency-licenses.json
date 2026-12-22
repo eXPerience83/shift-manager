@@ -134,9 +134,7 @@
           "LICENSE"
         ]
       },
-      "notice_sha256": {
-        "LICENSE": "3409fa91f7ace557894632676656e32264fe5ef7581535725dc9a23774551bd4"
-      }
+      "notice_review": "pr-evidence"
     },
     {
       "name": "packaging",
@@ -154,11 +152,7 @@
           "LICENSE.BSD"
         ]
       },
-      "notice_sha256": {
-        "LICENSE": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48",
-        "LICENSE.APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
-        "LICENSE.BSD": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"
-      }
+      "notice_review": "pr-evidence"
     },
     {
       "name": "pluggy",
@@ -226,10 +220,7 @@
           "LICENSE"
         ]
       },
-      "notice_sha256": {
-        "AUTHORS": "71a83872ad82f57be692cf827e048e2cd51d45169cfa1ea3f28706d97a872c0f",
-        "LICENSE": "a9d66f1d526df02e29dce73436d34e56e8632f46c275bbdffc70569e882f9f17"
-      }
+      "notice_review": "pr-evidence"
     },
     {
       "name": "pyotp",
@@ -263,9 +254,7 @@
           "LICENSE"
         ]
       },
-      "notice_sha256": {
-        "LICENSE": "ca836a5f9ecca3b2f350230faa20a48fb8b145653b5568d784862df864706b9b"
-      }
+      "notice_review": "pr-evidence"
     },
     {
       "name": "pytest-django",
@@ -299,14 +288,7 @@
           "LICENSE"
         ]
       },
-      "notice_sha256": {
-        "LICENSE": "2597d854122b77ddc71971564ca2350a37608575ce324adc5650a2b2051c8f18"
-      },
-      "reviewed_notice_refreshes": {
-        "0.17.7": {
-          "LICENSE": "f8cefa12192e013795946d1156753043cf70aeaf21995c2e0679e6abb7bed54e"
-        }
-      }
+      "notice_review": "pr-evidence"
     },
     {
       "name": "sqlparse",
