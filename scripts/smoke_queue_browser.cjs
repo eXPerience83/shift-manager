@@ -609,6 +609,7 @@ async function verifyU01Evidence(browser, origin) {
   write();
   let context, peer;
   try {
+    smokeStage = "u01 browser context setup";
     context = await browser.newContext({
       viewport: { width: 390, height: 844 },
       timezoneId: "Europe/Madrid",
@@ -648,6 +649,7 @@ async function verifyU01Evidence(browser, origin) {
       await page.locator("#category").selectOption({ index: 1 });
       await capture(page, "create", "en", "system");
     }
+    smokeStage = "u01 start service";
     await createTicket(page);
     await page.getByRole("button", { name: "Call next" }).click();
     await page.locator("[data-visit-form]").waitFor();
@@ -663,12 +665,15 @@ async function verifyU01Evidence(browser, origin) {
         document.activeElement.blur();
         window.scrollTo(0, 0);
       });
+      smokeStage = "u01 active capture";
       await capture(page, "active", "en", "system");
+      smokeStage = "u01 name focus";
       await page.getByLabel("Name or business name").focus();
       await capture(page, "focused", "en", "system");
       smokeStage = "u01 last field";
       await page.locator("#id_next_contact").focus();
       await capture(page, "last-field", "en", "system");
+      smokeStage = "u01 transfer focus";
       await page.getByLabel("Transfer to").focus();
       await capture(page, "transfer", "en", "system");
     }
@@ -688,6 +693,7 @@ async function verifyU01Evidence(browser, origin) {
         .scrollIntoViewIfNeeded();
       await capture(page, "validation", "en", "system");
     }
+    smokeStage = "u01 compact viewport measurements";
     for (const viewport of [
       { width: 320, height: 568 },
       { width: 667, height: 375 },
@@ -697,9 +703,11 @@ async function verifyU01Evidence(browser, origin) {
       await page.locator("#id_next_contact").focus();
       await measure(page, `focused-${viewport.width}x${viewport.height}`);
     }
+    smokeStage = "u01 theme selection";
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(".user-menu summary").click();
     await page.locator("#theme").selectOption("dark");
+    smokeStage = "u01 language selection";
     await page.locator("#language").selectOption("es");
     await page.locator('.user-menu form[action="/language/"] button').click();
     await page.locator("html[lang=es]").waitFor();
@@ -708,6 +716,7 @@ async function verifyU01Evidence(browser, origin) {
       document.activeElement.blur();
       window.scrollTo(0, 0);
     });
+    smokeStage = "u01 Spanish dark capture";
     await capture(page, "active", "es", "dark");
     evidence.result = "passed";
   } catch (error) {
