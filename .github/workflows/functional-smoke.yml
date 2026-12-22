@@ -126,7 +126,7 @@ jobs:
         if: ${{ !cancelled() && contains(fromJSON('["admin","u01"]'), matrix.profile) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.profile }}-${{ steps.evidence.outputs.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ matrix.profile == 'admin' && 'c07-1-admin' || 'u01' }}-${{ steps.evidence.outputs.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/browser-evidence/
           if-no-files-found: warn
           retention-days: 14
