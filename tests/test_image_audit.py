@@ -666,9 +666,7 @@ class ImageAuditTests(unittest.TestCase):
 
     def test_uv_build_reference_only_normalizes_exact_pinned_copy(self):
         reference = (
-            "COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:"
-            + "a" * 64
-            + " /uv /usr/local/bin/uv"
+            "COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:" + "a" * 64 + " /uv /usr/local/bin/uv"
         )
         candidate = reference.replace("0.13.15", "0.14.0").replace("a" * 64, "b" * 64)
         baseline = f"FROM base AS builder\n{reference}\nFROM base AS runtime\n".encode()
