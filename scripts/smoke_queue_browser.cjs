@@ -496,8 +496,15 @@ async function verifyU01Evidence(browser, origin) {
           if (selector.endsWith("nav") && innerWidth >= 992) continue;
           const r = element.getBoundingClientRect();
           const style = getComputedStyle(element);
-          if (style.display === "none" || style.visibility === "hidden" ||
-              r.right <= box.left || r.left >= box.right || r.bottom <= upper || r.top >= lower) continue;
+          if (
+            style.display === "none" ||
+            style.visibility === "hidden" ||
+            r.right <= box.left ||
+            r.left >= box.right ||
+            r.bottom <= upper ||
+            r.top >= lower
+          )
+            continue;
           // Chrome is an occluder only when it is painted above the target.
           const x = Math.max(box.left, r.left, 0) + 1;
           const y = Math.max(upper, r.top, 0) + 1;
@@ -506,21 +513,27 @@ async function verifyU01Evidence(browser, origin) {
           if (r.top <= upper) upper = Math.min(lower, r.bottom);
           else lower = Math.max(upper, r.top);
         }
-        const inViewport = box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+        const inViewport =
+          box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
         return {
           area: insideBar ? "action-bar" : "form",
           inViewport,
-          viewportPartial: box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight,
+          viewportPartial:
+            box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight,
           unobscured: inViewport && upper <= box.top && lower >= box.bottom,
           unobscuredPartial: lower > upper && box.right > 0 && box.left < innerWidth,
         };
       };
       const focusStyle = focused && getComputedStyle(focused);
-      const outline = focusStyle && focusStyle.outlineStyle !== "none" ?
-        Math.max(0, parseFloat(focusStyle.outlineWidth) + parseFloat(focusStyle.outlineOffset)) : 0;
+      const outline =
+        focusStyle && focusStyle.outlineStyle !== "none"
+          ? Math.max(0, parseFloat(focusStyle.outlineWidth) + parseFloat(focusStyle.outlineOffset))
+          : 0;
       const indicatorRect = focusRect && {
-        top: focusRect.top - outline, bottom: focusRect.bottom + outline,
-        left: focusRect.left - outline, right: focusRect.right + outline,
+        top: focusRect.top - outline,
+        bottom: focusRect.bottom + outline,
+        left: focusRect.left - outline,
+        right: focusRect.right + outline,
       };
       return {
         viewport: { width: innerWidth, height: innerHeight },
@@ -537,7 +550,12 @@ async function verifyU01Evidence(browser, origin) {
               focusVisible: focused.matches(":focus-visible"),
               outlineWidth: parseFloat(focusStyle.outlineWidth),
               indicatorVisibility: outline > 0 ? visibility(indicatorRect) : null,
-              rect: { top: focusRect.top, bottom: focusRect.bottom, left: focusRect.left, right: focusRect.right },
+              rect: {
+                top: focusRect.top,
+                bottom: focusRect.bottom,
+                left: focusRect.left,
+                right: focusRect.right,
+              },
             }
           : null,
         scrollWidth: document.documentElement.scrollWidth,
@@ -555,22 +573,32 @@ async function verifyU01Evidence(browser, origin) {
     assert(permitted.test(current.pathname));
     assert.equal(await page.locator(".user-menu form[action='/sign-out/']").count(), 1);
     assert.equal(await page.locator("html").getAttribute("lang"), locale);
-    const expectedFocus = { focused: "id_customer_name", "last-field": "id_next_contact", transfer: "id_recipient" }[state];
-    if (expectedFocus) assert.equal(await page.evaluate(() => document.activeElement.id), expectedFocus);
+    const expectedFocus = {
+      focused: "id_customer_name",
+      "last-field": "id_next_contact",
+      transfer: "id_recipient",
+    }[state];
+    if (expectedFocus)
+      assert.equal(await page.evaluate(() => document.activeElement.id), expectedFocus);
     // Wait for focus-induced layout and any native scroll to settle without
     // forcing visibility: an occluded field is valid baseline evidence.
-    await page.evaluate(() => new Promise((resolve) => {
-      let previous = "", stable = 0, frames = 0;
-      const tick = () => {
-        const r = document.activeElement.getBoundingClientRect();
-        const current = [scrollX, scrollY, r.x, r.y, r.width, r.height].join(",");
-        stable = current === previous ? stable + 1 : 0;
-        previous = current;
-        if (stable >= 5 || ++frames >= 120) resolve();
-        else requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    }));
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          let previous = "",
+            stable = 0,
+            frames = 0;
+          const tick = () => {
+            const r = document.activeElement.getBoundingClientRect();
+            const current = [scrollX, scrollY, r.x, r.y, r.width, r.height].join(",");
+            stable = current === previous ? stable + 1 : 0;
+            previous = current;
+            if (stable >= 5 || ++frames >= 120) resolve();
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
     const viewport = page.viewportSize();
     const file = `${state}-${locale}-${theme}-${viewport.width}x${viewport.height}.png`;
     const bytes = await page.screenshot({ animations: "disabled" });
