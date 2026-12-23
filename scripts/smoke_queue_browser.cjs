@@ -423,6 +423,316 @@ async function verifyAdministrativeSurfaces(browser, queueUrl) {
   console.log("B05: authenticated store, coordinator and platform surfaces passed.");
 }
 
+async function verifyU01Evidence(browser, origin) {
+  const directory = required("SHIFT_SMOKE_EVIDENCE");
+  const sha = required("SHIFT_SMOKE_SHA");
+  assert.match(sha, /^[a-f0-9]{40}$/);
+  assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), sha);
+  assert.equal(new URL(origin).hostname, "127.0.0.1");
+  fs.mkdirSync(directory, { recursive: true });
+  const evidence = {
+    profile: "u01",
+    sha,
+    result: "running",
+    captures: [],
+    measurements: [],
+    versions: {
+      node: process.version,
+      playwright: require("playwright/package.json").version,
+      chromium: browser.version(),
+      python: required("SHIFT_SMOKE_PYTHON_VERSION"),
+      django: required("SHIFT_SMOKE_DJANGO_VERSION"),
+      postgresql: required("SHIFT_SMOKE_POSTGRES_VERSION"),
+    },
+  };
+  const write = () => {
+    const metrics = `${JSON.stringify(evidence.measurements, null, 2)}\n`;
+    fs.writeFileSync(path.join(directory, "metrics.json"), metrics);
+    evidence.metrics = {
+      file: "metrics.json",
+      sha256: createHash("sha256").update(metrics).digest("hex"),
+    };
+    fs.writeFileSync(
+      path.join(directory, "manifest.json"),
+      `${JSON.stringify(evidence, null, 2)}\n`,
+    );
+    fs.writeFileSync(
+      path.join(directory, "README.md"),
+      `# U01 synthetic visual evidence\n\nCheckout: ${sha}\nResult: ${evidence.result}\nSee manifest.json and metrics.json for details.\n`,
+    );
+  };
+  const measure = async (page, state) => {
+    const geometry = await page.evaluate(() => {
+      const rect = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element || getComputedStyle(element).display === "none") return null;
+        const r = element.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom };
+      };
+      const active = document.activeElement;
+      const focused = active?.matches("input,select,textarea") ? active : null;
+      const focusRect = focused?.getBoundingClientRect();
+      const header = rect(".topbar");
+      const heading = rect(".visit-heading");
+      const nav = rect(".agent-frame .sidebar nav");
+      const bar = rect(".visit-action-bar");
+      const top = Math.max(0, header?.bottom || 0);
+      const bottom = Math.min(
+        innerHeight,
+        ...[innerWidth < 992 ? nav : null, bar]
+          .filter((r) => r && r.y >= top && r.y < innerHeight)
+          .map((r) => r.y),
+      );
+      // The action bar does not occlude its own controls. Clip against the
+      // viewport and the other overlapping chrome, not the form-only band.
+      const visibility = (box) => {
+        if (!box || !focused) return null;
+        let upper = Math.max(0, box.top);
+        let lower = Math.min(innerHeight, box.bottom);
+        const insideBar = focused.closest(".visit-action-bar");
+        for (const selector of [".topbar", ".agent-frame .sidebar nav", ".visit-action-bar"]) {
+          const element = document.querySelector(selector);
+          if (!element || element.contains(focused)) continue;
+          if (selector.endsWith("nav") && innerWidth >= 992) continue;
+          const r = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          if (
+            style.display === "none" ||
+            style.visibility === "hidden" ||
+            r.right <= box.left ||
+            r.left >= box.right ||
+            r.bottom <= upper ||
+            r.top >= lower
+          )
+            continue;
+          // Chrome is an occluder only when it is painted above the target.
+          const x = Math.max(box.left, r.left, 0) + 1;
+          const y = Math.max(upper, r.top, 0) + 1;
+          const hit = document.elementFromPoint(x, y);
+          if (!hit || !element.contains(hit)) continue;
+          if (r.top <= upper) upper = Math.min(lower, r.bottom);
+          else lower = Math.max(upper, r.top);
+        }
+        const inViewport =
+          box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+        return {
+          area: insideBar ? "action-bar" : "form",
+          inViewport,
+          viewportPartial:
+            box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight,
+          unobscured: inViewport && upper <= box.top && lower >= box.bottom,
+          unobscuredPartial: lower > upper && box.right > 0 && box.left < innerWidth,
+        };
+      };
+      const focusStyle = focused && getComputedStyle(focused);
+      const outline =
+        focusStyle && focusStyle.outlineStyle !== "none"
+          ? Math.max(0, parseFloat(focusStyle.outlineWidth) + parseFloat(focusStyle.outlineOffset))
+          : 0;
+      const indicatorRect = focusRect && {
+        top: focusRect.top - outline,
+        bottom: focusRect.bottom + outline,
+        left: focusRect.left - outline,
+        right: focusRect.right + outline,
+      };
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        scrollY,
+        header,
+        heading,
+        nav,
+        bar,
+        visibleBand: { top, bottom, height: Math.max(0, bottom - top) },
+        focus: focused
+          ? {
+              id: focused.id,
+              visibility: visibility(focusRect),
+              focusVisible: focused.matches(":focus-visible"),
+              outlineWidth: parseFloat(focusStyle.outlineWidth),
+              indicatorVisibility: outline > 0 ? visibility(indicatorRect) : null,
+              rect: {
+                top: focusRect.top,
+                bottom: focusRect.bottom,
+                left: focusRect.left,
+                right: focusRect.right,
+              },
+            }
+          : null,
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    evidence.measurements.push({ state, ...geometry });
+    write();
+  };
+  const capture = async (page, state, locale, theme) => {
+    const current = new URL(page.url());
+    assert.equal(current.origin, origin);
+    const permitted = ["queue", "create"].includes(state)
+      ? /^\/queue\/\d+\/$/
+      : /^\/queue\/\d+\/visits\/\d+\/\d+\/close\/$/;
+    assert(permitted.test(current.pathname));
+    assert.equal(await page.locator(".user-menu form[action='/sign-out/']").count(), 1);
+    assert.equal(await page.locator("html").getAttribute("lang"), locale);
+    const expectedFocus = {
+      focused: "id_customer_name",
+      "last-field": "id_next_contact",
+      transfer: "id_recipient",
+    }[state];
+    if (expectedFocus)
+      assert.equal(await page.evaluate(() => document.activeElement.id), expectedFocus);
+    // Wait for focus-induced layout and any native scroll to settle without
+    // forcing visibility: an occluded field is valid baseline evidence.
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          let previous = "",
+            stable = 0,
+            frames = 0;
+          const tick = () => {
+            const r = document.activeElement.getBoundingClientRect();
+            const current = [scrollX, scrollY, r.x, r.y, r.width, r.height].join(",");
+            stable = current === previous ? stable + 1 : 0;
+            previous = current;
+            if (stable >= 5 || ++frames >= 120) resolve();
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    const viewport = page.viewportSize();
+    const file = `${state}-${locale}-${theme}-${viewport.width}x${viewport.height}.png`;
+    const bytes = await page.screenshot({ animations: "disabled" });
+    fs.writeFileSync(path.join(directory, file), bytes);
+    evidence.captures.push({ file, sha256: createHash("sha256").update(bytes).digest("hex") });
+    await measure(page, `${state}-${locale}-${theme}-${viewport.width}x${viewport.height}`);
+  };
+  write();
+  let context, peer;
+  try {
+    smokeStage = "u01 browser context setup";
+    context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      timezoneId: "Europe/Madrid",
+      serviceWorkers: "block",
+    });
+    const page = await context.newPage();
+    peer = await browser.newPage({ serviceWorkers: "block" });
+    smokeStage = "u01 authentication";
+    await signIn(page, origin, {
+      username: required("SHIFT_SMOKE_USERNAME"),
+      password: required("SHIFT_SMOKE_PASSWORD"),
+      seed: required("SHIFT_SMOKE_TOTP_SEED"),
+    });
+    await signIn(peer, origin, {
+      username: required("SHIFT_SMOKE_PEER_USERNAME"),
+      password: required("SHIFT_SMOKE_PEER_PASSWORD"),
+      seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
+    });
+    if (new URL(page.url()).pathname === "/") {
+      await page.getByRole("link", { name: "Open the queue", exact: true }).click();
+      await page
+        .locator(".location-list .store-card")
+        .filter({ hasText: required("SHIFT_SMOKE_LOCATION") })
+        .click();
+    }
+    const queueUrl = page.url();
+    assert.match(new URL(queueUrl).pathname, /^\/queue\/\d+\/$/);
+    await peer.goto(queueUrl);
+    smokeStage = "u01 queue";
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.locator("#category").selectOption("");
+      await capture(page, "queue", "en", "system");
+      await page.locator("#category").selectOption({ index: 1 });
+      await capture(page, "create", "en", "system");
+    }
+    smokeStage = "u01 start service";
+    await createTicket(page);
+    await page.getByRole("button", { name: "Call next" }).click();
+    await page.locator("[data-visit-form]").waitFor();
+    await page
+      .getByLabel("Transfer to")
+      .selectOption({ label: required("SHIFT_SMOKE_PEER_USERNAME") });
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.evaluate(() => {
+        document.activeElement.blur();
+        window.scrollTo(0, 0);
+      });
+      smokeStage = "u01 active capture";
+      await capture(page, "active", "en", "system");
+      smokeStage = "u01 name focus";
+      await page.getByLabel("Name or business name").focus();
+      await capture(page, "focused", "en", "system");
+      smokeStage = "u01 last field";
+      await page.locator("#id_next_contact").focus();
+      await capture(page, "last-field", "en", "system");
+      smokeStage = "u01 transfer focus";
+      await page.getByLabel("Transfer to").focus();
+      await capture(page, "transfer", "en", "system");
+    }
+    smokeStage = "u01 validation";
+    await page.locator("#id_follow_up").check();
+    await page.getByRole("button", { name: "Finish", exact: true }).click();
+    await page
+      .getByText("For follow-up, enter a valid phone or supported document number.")
+      .waitFor();
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page
+        .getByText("For follow-up, enter a valid phone or supported document number.")
+        .scrollIntoViewIfNeeded();
+      await capture(page, "validation", "en", "system");
+    }
+    smokeStage = "u01 compact viewport measurements";
+    for (const viewport of [
+      { width: 320, height: 568 },
+      { width: 667, height: 375 },
+      { width: 390, height: 390 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.locator("#id_next_contact").focus();
+      await measure(page, `focused-${viewport.width}x${viewport.height}`);
+    }
+    smokeStage = "u01 theme selection";
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".user-menu summary").click();
+    await page.locator("#theme").selectOption("dark");
+    smokeStage = "u01 language selection";
+    await page.locator("#language").selectOption("es");
+    await page.locator('.user-menu form[action="/language/"] button').click();
+    await page.locator("html[lang=es]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => {
+      document.activeElement.blur();
+      window.scrollTo(0, 0);
+    });
+    smokeStage = "u01 Spanish dark capture";
+    await capture(page, "active", "es", "dark");
+    evidence.result = "passed";
+  } catch (error) {
+    evidence.result = "failed";
+    evidence.failure = {
+      stage: smokeStage,
+      kind: ["AssertionError", "TimeoutError"].includes(error.name) ? error.name : "Error",
+    };
+    throw error;
+  } finally {
+    write();
+    if (peer) await peer.close();
+    if (context) await context.close();
+  }
+}
+
 async function verifyAdminAcceptance(browser, origin) {
   const directory = required("SHIFT_SMOKE_EVIDENCE");
   fs.mkdirSync(directory, { recursive: true });
@@ -1972,6 +2282,10 @@ async function smoke() {
     }
     if (rounds) {
       await measureStores(browser, url.origin, rounds, stores);
+      return;
+    }
+    if (process.env.SHIFT_SMOKE_QUEUE_REGRESSION === "u01") {
+      await verifyU01Evidence(browser, url.origin);
       return;
     }
     if (process.env.SHIFT_SMOKE_QUEUE_REGRESSION === "admin") {
