@@ -23,7 +23,7 @@ This sequence supersedes the December 12 and 16 scheduling checkpoints, without 
 | Priority | Preferred order | Outcome and owners |
 |---|---|---|
 | Completed functional baseline | P00, S01, W01, A01–A06, B01–B06, B07 functional acceptance | DEMO 1 integrated; physical/PWA and external admission still open #7 #14 |
-| Current P1 | U01 (C07.1 accepted) | Administration and mobile service acceptance #109 #7 #140 |
+| Current P1 | U01b (C07.1 accepted; U01a evidence integrated) | Mobile service layout correction and synthetic before/after acceptance #7 #140; physical acceptance separate |
 | P1 product | C01 → C09 → C02 → C04 → C07.2 → E01-MFA (P1 policy slice) → C03 → C05 → C06 → C08 → C10 → C11 | DEMO 2 #13 #110 #140 #111 #109 #8 #108 #117 #9 #14 |
 | Conditional design | C07.3 after C07.2; only before territory-dependent C08 if separately approved | Territory feasibility and authorization design #109 #7 #13 |
 | P1 architecture after DEMO 2 | D01–D03 → D04; D05 when approved and eligible | Capability policy and optional transport #111 #142 #144 #108 |
@@ -60,7 +60,7 @@ Use the existing test infrastructure for narrow, risk-based regressions; defer a
 
 ## Current acceptance and infrastructure policy — 2026-12-20
 
-C07.1 is accepted; start the remaining U01 mobile action density work; #239 only closed date-shortcut spacing. Use the existing authenticated HTTPS functional browser smoke (PostgreSQL and Chromium), with a separately approved bounded extension for relevant admin/mobile journeys and synthetic screenshots at 390 × 844 and 1440 × 900. Store exact tested SHA, profile, viewport, ES/EN and results; retain sanitized synthetic-only artifacts without credentials, private data or traces containing secrets. Use targeted assertions, record keyboard/focus/zoom limitations, and reserve representative integrated four-role acceptance for C11. Emulation is not physical-device acceptance. No new test infrastructure or workflow changes are implemented by this record.
+C07.1 is accepted. U01a evidence is integrated in #261; U01b is next, using the [U01a closeout in #140](https://github.com/eXPerience83/shift-manager/issues/140#issuecomment-8011462735) and agreed acceptance criteria in #140. #239 only closed date-shortcut spacing. Use the existing authenticated HTTPS functional browser smoke (PostgreSQL and Chromium), with a separately approved bounded extension for relevant admin/mobile journeys and synthetic screenshots at 390 × 844 and 1440 × 900. Store exact tested SHA, profile, viewport, ES/EN and results; retain sanitized synthetic-only artifacts without credentials, private data or traces containing secrets. Use targeted assertions, record keyboard/focus/zoom limitations, and reserve representative integrated four-role acceptance for C11. Emulation is not physical-device acceptance. No new test infrastructure or workflow changes are implemented by this record.
 
 Evaluate immutable, build-once-by-digest images and an isolated persistent interactive test/staging environment separately under #142/#107. Existing CI-only deferrals do not authorize any off-CI startup, package/registry publication, real-data use or deployment. Exact candidate admission and explicit maintainer approval remain prerequisites. Keep strict release BLOCKED until admission is independently demonstrated.
 
