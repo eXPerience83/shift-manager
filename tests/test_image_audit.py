@@ -13,8 +13,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.check_image_audit import (
+    app_license_evidence,
     classify,
     classify_licenses,
+    load_python_inventory,
     main,
     official_platform_inventory,
     platform_build_digest,
@@ -226,8 +228,17 @@ class ImageAuditTests(unittest.TestCase):
                 (root / f"{service}.spdx.json").write_text(json.dumps(sbom))
             license_path = root / "license-policy.json"
             license_path.write_text(
-                json.dumps({"allowed_expressions": ["MIT"], "private_exceptions": []})
+                json.dumps(
+                    {
+                        "allowed_expressions": ["MIT"],
+                        "required_notices": {"app": {}, "db": {}},
+                        "app_site_packages": "site-packages",
+                    }
+                )
             )
+            for service in ("app", "db"):
+                with tarfile.open(root / f"{service}-copyrights.tar", "w"):
+                    pass
             python_path = root / "python-license-policy.json"
             python_path.write_text(
                 json.dumps(
@@ -240,6 +251,7 @@ class ImageAuditTests(unittest.TestCase):
             )
             with (
                 patch("scripts.check_image_audit.POLICY", policy_path),
+                patch("scripts.check_image_audit.app_license_evidence", return_value=None),
                 patch("scripts.check_image_audit.LICENSE_POLICY", license_path),
                 patch(
                     "scripts.check_image_audit.load_python_inventory",
@@ -322,13 +334,13 @@ class ImageAuditTests(unittest.TestCase):
             ]
         }
         self.add_python_inventory(report, sbom)
-        policy = {"allowed_expressions": ["MIT"], "private_exceptions": []}
+        policy = {"allowed_expressions": ["MIT"]}
         _, blocked = classify_licenses("app", report, sbom, policy)
         self.assertEqual(blocked[0][-1], "unapproved license expression")
 
     def test_license_unknown_or_unapproved_blocks(self):
         sbom = self.sbom(["fixture"])
-        policy = {"allowed_expressions": ["MIT"], "private_exceptions": []}
+        policy = {"allowed_expressions": ["MIT"]}
         report = {
             "Results": [
                 {
@@ -352,41 +364,56 @@ class ImageAuditTests(unittest.TestCase):
         self.assertEqual(len(blocked), 1)
 
     def test_license_exception_exact_and_private(self):
-        sbom = self.sbom(["fixture"])
+        inventory = load_python_inventory()
+        driver = next(item for item in inventory["packages"] if item["name"] == "psycopg")
+        required = {}
+        exception = app_license_evidence(inventory, "site-packages", required)
+        version = driver["version"]
+        path = f"site-packages/psycopg-{version}.dist-info/licenses/LICENSE.txt"
+        self.assertEqual(required, {path: driver["notice_sha256"]["LICENSE.txt"]})
+        sbom = self.sbom(["psycopg"])
         package = sbom["packages"][0]
+        package["versionInfo"] = version
+        package["externalRefs"][0]["referenceLocator"] = f"pkg:pypi/psycopg@{version}"
         package["licenseDeclared"] = package["licenseConcluded"] = "LGPL-3.0-only"
         report = {
             "Results": [
                 {
                     "Class": "license",
                     "Licenses": [
-                        {"PkgName": "fixture", "Name": "LGPL-3.0-only", "Category": "restricted"}
+                        {"PkgName": "psycopg", "Name": "LGPL-3.0-only", "Category": "restricted"}
                     ],
                 }
             ]
         }
-        policy = {
-            "allowed_expressions": ["MIT"],
-            "private_exceptions": [
-                {
-                    "service": "db",
-                    "purl": "pkg:pypi/fixture@1",
-                    "version": "1",
-                    "license": "LGPL-3.0-only",
-                    "reference": "synthetic",
-                    "rationale": "synthetic",
-                }
-            ],
-        }
+        policy = {"allowed_expressions": ["MIT"]}
         self.add_python_inventory(report, sbom)
-        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
-        self.assertEqual(len(deferred), 1)
-        self.assertFalse(blocked)
-        deferred, blocked = classify_licenses("db", report, sbom, policy)
-        self.assertFalse(deferred)
-        self.assertEqual(len(blocked), 1)
-        package["externalRefs"][0]["referenceLocator"] = "pkg:pypi/fixture@2"
-        deferred, blocked = classify_licenses("db", report, sbom, policy, private_ci=True)
+        for service, private in (("app", True), ("app", False), ("db", True)):
+            with self.subTest(service=service, private=private):
+                deferred, blocked = classify_licenses(
+                    service, report, sbom, policy, private_ci=private, app_exception=exception
+                )
+                self.assertEqual(bool(deferred), service == "app" and private)
+                self.assertEqual(bool(blocked), not deferred)
+        for field, value in (
+            ("versionInfo", "999.0.0"),
+            ("licenseDeclared", "NOASSERTION"),
+            ("externalRefs", [{"referenceType": "purl", "referenceLocator": "pkg:pypi/psycopg@2"}]),
+        ):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(sbom)
+                changed["packages"][0][field] = value
+                deferred, blocked = classify_licenses(
+                    "app", report, changed, policy, private_ci=True, app_exception=exception
+                )
+                self.assertFalse(deferred)
+                self.assertTrue(blocked)
+
+        package["licenseDeclared"] = package["licenseConcluded"] = "MIT"
+        report["Results"][0]["Licenses"][0]["Name"] = "MIT"
+        deferred, blocked = classify_licenses(
+            "app", report, sbom, policy, private_ci=True, app_exception=exception
+        )
         self.assertFalse(deferred)
         self.assertTrue(blocked)
 
@@ -396,7 +423,7 @@ class ImageAuditTests(unittest.TestCase):
         purl = "pkg:deb/debian/fixture@1?arch=amd64&distro=debian-13.8"
         package["externalRefs"][0]["referenceLocator"] = purl
         package["licenseDeclared"] = "NOASSERTION"
-        policy = {"allowed_expressions": ["MIT"], "private_exceptions": []}
+        policy = {"allowed_expressions": ["MIT"]}
         approved = {("fixture", "1", purl)}
         inventory = {
             "Name": "fixture",
@@ -491,7 +518,6 @@ class ImageAuditTests(unittest.TestCase):
         package["licenseDeclared"] = package["licenseConcluded"] = "NOASSERTION"
         policy = {
             "allowed_expressions": ["MIT"],
-            "private_exceptions": [],
             "reviewed_gosu": {
                 "modules": [{"name": "fixture", "version": "1", "purl": purl, "license": "MIT"}]
             },

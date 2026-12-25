@@ -52,11 +52,24 @@ def closure(packages, roots, *, linux):
         if linux and marker == "sys_platform == 'win32'":
             continue
         name = dep["name"]
+        require(name != "psycopg" or not dep.get("extra"), "Unreviewed psycopg extras")
         if name not in found:
             require(name in packages, f"Missing locked dependency: {name}")
             found.add(name)
             pending.extend(packages[name].get("dependencies", []))
     return found
+
+
+def exact_notice_baseline(entry):
+    hashes = entry.get("notice_sha256")
+    return (
+        isinstance(hashes, dict)
+        and set(hashes) == set(entry["metadata"]["files"])
+        and all(
+            isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
+            for value in hashes.values()
+        )
+    )
 
 
 def version_refresh_allowed(entry):
@@ -85,15 +98,45 @@ def version_refresh_allowed(entry):
         return False
     if entry.get("notice_review") == "pr-evidence":
         return entry["scope"] == "dev" and hashes is None
-    return (
-        entry.get("notice_review") is None
-        and isinstance(hashes, dict)
-        and set(hashes) == set(files)
-        and all(
-            isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
-            for value in hashes.values()
-        )
+    return entry.get("notice_review") is None and exact_notice_baseline(entry)
+
+
+def check_psycopg(package, entry):
+    """Select one reviewed pure wheel for the locked version, including during transition."""
+    exception = entry.get("exception")
+    require(
+        isinstance(exception, dict)
+        and exception.keys() == {"scope", "wheels"}
+        and exception["scope"] == "development-and-private-test"
+        and isinstance(exception["wheels"], dict)
+        and entry["scope"] == "runtime"
+        and entry["license"] == "LGPL-3.0-only"
+        and "version" not in entry,
+        "License denied: psycopg",
     )
+    expected_metadata = {
+        "expression": entry["license"],
+        "license": None,
+        "classifiers": [],
+        "files": ["LICENSE.txt"],
+    }
+    require(
+        "notice_review" not in entry
+        and entry["metadata"] == expected_metadata
+        and exact_notice_baseline(entry),
+        "Invalid notice baseline: psycopg",
+    )
+    version = package["version"]
+    reviewed = exception["wheels"].get(version)
+    require(reviewed is not None, f"Unreviewed version: psycopg: locked={version}")
+    wheels = package["wheels"]
+    require(
+        len(wheels) == 1
+        and wheels[0]["url"].endswith(f"/psycopg-{version}-py3-none-any.whl")
+        and reviewed == {"url": wheels[0]["url"], "hash": wheels[0]["hash"]},
+        "Unreviewed pure Python wheel: psycopg",
+    )
+    return {"scope": exception["scope"], "wheel": reviewed}
 
 
 def license_metadata(message):
@@ -113,6 +156,13 @@ def check_lock(lock, policy):
     require(len(packages) == len(lock["package"]), "Duplicate locked package names")
     project = packages.pop("shift-manager")
     require(project["source"] == {"virtual": "."}, "Unexpected project source")
+    require(
+        not any(
+            dep["name"] == "psycopg" and dep.get("extras")
+            for dep in project["metadata"]["requires-dist"]
+        ),
+        "Unreviewed psycopg extras",
+    )
     groups = project["dev-dependencies"]
     require(set(groups) == {"dev"}, "Unreviewed dependency groups")
     runtime = closure(packages, project["dependencies"], linux=False)
@@ -150,15 +200,12 @@ def check_lock(lock, policy):
             entry["scope"] == ("runtime" if name in runtime else "dev"), f"Scope changed: {name}"
         )
         expression = entry["license"]
-        exception = (
-            name == "psycopg"
-            and pin == "3.3.9"
-            and expression == "LGPL-3.0-only"
-            and entry.get("exception")
-        )
-        require(expression in policy["allowed_expressions"] or exception, f"License denied: {name}")
         require("reviewed_notice_refreshes" not in entry, f"Obsolete notice policy: {name}")
-        if "version" not in entry:
+        if name == "psycopg":
+            entry = {**entry, "exception": check_psycopg(package, entry)}
+        elif expression not in policy["allowed_expressions"]:
+            raise ValueError(f"License denied: {name}")
+        elif "version" not in entry:
             require(version_refresh_allowed(entry), f"Invalid notice baseline: {name}")
         else:
             require(
