@@ -6,7 +6,7 @@ import io
 import json
 import tarfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,6 +15,7 @@ from unittest.mock import patch
 from scripts.check_image_audit import (
     amd64_manifest,
     app_license_evidence,
+    changed_bases,
     classify,
     classify_licenses,
     fingerprint,
@@ -684,7 +685,7 @@ class ImageAuditTests(unittest.TestCase):
                             path.unlink()
                         else:
                             path.write_bytes(value)
-                        with redirect_stdout(io.StringIO()) as output:
+                        with redirect_stderr(io.StringIO()) as output:
                             matched, problems = review_platform(
                                 "app", root, policy, inventory, metadata
                             )
@@ -740,7 +741,12 @@ class ImageAuditTests(unittest.TestCase):
                 "digest": policy["bases"]["app"]["amd64"],
             }
             with patch("scripts.check_image_audit.DOCS", root / "docs"):
-                for manifest in (entry["digest"], "sha256:" + "e" * 64):
+                raw = json.dumps(
+                    {"schemaVersion": 2, "layers": [{"digest": "sha256:" + "e" * 64}]}
+                ).encode()
+                candidate = root / "app-base-manifest.json"
+                candidate.write_bytes(raw)
+                for manifest in (entry["digest"], "sha256:" + hashlib.sha256(raw).hexdigest()):
                     payload = {"schemaVersion": 2, "manifests": [{**entry, "digest": manifest}]}
                     index.write_text(json.dumps(payload))
                     pin = hashlib.sha256(index.read_bytes()).hexdigest().encode()
@@ -748,6 +754,35 @@ class ImageAuditTests(unittest.TestCase):
                     matched, problems = review_platform("app", root, policy, inventory, metadata)
                     self.assertEqual(matched, inventory)
                     self.assertEqual(bool(problems), manifest != entry["digest"])
+                delta = json.loads((root / "app-platform-delta.json").read_text())
+                self.assertEqual(delta["base"]["inherited_diff_ids"], metadata["DiffIDs"][:1])
+                candidate.write_bytes(b"{}")
+                with self.assertRaisesRegex(ValueError, "manifest digest"):
+                    review_platform("app", root, policy, inventory, metadata)
+                candidate.write_bytes(raw)
+                path = root / "Dockerfile"
+                path.write_bytes(path.read_bytes().replace(b"3.15.3", b"3.15.4"))
+                policy["build_inputs"]["db"] = {
+                    "docker/postgres.Dockerfile": "",
+                    "compose.yaml": "",
+                }
+                license_policy = root / "license.json"
+                license_policy.write_text(json.dumps({"reviewed_platform": policy}))
+                with (
+                    patch("scripts.check_image_audit.LICENSE_POLICY", license_policy),
+                    redirect_stdout(io.StringIO()) as stdout,
+                    redirect_stderr(io.StringIO()),
+                ):
+                    changed = list(changed_bases())
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertEqual(len(changed), 1)
+                    self.assertEqual(changed[0][0], "app")
+                    self.assertIn("3.15.4", changed[0][1])
+                    matched, problems = review_platform("app", root, policy, inventory, metadata)
+                    self.assertIn("recipe or Compose changed", problems)
+                    self.assertIn("AMD64 base manifest or inherited layers changed", problems)
+                delta = json.loads((root / "app-platform-delta.json").read_text())
+                self.assertEqual(delta["base"]["inherited_diff_ids"], metadata["DiffIDs"][:1])
                 index.write_text("{}")
                 with self.assertRaisesRegex(ValueError, "index digest"):
                     review_platform("app", root, policy, inventory, metadata)

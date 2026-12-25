@@ -119,11 +119,23 @@ done
 python3 - <<'PYTHON' > "$root/tmp/changed-bases"
 from scripts.check_image_audit import changed_bases
 
-for service, reference in changed_bases():
-    print(service, reference)
+for service, reference, approved in changed_bases():
+    print(service, reference, approved)
 PYTHON
-while read -r service reference; do
-  docker buildx imagetools inspect --raw "$reference" > "$root/reports/$service-base-index.json"
+while read -r service reference approved; do
+  index="$root/reports/$service-base-index.json"
+  docker buildx imagetools inspect --raw "$reference" > "$index"
+  manifest="$(python3 - "$index" "${reference##*@}" <<'PYTHON'
+from pathlib import Path
+import sys
+from scripts.check_image_audit import amd64_manifest
+
+print(amd64_manifest(Path(sys.argv[1]).read_bytes(), sys.argv[2]))
+PYTHON
+)"
+  if [[ "$manifest" != "$approved" ]]; then
+    docker buildx imagetools inspect --raw "${reference%@*}@$manifest" > "$root/reports/$service-base-manifest.json"
+  fi
 done < "$root/tmp/changed-bases"
 
 python3 scripts/check_image_audit.py "$root/reports" "$@"

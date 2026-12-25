@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import re
+import sys
 import tarfile
 import tomllib
 from datetime import UTC, date, datetime
@@ -326,7 +327,16 @@ def review_base(service, reports, base, reference, metadata):
     if index != base["index"]:
         path = reports / f"{service}-base-index.json"
         manifest = amd64_manifest(path.read_bytes(), index)
-    layers = inherited_layers(metadata, base["layers"])
+    count = base["layers"]
+    if manifest != base["amd64"]:
+        raw = (reports / f"{service}-base-manifest.json").read_bytes()
+        if "sha256:" + hashlib.sha256(raw).hexdigest() != manifest:
+            raise ValueError(f"{service}: AMD64 manifest digest mismatch")
+        candidate = json.loads(raw)
+        if candidate["schemaVersion"] != 2 or not isinstance(candidate["layers"], list):
+            raise ValueError(f"{service}: invalid AMD64 manifest")
+        count = len(candidate["layers"])
+    layers = inherited_layers(metadata, count)
     return {
         "amd64": manifest,
         "inherited_diff_ids": layers,
@@ -370,12 +380,13 @@ def review_inputs(service, policy):
             else:
                 observed = raw
         except (OSError, ValueError, KeyError) as exc:
-            print(f"{service}: {path}: {exc}")
+            print(f"{service}: {path}: {exc}", file=sys.stderr)
         if observed != digest:
             mismatch = {"path": path, "expected": digest, "observed": observed}
             result["build_input_mismatches"].append(mismatch)
             print(
-                f"Build input mismatch: path={path} expected={digest} observed={observed or 'MISSING'}"
+                f"Build input mismatch: path={path} expected={digest} observed={observed or 'MISSING'}",
+                file=sys.stderr,
             )
     result["build_inputs_match"] = not result["build_input_mismatches"]
     return result
@@ -386,10 +397,11 @@ def changed_bases():
     policy = json.loads(LICENSE_POLICY.read_text())["reviewed_platform"]
     for service in ("app", "db"):
         inputs = review_inputs(service, policy)
-        if inputs["build_inputs_match"]:
-            reference = inputs["build_inputs"][DOCKERFILES[service]]["references"]["base"]
+        recipe = inputs["build_inputs"].get(DOCKERFILES[service], {})
+        if "references" in recipe:
+            reference = recipe["references"]["base"]
             if reference.rsplit("@", 1)[1] != policy["bases"][service]["index"]:
-                yield service, reference
+                yield service, reference, policy["bases"][service]["amd64"]
 
 
 def review_platform(service, reports, policy, scanner_inventory, metadata):
@@ -429,9 +441,11 @@ def review_platform(service, reports, policy, scanner_inventory, metadata):
     problems = []
     if not delta["build_inputs_match"]:
         problems.append("recipe or Compose changed")
-    else:
-        references = delta["build_inputs"][DOCKERFILES[service]]["references"]
-        base = review_base(service, reports, policy["bases"][service], references["base"], metadata)
+    recipe = delta["build_inputs"].get(DOCKERFILES[service], {})
+    if "references" in recipe:
+        base = review_base(
+            service, reports, policy["bases"][service], recipe["references"]["base"], metadata
+        )
         delta["base"] = base
         if not base["manifest_match"] or not base["layers_match"]:
             problems.append("AMD64 base manifest or inherited layers changed")
