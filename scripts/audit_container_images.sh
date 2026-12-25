@@ -66,6 +66,10 @@ for service in app db; do
       --mount "type=bind,source=$repo_root/docs/dependency-licenses.json,target=/audit/docs/dependency-licenses.json,readonly" \
       "$image" /audit/scripts/check_dependency_licenses.py runtime \
       | tee "$root/reports/app-python-admission.txt"
+  else
+    # Hash the executable in the tested image, after the inherited gosu was replaced.
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /usr/bin/sha256sum "$image" /usr/local/bin/gosu > "$root/reports/db-gosu.sha256"
   fi
   # Capture linked-source indicators in the same native package database read.
   # Preserve the five-column input used by the existing strict gate.
@@ -109,5 +113,29 @@ for service in app db; do
   scan --input "/images/$service.tar" --format spdx-json > "$root/reports/$service.spdx.json"
   rm -- "$root/images/$service.tar"
 done
+
+# Only changed, recognized final base pins need index metadata. The offline checker
+# verifies the raw index against the pin and independently selects Linux AMD64.
+python3 - <<'PYTHON' > "$root/tmp/changed-bases"
+from scripts.check_image_audit import changed_bases
+
+for service, reference, approved in changed_bases():
+    print(service, reference, approved)
+PYTHON
+while read -r service reference approved; do
+  index="$root/reports/$service-base-index.json"
+  docker buildx imagetools inspect --raw "$reference" > "$index"
+  manifest="$(python3 - "$index" "${reference##*@}" <<'PYTHON'
+from pathlib import Path
+import sys
+from scripts.check_image_audit import amd64_manifest
+
+print(amd64_manifest(Path(sys.argv[1]).read_bytes(), sys.argv[2]))
+PYTHON
+)"
+  if [[ "$manifest" != "$approved" ]]; then
+    docker buildx imagetools inspect --raw "${reference%@*}@$manifest" > "$root/reports/$service-base-manifest.json"
+  fi
+done < "$root/tmp/changed-bases"
 
 python3 scripts/check_image_audit.py "$root/reports" "$@"

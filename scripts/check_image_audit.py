@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import re
+import sys
 import tarfile
 import tomllib
 from datetime import UTC, date, datetime
@@ -244,31 +245,166 @@ def read_platform_rows(path, fields):
     return set(rows)
 
 
-UV_BUILD_COPY = re.compile(
-    rb"COPY --from=ghcr\.io/astral-sh/uv:[0-9]+\.[0-9]+\.[0-9]+"
-    rb"@sha256:[a-f0-9]{64} /uv /usr/local/bin/uv"
-)
+OCI_DIGEST = r"sha256:[0-9a-f]{64}"
+VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
+# Only these slots may vary. Every other byte of the recipe is fingerprinted.
+DOCKERFILES = {"app": "Dockerfile", "db": "docker/postgres.Dockerfile"}
+BUILD_SLOTS = {
+    "app": {
+        "base": rf"FROM (python:{VERSION}-slim-trixie@{OCI_DIGEST}) AS base",
+        "builder": rf"COPY --from=(ghcr\.io/astral-sh/uv:{VERSION}@{OCI_DIGEST}) /uv /usr/local/bin/uv",
+    },
+    "db": {
+        "base": rf"FROM (postgres:[0-9]+\.[0-9]+-trixie@{OCI_DIGEST})",
+        "builder": rf"FROM (golang:{VERSION}-trixie@{OCI_DIGEST}) AS gosu-builder",
+    },
+}
 
 
-def platform_build_digest(content, uv_reference=None):
-    """Fingerprint all bytes except the exact pinned uv builder reference."""
-    if uv_reference is not None:
-        reference = uv_reference.encode("ascii")
-        if not UV_BUILD_COPY.fullmatch(reference):
-            raise ValueError("Invalid reviewed uv build reference")
-        lines = content.splitlines(keepends=True)
-        matches = [
-            index for index, line in enumerate(lines) if UV_BUILD_COPY.fullmatch(line.rstrip(b"\n"))
-        ]
-        if len(matches) == 1:
-            index = matches[0]
-            ending = b"\n" if lines[index].endswith(b"\n") else b""
-            lines[index] = reference + ending
-            content = b"".join(lines)
-    return hashlib.sha256(content).hexdigest()
+def platform_recipe(service, content, uv_version=None):
+    """Return a stable recipe fingerprint and the original, fully pinned references."""
+    text = content.decode("utf-8")
+    references = {}
+    for role, instruction in BUILD_SLOTS[service].items():
+        matches = list(re.finditer(rf"^{instruction}$", text, re.MULTILINE))
+        if len(matches) != 1:
+            raise ValueError(f"{service}: expected one pinned {role} instruction")
+        match = matches[0]
+        references[role] = match[1]
+        tag = match[1].split("@")[0]
+        # The uv version is coordinated by pyproject.toml. Other tag changes need review.
+        if service == "app" and role == "builder":
+            if uv_version != "==" + tag.split(":")[1]:
+                raise ValueError("app: uv builder does not match pyproject.toml")
+            tag = "ghcr.io/astral-sh/uv:<version>"
+        text = text[: match.start(1)] + tag + "@<digest>" + text[match.end(1) :]
+    return hashlib.sha256(text.encode()).hexdigest(), references
 
 
-def review_platform(service, reports, policy, scanner_inventory):
+def amd64_manifest(raw, index):
+    """Check the exact index bytes before selecting the sole Linux AMD64 manifest."""
+    if "sha256:" + hashlib.sha256(raw).hexdigest() != index:
+        raise ValueError("OCI index digest mismatch")
+    data = json.loads(raw)
+    manifests = [
+        item["digest"]
+        for item in data["manifests"]
+        if item.get("platform", {}).get("os") == "linux"
+        and item["platform"].get("architecture") == "amd64"
+    ]
+    if (
+        data["schemaVersion"] != 2
+        or len(manifests) != 1
+        or not re.fullmatch(OCI_DIGEST, manifests[0])
+    ):
+        raise ValueError("Expected one Linux AMD64 manifest")
+    return manifests[0]
+
+
+def inherited_layers(metadata, count):
+    config = metadata["ImageConfig"]
+    diff_ids = metadata["DiffIDs"]
+    if (
+        config["architecture"] != "amd64"
+        or config["os"] != "linux"
+        or config["rootfs"]["diff_ids"] != diff_ids
+        or [layer["DiffID"] for layer in metadata["Layers"]] != diff_ids
+        or not 0 < count < len(diff_ids)
+        or not all(re.fullmatch(OCI_DIGEST, item) for item in diff_ids)
+    ):
+        raise ValueError("Missing or inconsistent Linux AMD64 layer evidence")
+    return diff_ids[:count]
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def review_base(service, reports, base, reference, metadata):
+    """Reuse the reviewed index or verify the exact bytes captured for a new index."""
+    index = reference.rsplit("@", 1)[1]
+    manifest = base["amd64"]
+    if index != base["index"]:
+        path = reports / f"{service}-base-index.json"
+        manifest = amd64_manifest(path.read_bytes(), index)
+    count = base["layers"]
+    if manifest != base["amd64"]:
+        raw = (reports / f"{service}-base-manifest.json").read_bytes()
+        if "sha256:" + hashlib.sha256(raw).hexdigest() != manifest:
+            raise ValueError(f"{service}: AMD64 manifest digest mismatch")
+        candidate = json.loads(raw)
+        if candidate["schemaVersion"] != 2 or not isinstance(candidate["layers"], list):
+            raise ValueError(f"{service}: invalid AMD64 manifest")
+        count = len(candidate["layers"])
+    layers = inherited_layers(metadata, count)
+    return {
+        "amd64": manifest,
+        "inherited_diff_ids": layers,
+        "manifest_match": manifest == base["amd64"],
+        "layers_match": fingerprint(layers) == base["diff_ids_sha256"],
+    }
+
+
+def review_gosu(reports, reviewed):
+    record = (reports / "db-gosu.sha256").read_text(encoding="ascii")
+    match = re.fullmatch(r"([0-9a-f]{64})  /usr/local/bin/gosu\n", record)
+    if not match:
+        raise ValueError("db: invalid gosu executable evidence")
+    return {"sha256": match[1], "match": match[1] == reviewed["sha256"]}
+
+
+def review_inputs(service, policy):
+    """Report recipe and configuration separately from the contents of the image."""
+    root = DOCS.parent.resolve()
+    inputs = policy["build_inputs"][service]
+    dockerfile = DOCKERFILES[service]
+    if inputs.keys() != {dockerfile, "compose.yaml"}:
+        raise ValueError(f"{service}: incomplete build policy")
+    result = {"build_inputs": {}, "build_input_mismatches": []}
+    for path, digest in sorted(inputs.items()):
+        observed = None
+        try:
+            source = (root / path).resolve(strict=True)
+            if not source.is_relative_to(root) or not source.is_file():
+                raise ValueError("invalid build input")
+            content = source.read_bytes()
+            raw = hashlib.sha256(content).hexdigest()
+            result["build_inputs"][path] = {"sha256": raw}
+            if path == dockerfile:
+                uv = None
+                if service == "app":
+                    project = tomllib.loads((root / "pyproject.toml").read_text())
+                    uv = project["tool"]["uv"]["required-version"]
+                observed, references = platform_recipe(service, content, uv)
+                result["build_inputs"][path].update(recipe_sha256=observed, references=references)
+            else:
+                observed = raw
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"{service}: {path}: {exc}", file=sys.stderr)
+        if observed != digest:
+            mismatch = {"path": path, "expected": digest, "observed": observed}
+            result["build_input_mismatches"].append(mismatch)
+            print(
+                f"Build input mismatch: path={path} expected={digest} observed={observed or 'MISSING'}",
+                file=sys.stderr,
+            )
+    result["build_inputs_match"] = not result["build_input_mismatches"]
+    return result
+
+
+def changed_bases():
+    """Supply only recognized, changed base pins to the existing Docker capture step."""
+    policy = json.loads(LICENSE_POLICY.read_text())["reviewed_platform"]
+    for service in ("app", "db"):
+        inputs = review_inputs(service, policy)
+        recipe = inputs["build_inputs"].get(DOCKERFILES[service], {})
+        if "references" in recipe:
+            reference = recipe["references"]["base"]
+            if reference.rsplit("@", 1)[1] != policy["bases"][service]["index"]:
+                yield service, reference, policy["bases"][service]["amd64"]
+
+
+def review_platform(service, reports, policy, scanner_inventory, metadata):
     baseline = policy["inventories"][service]
     baseline_path = DOCS / baseline["path"]
     if hashlib.sha256(baseline_path.read_bytes()).hexdigest() != baseline["sha256"]:
@@ -277,38 +413,6 @@ def review_platform(service, reports, policy, scanner_inventory):
     observed = read_platform_rows(reports / f"{service}-dpkg-sources.tsv", DPKG_FIELDS)
     reviewed_dpkg = {row[:5] for row in reviewed}
     approved = {(row[0], row[1], row[5]) for row in reviewed}
-    build_input_mismatches = []
-    transition = policy.get("build_input_transition", {})
-    repository = DOCS.parent.resolve()
-    for path, digest in sorted(policy["build_inputs"][service].items()):
-        candidate = DOCS.parent / path
-        try:
-            source = candidate.resolve(strict=True)
-            if not source.is_relative_to(repository) or not source.is_file():
-                observed_build = None
-            else:
-                uv_reference = (
-                    policy.get("uv_build_reference")
-                    if service == "app" and path == "Dockerfile"
-                    else None
-                )
-                observed_build = platform_build_digest(source.read_bytes(), uv_reference)
-        except OSError:
-            observed_build = None
-        if observed_build is not None and observed_build == digest:
-            continue
-        if (
-            observed_build is not None
-            and transition.get("path") == path
-            and transition.get("from") == digest
-            and transition.get("to") == observed_build
-        ):
-            continue
-        mismatch = {"path": path, "expected": digest, "observed": observed_build}
-        build_input_mismatches.append(mismatch)
-        printed_observed = observed_build if observed_build is not None else "MISSING"
-        print(f"Build input mismatch: path={path} expected={digest} observed={printed_observed}")
-    build_inputs_match = not build_input_mismatches
     delta = {
         "status": "UNREVIEWED_CANDIDATE",
         "dpkg_fields": DPKG_FIELDS,
@@ -316,8 +420,7 @@ def review_platform(service, reports, policy, scanner_inventory):
         "removed": sorted(reviewed_dpkg - observed),
         "scanner_added": sorted(scanner_inventory - approved),
         "scanner_removed": sorted(approved - scanner_inventory),
-        "build_inputs_match": build_inputs_match,
-        "build_input_mismatches": build_input_mismatches,
+        **review_inputs(service, policy),
     }
     # New rows carry scanner identity for review. Only exact baseline rows inherit an origin.
     purls = {
@@ -331,25 +434,51 @@ def review_platform(service, reports, policy, scanner_inventory):
         for row in sorted(observed):
             identity = (*row, purls.get(row[:3], ""))
             writer.writerow((*identity, origins.get(identity, "")))
+    # Reuse only identities that still match across dpkg, the scanner and the reviewed TSV.
+    matched = {
+        (row[0], row[1], row[5]) for row in reviewed if row[:5] in observed
+    } & scanner_inventory
+    problems = []
+    if not delta["build_inputs_match"]:
+        problems.append("recipe or Compose changed")
+    recipe = delta["build_inputs"].get(DOCKERFILES[service], {})
+    if "references" in recipe:
+        base = review_base(
+            service, reports, policy["bases"][service], recipe["references"]["base"], metadata
+        )
+        delta["base"] = base
+        if not base["manifest_match"] or not base["layers_match"]:
+            problems.append("AMD64 base manifest or inherited layers changed")
+    if observed != reviewed_dpkg or scanner_inventory != approved:
+        problems.append("platform inventory changed")
+    delta["matched_packages"] = len(matched)
+    delta["review_reasons"] = problems
     (reports / f"{service}-platform-delta.json").write_text(json.dumps(delta, indent=2) + "\n")
-    matches = observed == reviewed_dpkg and scanner_inventory == approved and build_inputs_match
-    return approved if matches else set()
+    return matched, problems
 
 
 def verify_notices(path, required):
+    native = {}
     with tarfile.open(path, "r:") as archive:
         remaining = required.copy()
         for member in archive:
-            if member.name not in required:
+            if member.name not in required and not member.name.startswith("usr/"):
                 continue
-            if member.name not in remaining or not member.isfile():
+            if (
+                not member.isfile()
+                or member.name in native
+                or (member.name in required and member.name not in remaining)
+            ):
                 raise ValueError(f"{path.name}: invalid required notice {member.name}")
             with archive.extractfile(member) as notice:
                 digest = hashlib.file_digest(notice, "sha256").hexdigest()
-            if digest != remaining.pop(member.name):
+            if member.name.startswith("usr/"):
+                native[member.name] = digest
+            if member.name in required and digest != remaining.pop(member.name):
                 raise ValueError(f"{path.name}: changed required notice {member.name}")
     if remaining:
         raise ValueError(f"{path.name}: missing required notices {sorted(remaining)}")
+    return fingerprint(native)
 
 
 def app_license_evidence(python_inventory, site_packages, required):
@@ -532,6 +661,7 @@ def main(argv=None, *, today=None):
     blocked = []
     license_deferred = []
     license_blocked = []
+    content_blocked = []
     reviewed = license_policy.get("reviewed_platform", {})
     python_inventory = load_python_inventory()
     for service in ("app", "db"):
@@ -542,13 +672,18 @@ def main(argv=None, *, today=None):
         license_blocked.extend(verify_internal_tools(service, sbom, inventory, python_inventory))
         approved_platform = set()
         if reviewed:
-            approved_platform = review_platform(
-                service, args.reports, reviewed, official_platform_inventory(report, inventory)
+            approved_platform, problems = review_platform(
+                service,
+                args.reports,
+                reviewed,
+                official_platform_inventory(report, inventory),
+                report["Metadata"],
             )
-            if not approved_platform:
-                license_blocked.append(
-                    (service, "platform", "-", "reviewed inventory or build inputs changed")
-                )
+            content_blocked.extend((service, problem) for problem in problems)
+        if service == "db" and "reviewed_gosu" in license_policy:
+            gosu = review_gosu(args.reports, license_policy["reviewed_gosu"])
+            if not gosu["match"]:
+                content_blocked.append((service, "gosu SHA-256 changed", gosu["sha256"]))
         required = license_policy["required_notices"][service].copy()
         app_exception = None
         if service == "app":
@@ -561,7 +696,9 @@ def main(argv=None, *, today=None):
             (args.reports / "python-dependency-inventory.json").write_text(
                 json.dumps(python_inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8"
             )
-        verify_notices(args.reports / f"{service}-copyrights.tar", required)
+        native = verify_notices(args.reports / f"{service}-copyrights.tar", required)
+        if reviewed and native != reviewed["inventories"][service]["notices_sha256"]:
+            content_blocked.append((service, "native notices changed", native))
         counts, deferred, failures = classify(service, report, policy, keys)
         print(f"{service}: {len(sbom['packages'])} SPDX package entries")
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
@@ -582,15 +719,18 @@ def main(argv=None, *, today=None):
         print("DEFERRED PRIVATE CI ONLY:", *key)
     for key in blocked:
         print("BLOCKING:", *key)
+    for key in content_blocked:
+        print("CONTENT BLOCKING:", *key)
     for key in license_deferred:
         print("LICENSE PRIVATE CI ONLY:", *key)
     for key in license_blocked:
         print("LICENSE BLOCKING:", *key)
-    strict_blocked = accepted or blocked or license_deferred or license_blocked
+    strict_blocked = accepted or blocked or license_deferred or license_blocked or content_blocked
     print(f"Strict release status: {'BLOCKED' if strict_blocked else 'PASS'}")
     print(f"Private CI deferred: {len(accepted)}; blocking: {len(blocked)}")
     print(f"License deferred: {len(license_deferred)}; blocking: {len(license_blocked)}")
-    if blocked or license_blocked:
+    print(f"Content and build blockers: {len(content_blocked)}")
+    if blocked or license_blocked or content_blocked:
         raise SystemExit(1)
 
 

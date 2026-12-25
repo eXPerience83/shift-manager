@@ -47,7 +47,7 @@ Maintainer decision (2026-11-30): retain PolyForm Small Business and distinguish
 
 The prior reviewed upstream source inputs for the private platform are the exact Dockerfile pins and signed snapshot; libpq5, libzstd1 and zstd were selected from official Debian packages, not new unreviewed language dependencies. Their source and license notices and all inherited package obligations remain subject to artifact distribution review. No automatic release/deployment.
 
-### Review of uv 0.13.15 for private CI
+### Historical review of uv 0.13.15 for private CI
 
 The independent admission for #178 uses the exact
 [container audit at 2ce13c3](https://github.com/eXPerience83/shift-manager/actions/runs/49046355154/artifacts/16646699453).
@@ -62,7 +62,7 @@ the upstream [0.13.15 commit](https://github.com/astral-sh/uv/commit/4beab086383
 MIT and Apache-2.0 notices are unchanged. The four changed third-party Cargo
 versions retain MIT or Apache-2.0 terms. The final images do not contain uv.
 
-The policy can stage one fully reviewed build-input hash transition so the
+At that time the policy could stage one fully reviewed build-input hash transition so the
 current main and native candidate can both pass the same fingerprint gate
 during integration. The source hash must match the current approval for the
 same path. All other paths, inventory, notices, SBOM, and vulnerability
@@ -88,20 +88,29 @@ native obligation rows, runtime wheel inventory and vulnerability tuples as
 [the integrated uv baseline](https://github.com/eXPerience83/shift-manager/actions/runs/49077535652).
 After #190 updated only the runner references, #205 aligns both images
 with those runners and updates the complete reviewed Dockerfile fingerprint
-in the same PR. The old transient uv input is retired. No runtime, license
+in the same PR. This historical review predates the current recipe comparison. No runtime, license
 or vulnerability deferral has changed. Strict distribution stays blocked.
 
 ### Platform inventory and notice evidence
 
 The reviewed Linux amd64 platform inventories for [app](image-platform-app.tsv) and [DB](image-platform-db.tsv) distinguish Debian main, project-selected Debian packages and the six PGDG binaries. The policy records the table fingerprints and the hashes of the reviewed build inputs. Trivy's repository classification is a cross-check. The pinned base images, signed Debian snapshots and [historical provenance ledger](https://github.com/eXPerience83/shift-manager/blob/b8b4abd07f292376f8e7f04d1be2d4f31be57402/docs/source-license-evidence.json) document the reviewed origins.
 
-CI archives dpkg source and binary versions, exact-image SPDX and Trivy JSON, notice archives, and per-service platform TSV candidates and JSON deltas. Update a baseline from the candidate in the dependency PR after confirming changed origins, sources and terms, and record its SHA-256 in the policy. Empty origins require review. The checker compares exact dpkg identities and the official scanner inventory and blocks changes pending review. Debian main is reviewed as a platform under the DFSG. Individual notices and distribution obligations still apply.
+CI archives dpkg source and binary versions, exact-image SPDX and Trivy JSON, notice archives, and per-service platform TSV candidates and JSON deltas. Review changed origins, sources and terms against the candidate before approving any new baseline. Keep native Renovate branches under bot control. Empty origins require review. The checker compares exact dpkg identities and the official scanner inventory and blocks changes pending review. Debian main is reviewed as a platform under the DFSG. Individual notices and distribution obligations still apply.
 
 Capture overrides entrypoints with dpkg-query, find and tar. Containers run with an isolated network namespace, dropped capabilities, read-only root and no host mounts. To inspect built images before startup, use `--built-images APP_ID DB_ID`. Notice checks compare required installed paths and SHA-256 values for Psycopg, GPL/LGPL, libpq, libxcrypt, PGDG and the rebuilt gosu licenses. The distribution gate accepts explicitly reviewed expressions and simple conjunctions of admitted terms. New alternatives and unknown references require review.
 
 The [historical artifact](https://github.com/eXPerience83/shift-manager/actions/runs/46913891540/artifacts/15624916733) was generated from `e736741e0b3a128cb0c981f19b2a53daf51c66ca`. Its ZIP SHA-256 is `4cbfcaeb5f4ce9c41791f3fadda61b29d308e8413b6fa87628e80ab8671ae6c7`. The app and DB identities are `sha256:ec5670271ffc2039afde374b57782f6373b32c2691f10d768f3c915c3a22a02d` and `sha256:4705bfa8efdba9ee5f5fccc896c60084810b112b3102f1f65b799a72ed89bbd7`. The artifact has 100 exact source/version groups across 246 installed binary occurrences. The [libxcrypt inputs](https://github.com/eXPerience83/shift-manager/tree/76bcaab501bae88d0bc1b230f9eba1e48c1736b2/third_party/notices/debian/libxcrypt) and historical ledger preserve the source composition. The concatenation of the exact Debian copyright template and LICENSING matches the installed notice in both images.
 
-The existing image admission check compares every complete reviewed build-input SHA-256 in `image-license-policy.json` while producing each service's `platform-delta.json`. It retains `build_inputs_match` and adds a deterministic `build_input_mismatches` list with each affected relative path, expected SHA-256 and observed SHA-256 (null when missing); the CI log prints only those mismatches, using `MISSING` for absent files. A mismatch remains a blocker. This read-only diagnostic does not update expected values or admit a changed baseline. The existing workflow uploads the delta with `always()`, preserving mismatch evidence. Build inputs are scoped to app and db, with Compose shared. The app Dockerfile fingerprint normalizes only the single exact digest-pinned official uv builder COPY to its reviewed reference; every other byte remains covered. This is not a security or distribution approval of a new uv release. Review each uv update against exact generated image evidence, including inventories, notices and locked Python dependencies, before merge; missing or changed relevant evidence requires resolution. Inventory, provenance, notices, SBOM, vulnerability and strict distribution gates remain unchanged. Other fingerprint updates require a reviewed maintenance change. Mend's [hosted-app configuration documentation](https://docs.renovatebot.com/mend-hosted/hosted-apps-config/#allowed-post-upgrade-commands) states that only a limited, changing set of post-upgrade commands is allowed and directs users to the hosted app logs for the current `allowedCommands`; it does not publish a stable command list. Since availability cannot be established from the public docs alone, no hosted post-upgrade task is configured and Renovate remains the only updater.
+### Incremental private admission (#9 and #142)
+
+The [image policy](image-license-policy.json) records the reviewed evidence. The Dockerfiles remain the source of the pins. Each `platform-delta.json` records full references, the raw Dockerfile SHA-256, a recipe fingerprint, the Compose check, inherited DiffIDs and the exact inventory delta. A change to a recipe, base, inventory or notice blocks the service independently of the private license classification. Matching rows retain their reviewed origin. An empty origin needs review.
+
+- **Recipe.** Only the two exact pinned slots in each Dockerfile are normalized. The Python, PostgreSQL and Go tags remain part of the recipe. The single uv COPY must match the exact version in pyproject.toml. The remaining bytes and the entire Compose file are covered. Review provenance and maturity separately, including the SAST sandbox when its Python pin changes.
+- **Base.** The reviewed Linux AMD64 manifest and ordered inherited DiffIDs come from the pinned index and the tested image. For a changed base index the audit captures only the raw index using Docker Buildx. The offline checker verifies its SHA-256 and selects a single Linux AMD64 manifest. For a different manifest, capture its exact bytes and verify the digest before using its layer count. A different manifest or prefix requires review, even with matching packages. Local build layers can vary between otherwise equivalent builds. This check covers the inherited prefix only.
+- **Builder outputs.** The database audit hashes the final executable into `db-gosu.sha256`. Compare it with the reviewed SHA-256, the exact module inventory and original notices. For uv, retain the locked installation, runtime package and notice checks. The builder is absent from the final image.
+- **Notices.** The native fingerprint covers each regular `usr/` member by path and SHA-256, independent of TAR order. The fingerprint uses sorted JSON keys with Python's default separators, as does the ordered DiffID list. The individual required paths and Python admission remain checked. Compare changed members against the previous archive before updating a fingerprint.
+
+The [measurement run](https://github.com/eXPerience83/shift-manager/actions/runs/51850620594/artifacts/17874047112) at `6011776f72f435d3d78ed27aa8223a4540f13469` used the same build inputs as [main after #272](https://github.com/eXPerience83/shift-manager/actions/runs/51845103171/artifacts/17872260053). Both reports agree on the first four app and twelve db DiffIDs, all native identities and the 119 app and 174 db native notices. The measurement adds the final gosu SHA-256. Derive new evidence only from the reviewed candidate. For material changes use a separate reviewed policy update and revalidate the bot proposal. Maintain the strict security and distribution controls. The capture records the tested image, not authorization for a release.
 
 The historical replay has 252 private CI license deferrals and no license blockers. Strict mode retains 248 unresolved license findings. Vulnerabilities are evaluated independently. See [Third-party use and distribution](THIRD_PARTY.md) for scenario-specific decisions.
 

@@ -132,7 +132,7 @@ class DependencyLicenseTests(unittest.TestCase):
                 self.assertEqual(selected["exception"]["wheel"], wheel)
                 self.assertEqual(selected["source"], f"https://pypi.org/project/psycopg/{version}/")
                 self.assertEqual(selected["notice_sha256"], entry["notice_sha256"])
-        del wheels[package["version"]]
+        package["version"] = "3.3.9"
         with self.assertRaisesRegex(ValueError, "Unreviewed version"):
             check_lock(self.lock, self.policy)
 

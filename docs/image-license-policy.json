@@ -45,7 +45,8 @@
         "license": "BSD-3-Clause",
         "reference": "https://github.com/golang/go/blob/go1.27.5/LICENSE"
       }
-    ]
+    ],
+    "sha256": "59297bda53b27254ebc0e2bf04a7c13050593e958b8b941a655eadb664c62727"
   },
   "reviewed_platform": {
     "reference": "docs/IMAGE_AUDIT.md#durable-baseline-evidence",
@@ -53,24 +54,39 @@
     "inventories": {
       "app": {
         "path": "image-platform-app.tsv",
-        "sha256": "b7d9b679cbb7ef95a07bd47ca1bec091f9baa438a0c0863befc1290654c772b6"
+        "sha256": "b7d9b679cbb7ef95a07bd47ca1bec091f9baa438a0c0863befc1290654c772b6",
+        "notices_sha256": "47117717184d0c94db214b476d93b3b6d9a49061637e92d0828246a9beb6508d"
       },
       "db": {
         "path": "image-platform-db.tsv",
-        "sha256": "c3b17c9e8a3a852020e2b3cab141d714164ffdba4b18499c5cdd7bbfd0534865"
+        "sha256": "c3b17c9e8a3a852020e2b3cab141d714164ffdba4b18499c5cdd7bbfd0534865",
+        "notices_sha256": "89dd45e6261f06a1bcd77d99ce7f4f27996e382217d576ab111e099bd7f8f661"
       }
     },
     "build_inputs": {
       "app": {
-        "Dockerfile": "bafb9d1d598a871dcd8ee8b445955dc5e6559ee8618c3193358e054b4fb60cf7",
+        "Dockerfile": "3fc6901717705a3495c6fafd8ada38fa01826cffed3f8a0bedf1490b6e5bfab2",
         "compose.yaml": "daeb9e51eab0359fc5e0855ec1d9e46b14624b40ef221ffd3f252072ebe6069f"
       },
       "db": {
-        "docker/postgres.Dockerfile": "6af583ceeb36da6bc0a4d86484f711beda4dad2d76110201e07e92184a939c42",
+        "docker/postgres.Dockerfile": "6a135762dea2982be8937a7f0f9061183894e145de93fb5a84ada4ec6faf997e",
         "compose.yaml": "daeb9e51eab0359fc5e0855ec1d9e46b14624b40ef221ffd3f252072ebe6069f"
       }
     },
-    "uv_build_reference": "COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /usr/local/bin/uv"
+    "bases": {
+      "app": {
+        "index": "sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d",
+        "amd64": "sha256:fd698d23392d9b50163cb9b688dd99d3efeffbbfcc652804bbdf881ded8bb377",
+        "layers": 4,
+        "diff_ids_sha256": "91b8a8399c7df74d39acbf8d3d1e122e2946d5c587ceab5c501b791f95cdf66d"
+      },
+      "db": {
+        "index": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+        "amd64": "sha256:3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e",
+        "layers": 12,
+        "diff_ids_sha256": "d9f32ce2f872ba30e5b422ed7295429d3b1dfb8e0ee6fa298c2c313c300d93f2"
+      }
+    }
   },
   "app_site_packages": "app/.venv/lib/python3.15/site-packages",
   "required_notices": {
