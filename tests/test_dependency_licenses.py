@@ -120,6 +120,59 @@ class DependencyLicenseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unreviewed version"):
                     check_lock(lock, self.policy)
 
+    def test_psycopg_only_selects_the_locked_reviewed_wheel(self):
+        entry = next(p for p in self.policy["packages"] if p["name"] == "psycopg")
+        package = next(p for p in self.lock["package"] if p["name"] == "psycopg")
+        wheels = entry["exception"]["wheels"]
+        for version, wheel in wheels.items():
+            with self.subTest(version=version):
+                package.update(version=version, wheels=[wheel.copy()])
+                selected = check_lock(self.lock, self.policy)[0]["psycopg"]
+                self.assertEqual(selected["version"], version)
+                self.assertEqual(selected["exception"]["wheel"], wheel)
+                self.assertEqual(selected["source"], f"https://pypi.org/project/psycopg/{version}/")
+                self.assertEqual(selected["notice_sha256"], entry["notice_sha256"])
+        del wheels[package["version"]]
+        with self.assertRaisesRegex(ValueError, "Unreviewed version"):
+            check_lock(self.lock, self.policy)
+
+    def test_psycopg_rejects_changed_wheels_and_extras(self):
+        package = next(p for p in self.lock["package"] if p["name"] == "psycopg")
+        wheel = package["wheels"][0]
+        for altered in (
+            [{**wheel, "hash": "sha256:" + "0" * 64}],
+            [{**wheel, "url": wheel["url"].replace("/packages/", "/packages/other/")}],
+            [wheel, wheel],
+        ):
+            with self.subTest(wheels=altered):
+                package["wheels"] = altered
+                with self.assertRaisesRegex(ValueError, "Unreviewed pure Python wheel"):
+                    check_lock(self.lock, self.policy)
+        package["wheels"] = [wheel]
+        project = next(p for p in self.lock["package"] if p["name"] == "shift-manager")
+        for deps in (project["dependencies"], project["metadata"]["requires-dist"]):
+            driver = next(d for d in deps if d["name"] == "psycopg")
+            for extra in ("c", "binary"):
+                driver["extra"] = [extra]
+                with self.assertRaisesRegex(ValueError, "Unreviewed psycopg extras"):
+                    check_lock(self.lock, self.policy)
+            del driver["extra"]
+
+    def test_psycopg_requires_private_scope_and_exact_license_evidence(self):
+        entry = next(p for p in self.policy["packages"] if p["name"] == "psycopg")
+        for change in (
+            {"exception": None},
+            {"exception": {**entry["exception"], "scope": "production"}},
+            {"license": "MIT"},
+            {"notice_sha256": {}},
+            {"metadata": {**entry["metadata"], "classifiers": ["License :: MIT"]}},
+        ):
+            with self.subTest(change=change):
+                policy = copy.deepcopy(self.policy)
+                next(p for p in policy["packages"] if p["name"] == "psycopg").update(change)
+                with self.assertRaisesRegex(ValueError, "License denied|Invalid notice baseline"):
+                    check_lock(self.lock, policy)
+
     def test_unreviewed_registry_and_scope(self):
         lock = copy.deepcopy(self.lock)
         next(p for p in lock["package"] if p["name"] == "django")["source"] = {

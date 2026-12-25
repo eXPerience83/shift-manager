@@ -352,17 +352,21 @@ def verify_notices(path, required):
         raise ValueError(f"{path.name}: missing required notices {sorted(remaining)}")
 
 
-def classify_licenses(service, report, sbom, policy, *, private_ci=False, approved_platform=None):
+def app_license_evidence(python_inventory, site_packages, required):
+    """Project the single locked exception into the app's scanner and notice identities."""
+    driver = next(item for item in python_inventory["packages"] if item["name"] == "psycopg")
+    name, version = driver["name"], driver["version"]
+    path = f"{site_packages}/{name}-{version}.dist-info/licenses"
+    for filename, digest in driver["notice_sha256"].items():
+        required[f"{path}/{filename}"] = digest
+    return (name, version, f"pkg:pypi/{name}@{version}", driver["license"])
+
+
+def classify_licenses(
+    service, report, sbom, policy, *, private_ci=False, approved_platform=None, app_exception=None
+):
     """Check detected terms and inventory; unknown evidence is not permission."""
     allowed = set(policy["allowed_expressions"])
-    exceptions = set()
-    for entry in policy["private_exceptions"]:
-        if not entry["reference"] or not entry["rationale"]:
-            raise ValueError("Missing license exception evidence")
-        key = (entry["service"], entry["purl"], entry["version"], entry["license"])
-        if key in exceptions or not all(key):
-            raise ValueError("Duplicate or incomplete license exception")
-        exceptions.add(key)
     index, inventory = license_inventory(report)
     detected = collections.defaultdict(list)
     for result in report["Results"]:
@@ -479,15 +483,22 @@ def classify_licenses(service, report, sbom, policy, *, private_ci=False, approv
             blocked.append((*identity, "unknown scanner license classification"))
             continue
         expressions = set(terms + [license_name for license_name, _ in rows])
+        if app_exception and package_key[0] == app_exception[0]:
+            if (
+                private_ci
+                and service == "app"
+                and len(expressions) == 1
+                and (*package_key, terms[0]) == app_exception
+            ):
+                deferred.append((*identity, terms[0]))
+                continue
+            blocked.append((*identity, "unapproved license expression"))
+            continue
         if all(
             isinstance(term, str)
             and (term in allowed or all(part in allowed for part in term.split(" AND ")))
             for term in expressions
         ):
-            continue
-        key = (service, purl, version, terms[0])
-        if private_ci and len(expressions) == 1 and key in exceptions:
-            deferred.append((*identity, terms[0]))
             continue
         blocked.append((*identity, "unapproved license expression"))
     for name, version, purl in sorted(inventory - seen):
@@ -538,18 +549,19 @@ def main(argv=None, *, today=None):
                 license_blocked.append(
                     (service, "platform", "-", "reviewed inventory or build inputs changed")
                 )
-        if "required_notices" in license_policy:
-            verify_notices(
-                args.reports / f"{service}-copyrights.tar",
-                license_policy["required_notices"][service],
-            )
+        required = license_policy["required_notices"][service].copy()
+        app_exception = None
         if service == "app":
             if "libpq5" not in names:
                 raise ValueError("app: missing expected libpq5 in SPDX inventory")
             verify_app_inventory(sbom, inventory, python_inventory)
+            app_exception = app_license_evidence(
+                python_inventory, license_policy["app_site_packages"], required
+            )
             (args.reports / "python-dependency-inventory.json").write_text(
                 json.dumps(python_inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8"
             )
+        verify_notices(args.reports / f"{service}-copyrights.tar", required)
         counts, deferred, failures = classify(service, report, policy, keys)
         print(f"{service}: {len(sbom['packages'])} SPDX package entries")
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
@@ -562,6 +574,7 @@ def main(argv=None, *, today=None):
             license_policy,
             private_ci=args.private_ci,
             approved_platform=approved_platform,
+            app_exception=app_exception,
         )
         license_deferred.extend(license_pending)
         license_blocked.extend(license_failures)

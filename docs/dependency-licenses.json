@@ -162,10 +162,9 @@
     },
     {
       "name": "psycopg",
-      "version": "3.3.9",
       "scope": "runtime",
       "license": "LGPL-3.0-only",
-      "source": "https://pypi.org/project/psycopg/3.3.9/",
+      "source": "https://pypi.org/project/psycopg/",
       "metadata": {
         "expression": "LGPL-3.0-only",
         "license": null,
@@ -174,7 +173,22 @@
           "LICENSE.txt"
         ]
       },
-      "exception": "Development and private test use of unmodified pure-Python driver only. Distribution blocked until LGPL-3.0 obligations are verified (#9)."
+      "exception": {
+        "scope": "development-and-private-test",
+        "wheels": {
+          "3.3.9": {
+            "url": "https://files.pythonhosted.org/packages/52/5d/a7957d1b5484f8e5094a15b1a400929324f978b670bd4a95179e1a012ec2/psycopg-3.3.9-py3-none-any.whl",
+            "hash": "sha256:d2d7d04a1ce6dab4f5b27316bea3b52585cafa2f2d631e5b09dd69823f5c26f6"
+          },
+          "3.3.10": {
+            "url": "https://files.pythonhosted.org/packages/1d/e2/120aaa052dc648146e36ff001181b0611d15bd5b8121b16a510cf5b37b84/psycopg-3.3.10-py3-none-any.whl",
+            "hash": "sha256:a0c6910e905c0bf28ece8a5c6374ecacdb21c32938dc376090add4b59b433440"
+          }
+        }
+      },
+      "notice_sha256": {
+        "LICENSE.txt": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+      }
     },
     {
       "name": "pycparser",
