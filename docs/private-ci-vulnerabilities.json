@@ -1048,6 +1048,61 @@
           "version": "1.21.3-5+deb13u2"
         }
       ]
+    },
+    {
+      "id": "CVE-2026-144715",
+      "rationale": "MIT krb5 KDB memory corruption in KDC or kadmind. No fixed Trixie package in the signed indexes checked on 2026-12-25. Run 50017870472 checked for both daemons and server packages. Run 51780544972 shows only the four krb5 libraries per service, no KDC or administration server package. Synthetic Compose uses PostgreSQL SCRAM and provisions no Kerberos realm or administrative keys. Defer only these Debian library findings in private synthetic CI until the existing expiry. Reassess on a server, configuration or package change and remove on a signed fix. Strict admission remains blocked.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-144715",
+      "matches": [
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libgssapi-krb5-2",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libk5crypto3",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libkrb5-3",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "app",
+          "severity": "HIGH",
+          "package": "libkrb5support0",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libgssapi-krb5-2",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libk5crypto3",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libkrb5-3",
+          "version": "1.21.3-5+deb13u2"
+        },
+        {
+          "service": "db",
+          "severity": "HIGH",
+          "package": "libkrb5support0",
+          "version": "1.21.3-5+deb13u2"
+        }
+      ]
     }
   ]
 }
