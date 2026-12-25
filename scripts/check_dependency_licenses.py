@@ -8,6 +8,7 @@ import sys
 import tomllib
 from importlib import metadata
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPI = "https://pypi.org/simple"
@@ -16,6 +17,19 @@ PYPI = "https://pypi.org/simple"
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def validate_wheel_url(url):
+    parsed = urlsplit(url)
+    require(
+        parsed.scheme == "https"
+        and parsed.netloc == "files.pythonhosted.org"
+        and parsed.path.startswith("/packages/")
+        and parsed.path.endswith(".whl")
+        and not parsed.query
+        and not parsed.fragment,
+        "unapproved wheel URL",
+    )
 
 
 def closure(packages, roots, *, linux):
@@ -46,56 +60,52 @@ def closure(packages, roots, *, linux):
 
 
 def version_refresh_allowed(entry):
-    """Permit reviewed SPDX entries under their applicable notice policy."""
+    """Require reviewed metadata and an applicable notice policy for unpinned entries."""
     observed = entry["metadata"]
+    if "exception" in entry or "legacy_evidence" in entry or not observed:
+        return False
+    files = observed["files"]
+    if not files or len(files) != len(set(files)):
+        return False
     hashes = entry.get("notice_sha256")
+    if entry["name"] == "asgiref":
+        if not (
+            entry["scope"] == "runtime"
+            and entry["license"] == "BSD-3-Clause"
+            and observed
+            == {
+                "expression": None,
+                "license": "BSD-3-Clause",
+                "classifiers": [],
+                "files": ["LICENSE"],
+            }
+        ):
+            return False
+    elif observed["expression"] != entry["license"] or observed["license"] is not None:
+        return False
+    if entry.get("notice_review") == "pr-evidence":
+        return entry["scope"] == "dev" and hashes is None
     return (
-        not entry.get("exception")
-        and not entry.get("legacy_evidence")
-        and observed is not None
-        and observed["expression"] == entry["license"]
-        and bool(observed["files"])
-        and (
-            (
-                entry.get("notice_review") == "pr-evidence"
-                and entry.get("scope") == "dev"
-                and hashes is None
-            )
-            or (
-                entry.get("notice_review") is None
-                and isinstance(hashes, dict)
-                and set(hashes) == set(observed["files"])
-                and all(
-                    isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
-                    for value in hashes.values()
-                )
-            )
+        entry.get("notice_review") is None
+        and isinstance(hashes, dict)
+        and set(hashes) == set(files)
+        and all(
+            isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
+            for value in hashes.values()
         )
     )
 
 
-def notice_hashes_for_version(entry, version):
-    """Select exact, independently reviewed bytes; never classify prose as a name."""
-    baseline = entry.get("notice_sha256")
-    refreshes = entry.get("reviewed_notice_refreshes", {})
-    require(isinstance(refreshes, dict), "Invalid reviewed notice refreshes")
-    if refreshes:
-        require(isinstance(baseline, dict), "Notice refresh requires a historical baseline")
-        require(version_refresh_allowed(entry), "Notice refresh requires reviewed SPDX evidence")
-    for candidate_version, hashes in refreshes.items():
-        require(
-            isinstance(candidate_version, str)
-            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.!+_-]*", candidate_version)
-            and candidate_version != entry["version"]
-            and isinstance(hashes, dict)
-            and set(hashes) == set(baseline)
-            and all(
-                isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
-                for value in hashes.values()
-            ),
-            "Invalid version-scoped notice refresh",
-        )
-    return refreshes.get(version, baseline)
+def license_metadata(message):
+    """Reject duplicate singleton headers before comparing the reviewed fields."""
+    for field in ("License-Expression", "License"):
+        require(len(message.get_all(field, [])) <= 1, f"Ambiguous {field} metadata")
+    return {
+        "expression": message.get("License-Expression"),
+        "license": message.get("License"),
+        "classifiers": [v for v in message.get_all("Classifier", []) if v.startswith("License ::")],
+        "files": message.get_all("License-File", []),
+    }
 
 
 def check_lock(lock, policy):
@@ -123,40 +133,43 @@ def check_lock(lock, policy):
             isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.!+_-]*", version),
             f"Invalid locked version: {name}",
         )
+        pin = entry.get("version")
+        project_url = f"https://pypi.org/project/{name}/"
         require(
-            entry["source"] == f"https://pypi.org/project/{name}/{entry['version']}/",
+            entry["source"] == (project_url if pin is None else f"{project_url}{pin}/"),
             f"Unreviewed policy source: {name}",
         )
         require(package["source"] == {"registry": PYPI}, f"Unreviewed source: {name}")
+        require(package.get("wheels"), f"Missing locked wheels: {name}")
+        for wheel in package["wheels"]:
+            validate_wheel_url(wheel["url"])
+            require(
+                re.fullmatch(r"sha256:[a-f0-9]{64}", wheel["hash"]), f"Invalid wheel hash: {name}"
+            )
         require(
             entry["scope"] == ("runtime" if name in runtime else "dev"), f"Scope changed: {name}"
         )
         expression = entry["license"]
         exception = (
             name == "psycopg"
-            and entry["version"] == "3.3.9"
+            and pin == "3.3.9"
             and expression == "LGPL-3.0-only"
             and entry.get("exception")
         )
         require(expression in policy["allowed_expressions"] or exception, f"License denied: {name}")
-        if "notice_sha256" in entry or "notice_review" in entry:
+        require("reviewed_notice_refreshes" not in entry, f"Obsolete notice policy: {name}")
+        if "version" not in entry:
             require(version_refresh_allowed(entry), f"Invalid notice baseline: {name}")
-        require(
-            version == entry["version"] or version_refresh_allowed(entry),
-            f"Unreviewed version: {name}: reviewed={entry['version']}, locked={version}",
-        )
+        else:
+            require(
+                "notice_review" not in entry and "notice_sha256" not in entry,
+                f"Invalid notice baseline: {name}",
+            )
+            require(version == pin, f"Unreviewed version: {name}: reviewed={pin}, locked={version}")
         observed = entry["metadata"]
         if observed is not None and observed["expression"] is not None:
             require(observed["expression"] == expression, f"License expression differs: {name}")
-        hashes = notice_hashes_for_version(entry, version)
-        candidate[name] = {
-            **entry,
-            "reviewed_version": entry["version"],
-            "version": version,
-            "source": f"https://pypi.org/project/{name}/{version}/",
-        }
-        if hashes is not None:
-            candidate[name]["notice_sha256"] = hashes
+        candidate[name] = {**entry, "version": version, "source": f"{project_url}{version}/"}
     linux_runtime = closure(packages, project["dependencies"], linux=True)
     linux_dev = closure(packages, groups["dev"], linux=True)
     require(
@@ -186,13 +199,7 @@ def check_installed(reviewed, expected, distributions):
     for name, dist in sorted(installed.items()):
         entry = reviewed[name]
         require(dist.version == entry["version"], f"Installed version differs: {name}")
-        m = dist.metadata
-        observed = {
-            "expression": m.get("License-Expression"),
-            "license": m.get("License"),
-            "classifiers": [v for v in m.get_all("Classifier", []) if v.startswith("License ::")],
-            "files": m.get_all("License-File", []),
-        }
+        observed = license_metadata(dist.metadata)
         require(observed == entry["metadata"], f"Installed license metadata differs: {name}")
         require(observed["files"], f"No declared license files: {name}")
         hashes = {}
@@ -231,11 +238,6 @@ def main():
     expected = runtime if args.scope == "runtime" else dev
     notices = check_installed(reviewed, expected, metadata.distributions())
     print("LOCKED_NOTICE_EVIDENCE:", json.dumps(notices, sort_keys=True))
-    for name, entry in sorted(reviewed.items()):
-        if entry["version"] != entry["reviewed_version"] and name in expected:
-            print(
-                f"VERSION REVIEW REQUIRED: {name}: {entry['reviewed_version']} -> {entry['version']}"
-            )
     print(f"License admission: {args.scope}: {len(expected)} installed distributions verified")
 
 

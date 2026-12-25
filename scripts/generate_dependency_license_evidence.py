@@ -18,9 +18,11 @@ import zipfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 try:
-    from check_dependency_licenses import closure
+    from check_dependency_licenses import closure, validate_wheel_url
+    from check_dependency_licenses import license_metadata as read_license_metadata
 except ImportError:
-    from scripts.check_dependency_licenses import closure
+    from scripts.check_dependency_licenses import closure, validate_wheel_url
+    from scripts.check_dependency_licenses import license_metadata as read_license_metadata
 
 PYPI = "https://pypi.org/simple"
 MAX_WHEEL_BYTES = 64 * 1024 * 1024
@@ -39,19 +41,6 @@ def read_member(wheel, entry, limit, message="wheel member exceeds size limit"):
         content = stream.read(limit + 1)
     require(len(content) <= limit, message)
     return content
-
-
-def validate_wheel_url(url):
-    parsed = urllib.parse.urlsplit(url)
-    require(
-        parsed.scheme == "https"
-        and parsed.netloc == "files.pythonhosted.org"
-        and parsed.path.startswith("/packages/")
-        and parsed.path.endswith(".whl")
-        and not parsed.query
-        and not parsed.fragment,
-        "unapproved wheel URL",
-    )
 
 
 class WheelRedirects(urllib.request.HTTPRedirectHandler):
@@ -176,7 +165,8 @@ def inspect_wheel(data, package):
             "metadata name differs",
         )
         require(message.get("Version") == package["version"], "metadata version differs")
-        declared_files = message.get_all("License-File", [])
+        fields = read_license_metadata(message)
+        declared_files = fields.pop("files")
         declared_paths = set()
         for declared in declared_files:
             path = PurePosixPath(declared)
@@ -199,13 +189,7 @@ def inspect_wheel(data, package):
         result["metadata"] = {
             "name": message.get("Name"),
             "version": message.get("Version"),
-            "expression": message.get("License-Expression"),
-            "license": message.get("License"),
-            "classifiers": [
-                value
-                for value in message.get_all("Classifier", [])
-                if value.startswith("License ::")
-            ],
+            **fields,
             "license_files": declared_files,
         }
         for name, entry in sorted(members.items()):

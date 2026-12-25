@@ -14,7 +14,7 @@ from scripts.check_dependency_licenses import (
     candidate_inventory,
     check_installed,
     check_lock,
-    notice_hashes_for_version,
+    license_metadata,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,12 +35,12 @@ class DependencyLicenseTests(unittest.TestCase):
         self.assertNotIn("tzdata", runtime)
         self.assertNotIn("colorama", dev)
 
-    def test_unreviewed_version(self):
+    def test_missing_runtime_baseline_blocks_refresh(self):
         lock = copy.deepcopy(self.lock)
         next(p for p in lock["package"] if p["name"] == "django")["version"] = "0.0.1"
         policy = copy.deepcopy(self.policy)
         next(p for p in policy["packages"] if p["name"] == "django").pop("notice_sha256", None)
-        with self.assertRaisesRegex(ValueError, "Unreviewed version"):
+        with self.assertRaisesRegex(ValueError, "Invalid notice baseline"):
             check_lock(lock, policy)
 
     def test_unknown_license(self):
@@ -67,7 +67,7 @@ class DependencyLicenseTests(unittest.TestCase):
         for name in ("cryptography", "packaging"):
             entry = next(p for p in inventory["packages"] if p["name"] == name)
             self.assertEqual(entry["version"], "999.0.0")
-            self.assertNotEqual(entry["reviewed_version"], entry["version"])
+            self.assertNotIn("version", next(p for p in policy["packages"] if p["name"] == name))
             self.assertEqual(entry["source"], f"https://pypi.org/project/{name}/999.0.0/")
         self.assertEqual(inventory, candidate_inventory(lock, policy))
         self.assertNotEqual(policy["packages"], inventory["packages"])
@@ -91,9 +91,9 @@ class DependencyLicenseTests(unittest.TestCase):
 
     def test_internal_notice_policy_rejects_historical_refreshes(self):
         entry = next(p for p in self.policy["packages"] if p["name"] == "ruff")
-        invalid = {**entry, "reviewed_notice_refreshes": {"999.0.0": {"LICENSE": "a" * 64}}}
-        with self.assertRaisesRegex(ValueError, "Notice refresh requires a historical baseline"):
-            notice_hashes_for_version(invalid, "999.0.0")
+        entry["reviewed_notice_refreshes"] = {"999.0.0": {"LICENSE": "a" * 64}}
+        with self.assertRaisesRegex(ValueError, "Obsolete notice policy"):
+            check_lock(self.lock, self.policy)
 
     def test_internal_transitive_promoted_into_runtime_is_rejected(self):
         lock = copy.deepcopy(self.lock)
@@ -108,7 +108,6 @@ class DependencyLicenseTests(unittest.TestCase):
                 policy = copy.deepcopy(self.policy)
                 entry = next(p for p in policy["packages"] if p["name"] == name)
                 entry.pop("notice_sha256", None)
-                entry.pop("reviewed_notice_refreshes", None)
                 entry["notice_review"] = "pr-evidence"
                 with self.assertRaisesRegex(ValueError, "Invalid notice baseline"):
                     check_lock(self.lock, policy)
@@ -132,6 +131,18 @@ class DependencyLicenseTests(unittest.TestCase):
         next(p for p in policy["packages"] if p["name"] == "django")["scope"] = "dev"
         with self.assertRaisesRegex(ValueError, "Scope changed"):
             check_lock(self.lock, policy)
+
+    def test_unapproved_wheel_origin_and_invalid_hash(self):
+        for field, value, error in (
+            ("url", "https://example.invalid/packages/asgiref.whl", "unapproved wheel URL"),
+            ("hash", "sha256:invalid", "Invalid wheel hash"),
+        ):
+            with self.subTest(field=field):
+                lock = copy.deepcopy(self.lock)
+                package = next(p for p in lock["package"] if p["name"] == "asgiref")
+                package["wheels"][0][field] = value
+                with self.assertRaisesRegex(ValueError, error):
+                    check_lock(lock, self.policy)
 
     def test_installed_refresh_requires_exact_metadata_and_notice_bytes(self):
         with TemporaryDirectory() as directory:
@@ -174,7 +185,7 @@ class DependencyLicenseTests(unittest.TestCase):
                 check_installed(reviewed, {"example"}, [dist])
 
     def test_internal_installed_notice_is_required_but_not_hash_pinned(self):
-        entry = copy.deepcopy(next(p for p in self.policy["packages"] if p["name"] == "ruff"))
+        entry = check_lock(self.lock, self.policy)[0]["ruff"]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / "ruff.dist-info" / "licenses" / "LICENSE"
@@ -200,14 +211,9 @@ class DependencyLicenseTests(unittest.TestCase):
         entry = next(p for p in self.policy["packages"] if p["name"] == "django")
         base = (ROOT / "third_party/notices/django/6.1.3/AUTHORS").read_bytes()
         candidate = (ROOT / "third_party/notices/django/6.1.4/AUTHORS").read_bytes()
-        baseline = entry["reviewed_notice_refreshes"]["6.1.3"]
         refreshed = entry["notice_sha256"]
-        self.assertEqual(hashlib.sha256(base).hexdigest(), baseline["AUTHORS"])
+        self.assertNotEqual(hashlib.sha256(base).hexdigest(), refreshed["AUTHORS"])
         self.assertEqual(hashlib.sha256(candidate).hexdigest(), refreshed["AUTHORS"])
-        self.assertEqual(notice_hashes_for_version(entry, "6.1.3"), baseline)
-        self.assertEqual(notice_hashes_for_version(entry, "6.1.4"), refreshed)
-        self.assertEqual(notice_hashes_for_version(entry, "6.1.5"), refreshed)
-
         lock = copy.deepcopy(self.lock)
         next(p for p in lock["package"] if p["name"] == "django")["version"] = "6.1.4"
         reviewed, _, _ = check_lock(lock, self.policy)
@@ -252,14 +258,44 @@ class DependencyLicenseTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "notice content differs"):
                         check_installed(reviewed, {"django"}, [dist])
 
-    def test_invalid_notice_refresh_policy_fails_closed(self):
+    def test_invalid_notice_baseline_fails_closed(self):
         entry = next(p for p in self.policy["packages"] if p["name"] == "django")
-        for version, hashes in (
-            ("6.1.4", entry["notice_sha256"]),
-            ("6.1.3", {"AUTHORS": "a" * 64}),
-            ("6.1.3", {**entry["notice_sha256"], "AUTHORS": "invalid"}),
+        for hashes in ({"AUTHORS": "a" * 64}, {**entry["notice_sha256"], "AUTHORS": "invalid"}):
+            with self.subTest(hashes=hashes):
+                entry["notice_sha256"] = hashes
+                with self.assertRaisesRegex(ValueError, "Invalid notice baseline"):
+                    check_lock(self.lock, self.policy)
+
+    def test_ordinary_runtime_refreshes_use_only_locked_versions(self):
+        for name in ("asgiref", "pyotp"):
+            with self.subTest(name=name):
+                lock = copy.deepcopy(self.lock)
+                next(p for p in lock["package"] if p["name"] == name)["version"] = "999.0.0"
+                entry = check_lock(lock, self.policy)[0][name]
+                self.assertEqual(entry["version"], "999.0.0")
+                self.assertEqual(entry["source"], f"https://pypi.org/project/{name}/999.0.0/")
+                self.assertEqual(set(entry["notice_sha256"]), {"LICENSE"})
+
+    def test_asgiref_legacy_metadata_is_narrow(self):
+        entry = next(p for p in self.policy["packages"] if p["name"] == "asgiref")
+        for change in (
+            {"license": None},
+            {"license": "BSD"},
+            {"expression": "MIT"},
+            {"classifiers": ["License :: OSI Approved :: MIT License"]},
+            {"files": []},
         ):
-            with self.subTest(version=version, hashes=hashes):
-                invalid = {**entry, "reviewed_notice_refreshes": {version: hashes}}
-                with self.assertRaisesRegex(ValueError, "Invalid version-scoped notice refresh"):
-                    notice_hashes_for_version(invalid, "6.1.4")
+            with self.subTest(change=change):
+                original = entry["metadata"]
+                entry["metadata"] = {**original, **change}
+                with self.assertRaisesRegex(ValueError, "Invalid notice baseline"):
+                    check_lock(self.lock, self.policy)
+                entry["metadata"] = original
+
+    def test_duplicate_license_headers_are_ambiguous(self):
+        for field in ("License", "License-Expression"):
+            message = Message()
+            message[field] = "BSD-3-Clause"
+            message[field] = "MIT"
+            with self.assertRaisesRegex(ValueError, f"Ambiguous {field}"):
+                license_metadata(message)
