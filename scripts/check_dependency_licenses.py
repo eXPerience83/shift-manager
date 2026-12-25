@@ -158,7 +158,7 @@ def check_lock(lock, policy):
     require(project["source"] == {"virtual": "."}, "Unexpected project source")
     require(
         not any(
-            dep["name"] == "psycopg" and dep.get("extra")
+            dep["name"] == "psycopg" and dep.get("extras")
             for dep in project["metadata"]["requires-dist"]
         ),
         "Unreviewed psycopg extras",

@@ -150,13 +150,16 @@ class DependencyLicenseTests(unittest.TestCase):
                     check_lock(self.lock, self.policy)
         package["wheels"] = [wheel]
         project = next(p for p in self.lock["package"] if p["name"] == "shift-manager")
-        for deps in (project["dependencies"], project["metadata"]["requires-dist"]):
+        for deps, field in (
+            (project["dependencies"], "extra"),
+            (project["metadata"]["requires-dist"], "extras"),
+        ):
             driver = next(d for d in deps if d["name"] == "psycopg")
             for extra in ("c", "binary"):
-                driver["extra"] = [extra]
+                driver[field] = [extra]
                 with self.assertRaisesRegex(ValueError, "Unreviewed psycopg extras"):
                     check_lock(self.lock, self.policy)
-            del driver["extra"]
+            del driver[field]
 
     def test_psycopg_requires_private_scope_and_exact_license_evidence(self):
         entry = next(p for p in self.policy["packages"] if p["name"] == "psycopg")
