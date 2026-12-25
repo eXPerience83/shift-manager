@@ -66,6 +66,10 @@ for service in app db; do
       --mount "type=bind,source=$repo_root/docs/dependency-licenses.json,target=/audit/docs/dependency-licenses.json,readonly" \
       "$image" /audit/scripts/check_dependency_licenses.py runtime \
       | tee "$root/reports/app-python-admission.txt"
+  else
+    # Hash the executable in the tested image, after the inherited gosu was replaced.
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /usr/bin/sha256sum "$image" /usr/local/bin/gosu > "$root/reports/db-gosu.sha256"
   fi
   # Capture linked-source indicators in the same native package database read.
   # Preserve the five-column input used by the existing strict gate.
