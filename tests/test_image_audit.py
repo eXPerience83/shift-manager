@@ -13,13 +13,16 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.check_image_audit import (
+    amd64_manifest,
     app_license_evidence,
     classify,
     classify_licenses,
+    fingerprint,
     load_python_inventory,
     main,
     official_platform_inventory,
-    platform_build_digest,
+    platform_recipe,
+    review_gosu,
     review_platform,
     reviewed_keys,
     validate_sbom,
@@ -590,125 +593,248 @@ class ImageAuditTests(unittest.TestCase):
         package["Repository"]["Class"] = "third-party"
         self.assertFalse(official_platform_inventory(report, {key}))
 
+    def platform_fixture(self, root):
+        docs = root / "docs"
+        docs.mkdir()
+        header = "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version"
+        purl = "pkg:deb/debian/demo@1?arch=all"
+        row = "demo\t1\tall\tdemo\t1"
+        baseline = docs / "baseline.tsv"
+        baseline.write_text(f"{header}\tpurl\treviewed_origin\n{row}\t{purl}\tDebian main\n")
+        (root / "app-dpkg-sources.tsv").write_text(f"{header}\n{row}\n")
+        (root / "pyproject.toml").write_text('[tool.uv]\nrequired-version = "==1.2.3"\n')
+        recipe = self.app_recipe()
+        (root / "Dockerfile").write_bytes(recipe)
+        (root / "compose.yaml").write_text("services: {}\n")
+        layers = ["sha256:" + letter * 64 for letter in "abc"]
+        metadata = {
+            "DiffIDs": layers,
+            "Layers": [{"DiffID": item} for item in layers],
+            "ImageConfig": {
+                "os": "linux",
+                "architecture": "amd64",
+                "rootfs": {"diff_ids": layers.copy()},
+            },
+        }
+        digest, refs = platform_recipe("app", recipe, "==1.2.3")
+        policy = {
+            "inventories": {
+                "app": {
+                    "path": baseline.name,
+                    "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
+                }
+            },
+            "build_inputs": {
+                "app": {
+                    "Dockerfile": digest,
+                    "compose.yaml": hashlib.sha256(
+                        (root / "compose.yaml").read_bytes()
+                    ).hexdigest(),
+                }
+            },
+            "bases": {
+                "app": {
+                    "index": refs["base"].split("@")[1],
+                    "amd64": "sha256:" + "d" * 64,
+                    "layers": 2,
+                    "diff_ids_sha256": fingerprint(layers[:2]),
+                }
+            },
+        }
+        return policy, {("demo", "1", purl)}, metadata
+
+    def app_recipe(self):
+        return (
+            f"FROM python:3.15.3-slim-trixie@sha256:{'a' * 64} AS base\n"
+            "FROM base AS builder\n"
+            f"COPY --from=ghcr.io/astral-sh/uv:1.2.3@sha256:{'b' * 64} /uv /usr/local/bin/uv\n"
+            "FROM base AS runtime\n"
+        ).encode()
+
     def test_platform_delta_detects_source_change(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            header = "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version"
-            purl = "pkg:deb/debian/demo@1"
-            row = "demo\t1\tall\tdemo\t1"
-            baseline = root / "baseline.tsv"
-            baseline.write_text(f"{header}\tpurl\treviewed_origin\n{row}\t{purl}\tDebian main\n")
-            policy = {
-                "inventories": {
-                    "app": {
-                        "path": baseline.name,
-                        "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
-                    }
-                },
-                "build_inputs": {"app": {}},
-            }
-            observed = root / "app-dpkg-sources.tsv"
-            inventory = {("demo", "1", purl)}
-            with patch("scripts.check_image_audit.DOCS", root):
-                observed.write_text(f"{header}\n{row}\n")
-                self.assertEqual(review_platform("app", root, policy, inventory), inventory)
-                self.assertFalse(review_platform("app", root, policy, set()))
-                observed.write_text(f"{header}\n{row}~changed\n")
-                self.assertFalse(review_platform("app", root, policy, inventory))
+            policy, inventory, metadata = self.platform_fixture(root)
+            with patch("scripts.check_image_audit.DOCS", root / "docs"):
+                self.assertEqual(
+                    review_platform("app", root, policy, inventory, metadata), (inventory, [])
+                )
+                matched, problems = review_platform("app", root, policy, set(), metadata)
+                self.assertFalse(matched)
+                self.assertTrue(problems)
+                observed = root / "app-dpkg-sources.tsv"
+                observed.write_text(observed.read_text().rstrip() + "~changed\n")
+                matched, problems = review_platform("app", root, policy, inventory, metadata)
+                self.assertFalse(matched)
+                self.assertTrue(problems)
             delta = json.loads((root / "app-platform-delta.json").read_text())
             self.assertEqual(delta["added"][0][-1], "1~changed")
+            self.assertTrue((root / "app-platform-candidate.tsv").read_text().endswith("\t\n"))
 
     def test_platform_delta_reports_changed_and_missing_build_inputs(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            docs = root / "docs"
-            docs.mkdir()
-            header = "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version"
-            purl = "pkg:deb/debian/demo@1"
-            row = "demo\t1\tall\tdemo\t1"
-            baseline = docs / "baseline.tsv"
-            baseline.write_text(f"{header}\tpurl\treviewed_origin\n{row}\t{purl}\tDebian main\n")
-            build_input = root / "Dockerfile"
-            build_input.write_text("FROM python:3.15\n")
-            expected = hashlib.sha256(build_input.read_bytes()).hexdigest()
-            policy = {
-                "inventories": {
-                    "app": {
-                        "path": baseline.name,
-                        "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
-                    }
-                },
-                "build_inputs": {"app": {build_input.name: expected}},
-            }
-            observed = root / "app-dpkg-sources.tsv"
-            inventory = {("demo", "1", purl)}
-            observed.write_text(f"{header}\n{row}\n")
-            with patch("scripts.check_image_audit.DOCS", docs):
-                with redirect_stdout(io.StringIO()) as output:
-                    self.assertEqual(review_platform("app", root, policy, inventory), inventory)
-                self.assertEqual(output.getvalue(), "")
+            policy, inventory, metadata = self.platform_fixture(root)
+            with patch("scripts.check_image_audit.DOCS", root / "docs"):
+                for name in ("Dockerfile", "compose.yaml"):
+                    path = root / name
+                    original = path.read_bytes()
+                    for value in (original + b"\nRUN unexpected\n", None):
+                        if value is None:
+                            path.unlink()
+                        else:
+                            path.write_bytes(value)
+                        with redirect_stdout(io.StringIO()) as output:
+                            matched, problems = review_platform(
+                                "app", root, policy, inventory, metadata
+                            )
+                        self.assertEqual(matched, inventory)
+                        self.assertEqual(problems, ["recipe or Compose changed"])
+                        delta = json.loads((root / "app-platform-delta.json").read_text())
+                        self.assertFalse(delta["build_inputs_match"])
+                        mismatch = delta["build_input_mismatches"][0]
+                        self.assertEqual(mismatch["path"], name)
+                        self.assertEqual(mismatch["expected"], policy["build_inputs"]["app"][name])
+                        self.assertIn(f"path={name}", output.getvalue())
+                        if value is None:
+                            self.assertIsNone(mismatch["observed"])
+                            self.assertIn("observed=MISSING", output.getvalue())
+                        else:
+                            self.assertIsNotNone(mismatch["observed"])
+                    path.write_bytes(original)
 
-                build_input.write_text("FROM python:3.16\n")
-                with redirect_stdout(io.StringIO()) as output:
-                    self.assertFalse(review_platform("app", root, policy, inventory))
-                changed = json.loads((root / "app-platform-delta.json").read_text())
-                observed_digest = hashlib.sha256(build_input.read_bytes()).hexdigest()
-                self.assertEqual(changed["added"], [])
-                self.assertEqual(changed["removed"], [])
-                self.assertEqual(changed["scanner_added"], [])
-                self.assertEqual(changed["scanner_removed"], [])
-                self.assertFalse(changed["build_inputs_match"])
-                self.assertEqual(
-                    changed["build_input_mismatches"],
-                    [{"path": "Dockerfile", "expected": expected, "observed": observed_digest}],
-                )
-                self.assertIn(
-                    f"path=Dockerfile expected={expected} observed={observed_digest}",
-                    output.getvalue(),
-                )
-
-                transition = {"path": "Dockerfile", "from": expected, "to": observed_digest}
-                policy["build_input_transition"] = transition
-                self.assertEqual(review_platform("app", root, policy, inventory), inventory)
-                with redirect_stdout(io.StringIO()):
-                    self.assertFalse(review_platform("app", root, policy, set()))
-                    transition["from"] = "0" * 64
-                    self.assertFalse(review_platform("app", root, policy, inventory))
-                    transition["from"] = expected
-                    build_input.write_text("FROM python:3.17\n")
-                    self.assertFalse(review_platform("app", root, policy, inventory))
-
-                build_input.unlink()
-                with redirect_stdout(io.StringIO()) as output:
-                    self.assertFalse(review_platform("app", root, policy, inventory))
-                missing = json.loads((root / "app-platform-delta.json").read_text())
-                self.assertFalse(missing["build_inputs_match"])
-                self.assertEqual(
-                    missing["build_input_mismatches"],
-                    [{"path": "Dockerfile", "expected": expected, "observed": None}],
-                )
-                self.assertIn("path=Dockerfile", output.getvalue())
-                self.assertIn("observed=MISSING", output.getvalue())
-
-    def test_uv_build_reference_only_normalizes_exact_pinned_copy(self):
-        reference = (
-            "COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:" + "a" * 64 + " /uv /usr/local/bin/uv"
-        )
-        candidate = reference.replace("0.13.15", "0.14.0").replace("a" * 64, "b" * 64)
-        baseline = f"FROM base AS builder\n{reference}\nFROM base AS runtime\n".encode()
-        changed = baseline.replace(reference.encode(), candidate.encode())
-        expected = hashlib.sha256(baseline).hexdigest()
-        self.assertEqual(platform_build_digest(changed, reference), expected)
-        self.assertNotEqual(platform_build_digest(changed), expected)
+    def test_uv_normalizes_only_the_exact_pinned_copy(self):
+        baseline = self.app_recipe()
+        changed = baseline.replace(b"1.2.3", b"1.3.0").replace(b"b" * 64, b"c" * 64)
+        digest, _ = platform_recipe("app", baseline, "==1.2.3")
+        result, refs = platform_recipe("app", changed, "==1.3.0")
+        self.assertEqual(result, digest)
+        self.assertIn("uv:1.3.0@sha256:" + "c" * 64, refs["builder"])
+        with self.assertRaisesRegex(ValueError, "pyproject.toml"):
+            platform_recipe("app", changed, "==1.2.3")
         for invalid in (
-            changed.replace(b"FROM base AS runtime", b"FROM other AS runtime"),
             changed.replace(b"ghcr.io/astral-sh/uv", b"ghcr.io/other/uv"),
             changed.replace(b"/usr/local/bin/uv", b"/usr/local/bin/other"),
-            changed.replace(b"@sha256:" + b"b" * 64, b""),
-            changed + candidate.encode() + b"\n",
+            changed.replace(b"@sha256:" + b"c" * 64, b""),
+            changed.replace(b"c" * 64, b"F" * 64),
+            changed + changed.splitlines()[2] + b"\n",
+            changed.replace(b"python:", b"registry.invalid/python:"),
         ):
-            with self.subTest(invalid=invalid):
-                self.assertNotEqual(platform_build_digest(invalid, reference), expected)
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                platform_recipe("app", invalid, "==1.3.0")
+        for changed_recipe in (
+            changed.replace(b"FROM base AS runtime", b"FROM other AS runtime"),
+            changed.replace(b"python:3.15.3", b"python:3.15.4"),
+            changed + b"RUN install-extra\n",
+        ):
+            self.assertNotEqual(platform_recipe("app", changed_recipe, "==1.3.0")[0], digest)
+
+    def test_changed_index_requires_exact_amd64_and_inherited_layers(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy, inventory, metadata = self.platform_fixture(root)
+            recipe = self.app_recipe()
+            index = root / "app-base-index.json"
+            entry = {
+                "platform": {"os": "linux", "architecture": "amd64"},
+                "digest": policy["bases"]["app"]["amd64"],
+            }
+            with patch("scripts.check_image_audit.DOCS", root / "docs"):
+                for manifest in (entry["digest"], "sha256:" + "e" * 64):
+                    payload = {"schemaVersion": 2, "manifests": [{**entry, "digest": manifest}]}
+                    index.write_text(json.dumps(payload))
+                    pin = hashlib.sha256(index.read_bytes()).hexdigest().encode()
+                    (root / "Dockerfile").write_bytes(recipe.replace(b"a" * 64, pin))
+                    matched, problems = review_platform("app", root, policy, inventory, metadata)
+                    self.assertEqual(matched, inventory)
+                    self.assertEqual(bool(problems), manifest != entry["digest"])
+                index.write_text("{}")
+                with self.assertRaisesRegex(ValueError, "index digest"):
+                    review_platform("app", root, policy, inventory, metadata)
+                index.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    review_platform("app", root, policy, inventory, metadata)
+                (root / "Dockerfile").write_bytes(recipe)
+                metadata["DiffIDs"][0] = "sha256:" + "f" * 64
+                with self.assertRaisesRegex(ValueError, "layer evidence"):
+                    review_platform("app", root, policy, inventory, metadata)
+                metadata["ImageConfig"]["rootfs"]["diff_ids"] = metadata["DiffIDs"]
+                metadata["Layers"][0]["DiffID"] = metadata["DiffIDs"][0]
+                matched, problems = review_platform("app", root, policy, inventory, metadata)
+                self.assertEqual(matched, inventory)
+                self.assertTrue(problems)
+                metadata["ImageConfig"]["architecture"] = "arm64"
+                with self.assertRaisesRegex(ValueError, "AMD64"):
+                    review_platform("app", root, policy, inventory, metadata)
+
+    def test_index_rejects_missing_or_ambiguous_platform(self):
+        entry = {
+            "platform": {"os": "linux", "architecture": "amd64"},
+            "digest": "sha256:" + "a" * 64,
+        }
+        for manifests in ([], [entry, entry], [{**entry, "digest": "sha256:bad"}]):
+            raw = json.dumps({"schemaVersion": 2, "manifests": manifests}).encode()
+            with self.assertRaisesRegex(ValueError, "Linux AMD64"):
+                amd64_manifest(raw, "sha256:" + hashlib.sha256(raw).hexdigest())
+
+    def test_new_platform_package_preserves_only_reviewed_origins(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy, inventory, metadata = self.platform_fixture(root)
+            observed = root / "app-dpkg-sources.tsv"
+            observed.write_text(observed.read_text() + "new\t1\tall\tnew\t1\n")
+            candidate = inventory | {("new", "1", "pkg:deb/debian/new@1?arch=all")}
+            with patch("scripts.check_image_audit.DOCS", root / "docs"):
+                matched, problems = review_platform("app", root, policy, candidate, metadata)
+            self.assertEqual(matched, inventory)
+            self.assertEqual(problems, ["platform inventory changed"])
+            rows = (root / "app-platform-candidate.tsv").read_text().splitlines()
+            self.assertTrue(rows[1].endswith("\tDebian main"))
+            self.assertTrue(rows[2].endswith("\t"))
+
+    def test_native_notice_fingerprint_tracks_paths_and_bytes_not_tar_order(self):
+        with TemporaryDirectory() as directory:
+            archive = Path(directory) / "notices.tar"
+
+            def notices(entries):
+                with tarfile.open(archive, "w") as tar:
+                    for name, data in entries:
+                        member = tarfile.TarInfo(name)
+                        member.size = len(data)
+                        tar.addfile(member, io.BytesIO(data))
+                return verify_notices(archive, {})
+
+            entries = [("usr/share/doc/a/copyright", b"a"), ("usr/share/doc/b/copyright", b"b")]
+            baseline = notices(entries)
+            self.assertEqual(baseline, notices(reversed(entries)))
+            self.assertNotEqual(baseline, notices(entries[:1]))
+            self.assertNotEqual(baseline, notices([entries[0], (entries[1][0], b"changed")]))
+            with self.assertRaisesRegex(ValueError, "invalid required notice"):
+                notices(entries + entries[:1])
+
+    def test_gosu_builder_digest_requires_identical_executable(self):
+        recipe = (
+            f"FROM golang:1.27.5-trixie@sha256:{'a' * 64} AS gosu-builder\n"
+            f"FROM postgres:19.0-trixie@sha256:{'b' * 64}\n"
+            "COPY --from=gosu-builder /out/gosu /usr/local/bin/gosu\n"
+        ).encode()
+        digest, refs = platform_recipe("db", recipe)
+        updated, pins = platform_recipe("db", recipe.replace(b"a" * 64, b"c" * 64))
+        self.assertEqual(digest, updated)
+        self.assertNotEqual(refs["builder"], pins["builder"])
+        self.assertEqual(refs["base"], pins["base"])
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "db-gosu.sha256"
+            reviewed = {"sha256": "a" * 64}
+            with self.assertRaises(FileNotFoundError):
+                review_gosu(root, reviewed)
+            for letter in ("a", "b"):
+                path.write_text(f"{letter * 64}  /usr/local/bin/gosu\n")
+                self.assertEqual(review_gosu(root, reviewed)["match"], letter == "a")
+            path.write_text(f"{'a' * 64}  /usr/local/bin/other\n")
+            with self.assertRaisesRegex(ValueError, "gosu executable"):
+                review_gosu(root, reviewed)
 
     def test_required_notice_is_present_and_unchanged(self):
         with TemporaryDirectory() as directory:

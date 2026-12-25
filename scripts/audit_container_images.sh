@@ -114,4 +114,16 @@ for service in app db; do
   rm -- "$root/images/$service.tar"
 done
 
+# Only changed, recognized final base pins need index metadata. The offline checker
+# verifies the raw index against the pin and independently selects Linux AMD64.
+python3 - <<'PYTHON' > "$root/tmp/changed-bases"
+from scripts.check_image_audit import changed_bases
+
+for service, reference in changed_bases():
+    print(service, reference)
+PYTHON
+while read -r service reference; do
+  docker buildx imagetools inspect --raw "$reference" > "$root/reports/$service-base-index.json"
+done < "$root/tmp/changed-bases"
+
 python3 scripts/check_image_audit.py "$root/reports" "$@"
