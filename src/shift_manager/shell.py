@@ -26,20 +26,31 @@ PUBLIC_ASSETS = {
     "shell.js": "text/javascript",
     "icon-192.png": "image/png",
     "icon-512.png": "image/png",
+    "licenses.txt": "text/plain; charset=utf-8",
 }
 
-REVISION_INPUTS = (*sorted(PUBLIC_ASSETS), "manifest.webmanifest", "worker.js")
+REVISION_INPUTS = (
+    *sorted(PUBLIC_ASSETS.keys() - {"licenses.txt"}),
+    "manifest.webmanifest",
+    "worker.js",
+)
+PROJECT_ROOT = ASSETS.parents[2]
+NOTICE = (PROJECT_ROOT / "NOTICE").read_bytes()
+REQUIRED_NOTICE = NOTICE.decode("utf-8").strip()
+LICENSE = (PROJECT_ROOT / "LICENSE.md").read_bytes()
 REVISION_TOKEN = b"__ASSET_REVISION__"
 
 
 def load_assets(directory=ASSETS):
-    return {name: (directory / name).read_bytes() for name in REVISION_INPUTS}
+    assets = {name: (directory / name).read_bytes() for name in REVISION_INPUTS}
+    assets["licenses.txt"] = LICENSE + b"\n" + NOTICE
+    return assets
 
 
 def asset_revision(assets):
     """Fingerprint exact packaged public assets and the worker/manifest templates."""
     digest = sha256()
-    for name in REVISION_INPUTS:
+    for name in sorted(assets):
         digest.update(name.encode("ascii") + b"\0")
         digest.update(sha256(assets[name]).digest())
     return digest.hexdigest()
@@ -205,14 +216,21 @@ def home(request):
 
 @require_safe
 def public_asset(request, name):
-    response = FileResponse(BytesIO(PACKAGED_ASSETS[name]), content_type=PUBLIC_ASSETS[name])
+    response = asset_response(PACKAGED_ASSETS[name], PUBLIC_ASSETS[name])
     response["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
 
 
 def revision_response(name, content_type):
     content = PACKAGED_ASSETS[name].replace(REVISION_TOKEN, ASSET_REVISION.encode("ascii"))
-    return FileResponse(BytesIO(content), content_type=content_type)
+    return asset_response(content, content_type)
+
+
+def asset_response(content, content_type):
+    response = FileResponse(BytesIO(content), content_type=content_type)
+    response["Link"] = f'<{ASSET_BASE}/licenses.txt>; rel="license"'
+    response["X-Required-Notice"] = REQUIRED_NOTICE
+    return response
 
 
 @require_safe
