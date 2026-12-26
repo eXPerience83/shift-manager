@@ -32,15 +32,23 @@ def load_python_inventory():
     )
 
 
-def reviewed_keys(policy, today):
+def reviewed_keys(policy, today, *, absent=None):
     approved = date.fromisoformat(policy["approved_on"])
     expires = date.fromisoformat(policy["expires_on"])
     if policy["scope"] != "private-synthetic-ci" or not 0 < (expires - approved).days <= 30:
         raise ValueError("Invalid private CI exception scope or duration")
     keys = set()
+    seen = set()
     for entry in policy["entries"]:
         if not entry["rationale"] or not entry["reference"]:
             raise ValueError("Missing individual exception rationale or reference")
+        programs = entry.get("requires_absent")
+        if "requires_absent" in entry and (
+            not isinstance(programs, list)
+            or not programs
+            or not all(program in {"sqlite3", "krb5kdc", "kadmind"} for program in programs)
+        ):
+            raise ValueError("Unknown or empty program absence condition")
         for match in entry["matches"]:
             key = (
                 match["service"],
@@ -49,10 +57,56 @@ def reviewed_keys(policy, today):
                 match["version"],
                 match["severity"],
             )
-            if key in keys or not all(key):
+            if key in seen or not all(key):
                 raise ValueError("Duplicate or incomplete exception")
-            keys.add(key)
-    return keys if approved <= today < expires else set()
+            seen.add(key)
+            if programs is None:
+                applies = today < expires
+            else:
+                applies = set(programs) <= (absent or {}).get(match["service"], set())
+            if applies and approved <= today:
+                keys.add(key)
+    return keys
+
+
+def private_exposure(reports, policy, service, report):
+    """Match the current synthetic test boundary and the exact scanned image."""
+    inputs = policy["exposure_inputs"]
+    if set(inputs) != {
+        ".github/workflows/containers.yml",
+        "docker/init-app-role.sql",
+        "tests/test_restore_rehearsal.py",
+    }:
+        raise ValueError("Incomplete synthetic CI exposure inputs")
+    for path, digest in inputs.items():
+        if hashlib.sha256((DOCS.parent / path).read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Synthetic CI exposure changed: {path}")
+    image = (reports / f"{service}-image.txt").read_text().split()
+    evidence = (reports / f"{service}-exposure.txt").read_text().splitlines()
+    if len(evidence) < 2 or evidence[-1] != "checked":
+        raise ValueError(f"{service}: incomplete exposure probe")
+    identity, layers = evidence[0].split(maxsplit=1)
+    if (
+        image[:2] != [identity, "linux/amd64"]
+        or not re.fullmatch(OCI_DIGEST, identity)
+        or json.loads(layers) != report["Metadata"]["DiffIDs"]
+        or report["ArtifactName"] != f"/images/{service}.tar"
+        or report["Metadata"]["ImageConfig"]["os"] != "linux"
+    ):
+        raise ValueError(f"{service}: mismatched private CI exposure evidence")
+    programs = {"sqlite3", "krb5kdc", "kadmind"}
+    present = set(evidence[1:-1])
+    if not present <= programs:
+        raise ValueError(f"{service}: unexpected exposure probe result")
+    # Cross-check the corresponding native inventory as well as executable paths.
+    packages = {
+        row[0] for row in read_platform_rows(reports / f"{service}-dpkg-sources.tsv", DPKG_FIELDS)
+    }
+    if "sqlite3" in packages:
+        present.add("sqlite3")
+    if packages & {"krb5-kdc", "krb5-admin-server"}:
+        present.update({"krb5kdc", "kadmind"})
+    return programs - present
 
 
 def classify(service, report, policy, keys):
@@ -661,7 +715,11 @@ def main(argv=None, *, today=None):
     args = parser.parse_args(argv)
     policy = json.loads(POLICY.read_text()) if args.private_ci else None
     today = today or datetime.now(UTC).date()
-    keys = reviewed_keys(policy, today) if policy is not None else set()
+    keys = set()
+    used = set()
+    conditional = (
+        {e["id"] for e in policy["entries"] if "requires_absent" in e} if policy else set()
+    )
     license_policy = json.loads(LICENSE_POLICY.read_text())
     accepted = []
     blocked = []
@@ -705,7 +763,20 @@ def main(argv=None, *, today=None):
         native = verify_notices(args.reports / f"{service}-copyrights.tar", required)
         if reviewed and native != reviewed["inventories"][service]["notices_sha256"]:
             content_blocked.append((service, "native notices changed", native))
+        if policy:
+            absent = {}
+            if "exposure_inputs" in policy or conditional:
+                absent[service] = private_exposure(args.reports, policy, service, report)
+                if not any(
+                    result.get("Class") == "os-pkgs"
+                    and result.get("Type") == "debian"
+                    and result.get("Vulnerabilities")
+                    for result in report["Results"]
+                ):
+                    raise ValueError(f"{service}: missing Debian vulnerability evidence")
+            keys.update(reviewed_keys(policy, today, absent=absent))
         counts, deferred, failures = classify(service, report, policy, keys)
+        used.update(deferred)
         print(f"{service}: {len(sbom['packages'])} SPDX package entries")
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
         accepted.extend(deferred)
@@ -722,7 +793,14 @@ def main(argv=None, *, today=None):
         license_deferred.extend(license_pending)
         license_blocked.extend(license_failures)
     for key in accepted:
-        print("DEFERRED PRIVATE CI ONLY:", *key)
+        if key[1] in conditional:
+            print("PROGRAM ABSENT IN PRIVATE CI:", *key)
+        else:
+            print("DEFERRED PRIVATE CI ONLY:", *key)
+    for key in sorted(keys - used):
+        print("UNUSED PRIVATE CI DECISION (review for removal):", *key)
+    if policy and today >= date.fromisoformat(policy["expires_on"]):
+        print("Temporary private CI decisions expired:", policy["expires_on"])
     for key in blocked:
         print("BLOCKING:", *key)
     for key in content_blocked:
@@ -733,7 +811,10 @@ def main(argv=None, *, today=None):
         print("LICENSE BLOCKING:", *key)
     strict_blocked = accepted or blocked or license_deferred or license_blocked or content_blocked
     print(f"Strict release status: {'BLOCKED' if strict_blocked else 'PASS'}")
-    print(f"Private CI deferred: {len(accepted)}; blocking: {len(blocked)}")
+    excluded = sum(key[1] in conditional for key in accepted)
+    print(
+        f"Private CI program absent: {excluded}; deferred: {len(accepted) - excluded}; blocking: {len(blocked)}"
+    )
     print(f"License deferred: {len(license_deferred)}; blocking: {len(license_blocked)}")
     print(f"Content and build blockers: {len(content_blocked)}")
     if blocked or license_blocked or content_blocked:

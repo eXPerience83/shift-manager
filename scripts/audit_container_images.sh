@@ -57,6 +57,34 @@ for service in app db; do
     image="$(docker inspect --format '{{.Image}}' "$container")"
   fi
   docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' "$image" > "$root/reports/$service-image.txt"
+  if [[ ${1:-} == --private-ci ]]; then
+    # Keep only the tested identity, isolation checks and the bounded probe result.
+    # Do not export container environment, credentials, mounts or application data.
+    docker inspect "$container" | python3 -c '
+import json, sys
+service, image = sys.argv[1:]
+item, = json.load(sys.stdin)
+host = item["HostConfig"]
+ports = host["PortBindings"]
+network = item["NetworkSettings"]["Networks"]
+if item["Image"] != image or host["Privileged"] or host["Devices"] or host["DeviceRequests"]:
+    raise SystemExit("Unexpected synthetic CI image or device access")
+if service == "db":
+    if ports or len(network) != 1 or item["Config"]["Cmd"] != ["postgres"]:
+        raise SystemExit("Unexpected PostgreSQL exposure")
+else:
+    if (ports != {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8000"}]}
+            or not host["ReadonlyRootfs"] or "ALL" not in host["CapDrop"]
+            or "SHIFT_MANAGER_RECOVERY_PROFILE=synthetic" not in item["Config"]["Env"]):
+        raise SystemExit("Unexpected app exposure")
+' "$service" "$image"
+    docker image inspect --format '{{.Id}} {{json .RootFS.Layers}}' "$image" > "$root/reports/$service-exposure.txt"
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 0:0 \
+      --entrypoint /usr/bin/find "$image" / -xdev \
+      \( -name krb5kdc -o -name kadmind -o -name sqlite3 \) ! -type d -printf '%f\n' \
+      >> "$root/reports/$service-exposure.txt"
+    printf 'checked\n' >> "$root/reports/$service-exposure.txt"
+  fi
   if [[ $service == app ]]; then
     # Verify the exact installed runtime against the same candidate and notice policy.
     docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \

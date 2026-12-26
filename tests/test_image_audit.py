@@ -23,6 +23,7 @@ from scripts.check_image_audit import (
     main,
     official_platform_inventory,
     platform_recipe,
+    private_exposure,
     review_gosu,
     review_platform,
     reviewed_keys,
@@ -117,6 +118,68 @@ class ImageAuditTests(unittest.TestCase):
         _, deferred, blocked = classify("db", self.report, self.policy, keys)
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
+
+    def test_conditional_decisions_require_the_named_programs_to_be_absent(self):
+        entry = self.policy["entries"][0]
+        entry["requires_absent"] = ["krb5kdc", "kadmind"]
+        for today in (date(2026, 12, 1), date(2026, 12, 30)):
+            for programs in (set(), {"krb5kdc"}, {"kadmind"}, {"krb5kdc", "kadmind"}):
+                with self.subTest(today=today, programs=programs):
+                    keys = reviewed_keys(self.policy, today, absent={"db": programs})
+                    _, accepted, blocked = classify("db", self.report, self.policy, keys)
+                    self.assertEqual(bool(accepted), len(programs) == 2)
+                    self.assertEqual(bool(blocked), len(programs) != 2)
+            self.assertFalse(
+                reviewed_keys(self.policy, today, absent={"app": {"krb5kdc", "kadmind"}})
+            )
+        for bad in (None, [], ["unknown"], "sqlite3"):
+            entry["requires_absent"] = bad
+            with self.assertRaises(ValueError):
+                reviewed_keys(self.policy, date(2026, 12, 1))
+
+    def test_absence_evidence_is_bound_to_the_image_and_exposure(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = json.loads(
+                (Path(__file__).parents[1] / "docs/private-ci-vulnerabilities.json").read_text()
+            )
+            for path in policy["exposure_inputs"]:
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"reviewed")
+                policy["exposure_inputs"][path] = hashlib.sha256(b"reviewed").hexdigest()
+            identity = "sha256:" + "f" * 64
+            layers = ["sha256:" + "a" * 64]
+            self.report["ArtifactName"] = "/images/db.tar"
+            self.report["Metadata"]["DiffIDs"] = layers
+            self.report["Metadata"]["ImageConfig"]["os"] = "linux"
+            (root / "db-image.txt").write_text(f"{identity} linux/amd64 []")
+            probe = root / "db-exposure.txt"
+            line = f"{identity} {json.dumps(layers)}\n"
+            inventory = root / "db-dpkg-sources.tsv"
+            inventory.write_text(
+                "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\n"
+                "libsqlite3-0\t1\tamd64\tsqlite3\t1\n"
+            )
+            with patch("scripts.check_image_audit.DOCS", root / "docs"):
+                for bad in (
+                    line,
+                    line + "unknown\nchecked\n",
+                    line.replace("f", "e") + "checked\n",
+                    line.replace("a" * 64, "b" * 64) + "checked\n",
+                ):
+                    probe.write_text(bad)
+                    with self.assertRaises(ValueError):
+                        private_exposure(root, policy, "db", self.report)
+                probe.write_text(line + "kadmind\nchecked\n")
+                self.assertEqual(
+                    private_exposure(root, policy, "db", self.report), {"sqlite3", "krb5kdc"}
+                )
+                inventory.write_text(inventory.read_text() + "sqlite3\t1\tamd64\tsqlite3\t1\n")
+                self.assertEqual(private_exposure(root, policy, "db", self.report), {"krb5kdc"})
+                (root / "docker/init-app-role.sql").write_text("changed")
+                with self.assertRaisesRegex(ValueError, "exposure changed"):
+                    private_exposure(root, policy, "db", self.report)
 
     def test_invalid_policy(self):
         self.policy["expires_on"] = "2027-01-30"
