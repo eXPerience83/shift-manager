@@ -2509,12 +2509,20 @@ async function smoke() {
     assert.equal(manifest.icons[1].src, `${assetBase}/icon-512.png`);
     assert.deepEqual(
       cachedUrls,
-      ["icon-192.png", "icon-512.png", "shell.css", "shell.js"].map(
+      ["icon-192.png", "icon-512.png", "licenses.txt", "shell.css", "shell.js"].map(
         (name) => new URL(`${assetBase}/${name}`, url.origin).href,
       ),
     );
     await context.setOffline(true);
     await assertOfflineQueue(page, queueUrl);
+    const license = await page.locator('a[rel="license"]').getAttribute("href");
+    assert.equal(license, `${assetBase}/licenses.txt`);
+    const terms = await page.goto(new URL(license, url.origin).href);
+    assert.equal(terms.status(), 200);
+    assert.deepEqual(
+      await terms.body(),
+      Buffer.concat([fs.readFileSync("LICENSE.md"), Buffer.from("\n"), fs.readFileSync("NOTICE")]),
+    );
     if (regression) console.log(`Queue regression passed (${regression}).`);
     console.log("Synthetic MFA, queue, authenticated offline recovery and logout smoke passed.");
   } finally {

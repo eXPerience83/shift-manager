@@ -1,6 +1,7 @@
 """Verify the shell's public routes and explicit cache boundary."""
 
 import json
+from pathlib import Path
 
 import pytest
 from django.test import Client
@@ -85,6 +86,37 @@ def test_manifest_icons_and_public_asset_allowlist():
     assert client.get(f"/assets/{'0' * 64}/shell.css").status_code == 404
 
 
+def test_browser_assets_include_the_packaged_license_and_required_notice():
+    client = Client()
+    root = Path(__file__).resolve().parents[1]
+    notice = (root / "NOTICE").read_bytes()
+    terms = (root / "LICENSE.md").read_bytes()
+    path = f"{pwa_shell.ASSET_BASE}/licenses.txt"
+    link = f'<a rel="license" href="{path}">'.encode()
+    assert link in client.get("/sign-in/", secure=True).content
+    worker = client.get("/service-worker.js")
+    script = b"".join(worker.streaming_content)
+    assert f'const licenses = "{path}";'.encode() in script
+    assert b'<a rel="license" href="${licenses}">' in script
+
+    for url in (
+        "/service-worker.js",
+        "/manifest.webmanifest",
+        *(f"{pwa_shell.ASSET_BASE}/{name}" for name in pwa_shell.PUBLIC_ASSETS),
+    ):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.headers["Link"] == f'<{path}>; rel="license"'
+        assert response.headers["X-Required-Notice"] == notice.decode().strip()
+        if url == path:
+            assert response.headers["Content-Type"] == "text/plain; charset=utf-8"
+            assert b"".join(response.streaming_content) == terms + b"\n" + notice
+        response.close()
+
+    assert client.get("/assets/old/licenses.txt").status_code == 404
+    assert client.get(f"{pwa_shell.ASSET_BASE}/NOTICE").status_code == 404
+
+
 def test_project_footer_preserves_version_attribution_and_repository(settings):
     response = Client().get("/sign-in/", secure=True)
     assert response.status_code == 200
@@ -141,6 +173,9 @@ def test_asset_revision_changes_with_each_packaged_input(tmp_path):
     original = pwa_shell.asset_revision(pwa_shell.load_assets(tmp_path))
     assert original == pwa_shell.ASSET_REVISION
     assert len(original) == 64
+    assets = pwa_shell.load_assets(tmp_path)
+    assets["licenses.txt"] += b"changed"
+    assert pwa_shell.asset_revision(assets) != original
     for name in pwa_shell.REVISION_INPUTS:
         path = tmp_path / name
         content = path.read_bytes()
