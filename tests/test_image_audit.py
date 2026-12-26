@@ -19,6 +19,7 @@ from scripts.check_image_audit import (
     classify,
     classify_licenses,
     fingerprint,
+    layer_programs,
     load_python_inventory,
     main,
     official_platform_inventory,
@@ -136,6 +137,32 @@ class ImageAuditTests(unittest.TestCase):
             entry["requires_absent"] = bad
             with self.assertRaises(ValueError):
                 reviewed_keys(self.policy, date(2026, 12, 1))
+
+    def test_private_probe_reads_inherited_layers_without_extracting(self):
+        def add(tar, name, data):
+            item = tarfile.TarInfo(name)
+            item.size = len(data)
+            tar.addfile(item, io.BytesIO(data))
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "image.tar"
+            with tarfile.open(path, "w") as archive:
+                add(archive, "manifest.json", b'[{"Layers":["base.tar","app.tar"]}]')
+                for name, file in (
+                    ("base.tar", "usr/sbin/krb5kdc"),
+                    ("app.tar", "usr/bin/sqlite3"),
+                ):
+                    layer = io.BytesIO()
+                    with tarfile.open(fileobj=layer, mode="w:gz") as tar:
+                        add(tar, file, b"example")
+                        add(tar, "usr/lib/other", b"unrelated")
+                    add(archive, name, layer.getvalue())
+            self.assertEqual(layer_programs(path), {"krb5kdc", "sqlite3"})
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            with tarfile.open(path, "w") as archive:
+                add(archive, "manifest.json", b'[{"Layers":["missing.tar"]}]')
+            with self.assertRaises(KeyError):
+                layer_programs(path)
 
     def test_absence_evidence_is_bound_to_the_image_and_exposure(self):
         with TemporaryDirectory() as directory:

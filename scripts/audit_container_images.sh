@@ -79,11 +79,6 @@ else:
         raise SystemExit("Unexpected app exposure")
 ' "$service" "$image"
     docker image inspect --format '{{.Id}} {{json .RootFS.Layers}}' "$image" > "$root/reports/$service-exposure.txt"
-    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 0:0 \
-      --entrypoint /usr/bin/find "$image" / -xdev \
-      \( -name krb5kdc -o -name kadmind -o -name sqlite3 \) ! -type d -printf '%f\n' \
-      >> "$root/reports/$service-exposure.txt"
-    printf 'checked\n' >> "$root/reports/$service-exposure.txt"
   fi
   if [[ $service == app ]]; then
     # Verify the exact installed runtime against the same candidate and notice policy.
@@ -136,6 +131,17 @@ else:
   (cd "$root/reports" && sha256sum "$service-copyrights.tar") > "$root/reports/$service-copyrights.sha256"
   docker image save -o "$root/images/$service.tar" "$image"
   (cd "$root/images" && sha256sum "$service.tar") > "$root/reports/$service-tar.sha256"
+  if [[ ${1:-} == --private-ci ]]; then
+    python3 - "$root/images/$service.tar" <<'PYTHON' >> "$root/reports/$service-exposure.txt"
+from pathlib import Path
+import sys
+from scripts.check_image_audit import layer_programs
+
+for name in sorted(layer_programs(Path(sys.argv[1]))):
+    print(name)
+print("checked")
+PYTHON
+  fi
   # Findings are collected in full before applying a separate blocking policy.
   scan --input "/images/$service.tar" --scanners vuln,license --format json --exit-code 0 > "$root/reports/$service-audit.json"
   scan --input "/images/$service.tar" --format spdx-json > "$root/reports/$service.spdx.json"

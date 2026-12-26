@@ -46,7 +46,7 @@ def reviewed_keys(policy, today, *, absent=None):
         if "requires_absent" in entry and (
             not isinstance(programs, list)
             or not programs
-            or not all(program in {"sqlite3", "krb5kdc", "kadmind"} for program in programs)
+            or not all(program in PROBED_PROGRAMS for program in programs)
         ):
             raise ValueError("Unknown or empty program absence condition")
         for match in entry["matches"]:
@@ -67,6 +67,25 @@ def reviewed_keys(policy, today, *, absent=None):
             if applies and approved <= today:
                 keys.add(key)
     return keys
+
+
+PROBED_PROGRAMS = {"sqlite3", "krb5kdc", "kadmind"}
+
+
+def layer_programs(path):
+    """Inspect only names in the existing Docker export, including inherited layers."""
+    present = set()
+    with tarfile.open(path, "r:") as archive:
+        (manifest,) = json.load(archive.extractfile("manifest.json"))
+        layers = manifest["Layers"]
+        if not layers or len(layers) != len(set(layers)):
+            raise ValueError("Missing or repeated image layers")
+        for layer in layers:
+            with tarfile.open(fileobj=archive.extractfile(layer), mode="r:*") as entries:
+                for item in entries:
+                    if not item.isdir() and Path(item.name).name in PROBED_PROGRAMS:
+                        present.add(Path(item.name).name)
+    return present
 
 
 def private_exposure(reports, policy, service, report):
@@ -94,9 +113,8 @@ def private_exposure(reports, policy, service, report):
         or report["Metadata"]["ImageConfig"]["os"] != "linux"
     ):
         raise ValueError(f"{service}: mismatched private CI exposure evidence")
-    programs = {"sqlite3", "krb5kdc", "kadmind"}
     present = set(evidence[1:-1])
-    if not present <= programs:
+    if not present <= PROBED_PROGRAMS:
         raise ValueError(f"{service}: unexpected exposure probe result")
     # Cross-check the corresponding native inventory as well as executable paths.
     packages = {
@@ -106,7 +124,7 @@ def private_exposure(reports, policy, service, report):
         present.add("sqlite3")
     if packages & {"krb5-kdc", "krb5-admin-server"}:
         present.update({"krb5kdc", "kadmind"})
-    return programs - present
+    return PROBED_PROGRAMS - present
 
 
 def classify(service, report, policy, keys):
