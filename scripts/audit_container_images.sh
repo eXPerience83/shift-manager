@@ -44,6 +44,19 @@ scan() {
 }
 
 git rev-parse HEAD > "$root/reports/source-commit.txt"
+if [[ ${1:-} == --private-ci ]]; then
+  # The PR checkout is the head, but the executed workflow can be from the merge ref.
+  workflow=.github/workflows/containers.yml
+  [[ "${GITHUB_WORKFLOW_REF:-}" == "eXPerience83/shift-manager/$workflow@"* ]]
+  [[ "${GITHUB_WORKFLOW_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
+  if ! git cat-file -e "$GITHUB_WORKFLOW_SHA:$workflow" 2>/dev/null; then
+    git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_WORKFLOW_SHA"
+  fi
+  git show "$GITHUB_WORKFLOW_SHA:$workflow" > "$root/tmp/workflow.yml"
+  cmp "$root/tmp/workflow.yml" "$workflow"
+  printf '%s %s\n' "$GITHUB_WORKFLOW_SHA" "$(sha256sum "$root/tmp/workflow.yml" | cut -d' ' -f1)" \
+    > "$root/reports/workflow-identity.txt"
+fi
 printf '%s\n' "$scanner" > "$root/reports/scanner.txt"
 cp "$root/cache/db/metadata.json" "$root/reports/vulnerability-db.json"
 

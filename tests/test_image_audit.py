@@ -175,6 +175,11 @@ class ImageAuditTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(b"reviewed")
                 policy["exposure_inputs"][path] = hashlib.sha256(b"reviewed").hexdigest()
+            workflow = root / "workflow-identity.txt"
+            digest = policy["exposure_inputs"][".github/workflows/containers.yml"]
+            workflow.write_text(f"{'d' * 40} {digest}\n")
+            self.report["Results"][0]["Packages"] = [{"Name": "libsqlite3-0"}]
+            self.report["Results"][0]["Vulnerabilities"] = []
             identity = "sha256:" + "f" * 64
             layers = ["sha256:" + "a" * 64]
             self.report["ArtifactName"] = "/images/db.tar"
@@ -204,6 +209,14 @@ class ImageAuditTests(unittest.TestCase):
                 )
                 inventory.write_text(inventory.read_text() + "sqlite3\t1\tamd64\tsqlite3\t1\n")
                 self.assertEqual(private_exposure(root, policy, "db", self.report), {"krb5kdc"})
+                self.report["Results"][0]["Packages"] = []
+                with self.assertRaisesRegex(ValueError, "missing Debian package coverage"):
+                    private_exposure(root, policy, "db", self.report)
+                self.report["Results"][0]["Packages"] = [{"Name": "libsqlite3-0"}]
+                workflow.write_text(f"{'d' * 40} {'0' * 64}\n")
+                with self.assertRaisesRegex(ValueError, "Executed workflow differs"):
+                    private_exposure(root, policy, "db", self.report)
+                workflow.write_text(f"{'d' * 40} {digest}\n")
                 (root / "docker/init-app-role.sql").write_text("changed")
                 with self.assertRaisesRegex(ValueError, "exposure changed"):
                     private_exposure(root, policy, "db", self.report)

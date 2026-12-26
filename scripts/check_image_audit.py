@@ -100,6 +100,20 @@ def private_exposure(reports, policy, service, report):
     for path, digest in inputs.items():
         if hashlib.sha256((DOCS.parent / path).read_bytes()).hexdigest() != digest:
             raise ValueError(f"Synthetic CI exposure changed: {path}")
+    revision, digest = (reports / "workflow-identity.txt").read_text().split()
+    if (
+        not re.fullmatch(r"[a-f0-9]{40}", revision)
+        or digest != inputs[".github/workflows/containers.yml"]
+    ):
+        raise ValueError("Executed workflow differs from reviewed synthetic CI")
+    if not any(
+        result.get("Class") == "os-pkgs"
+        and result.get("Type") == "debian"
+        and isinstance(result.get("Packages"), list)
+        and result["Packages"]
+        for result in report["Results"]
+    ):
+        raise ValueError(f"{service}: missing Debian package coverage")
     image = (reports / f"{service}-image.txt").read_text().split()
     evidence = (reports / f"{service}-exposure.txt").read_text().splitlines()
     if len(evidence) < 2 or evidence[-1] != "checked":
@@ -785,13 +799,6 @@ def main(argv=None, *, today=None):
             absent = {}
             if "exposure_inputs" in policy or conditional:
                 absent[service] = private_exposure(args.reports, policy, service, report)
-                if not any(
-                    result.get("Class") == "os-pkgs"
-                    and result.get("Type") == "debian"
-                    and result.get("Vulnerabilities")
-                    for result in report["Results"]
-                ):
-                    raise ValueError(f"{service}: missing Debian vulnerability evidence")
             keys.update(reviewed_keys(policy, today, absent=absent))
         counts, deferred, failures = classify(service, report, policy, keys)
         used.update(deferred)
