@@ -336,6 +336,12 @@ def review_base(service, reports, base, reference, metadata):
         if candidate["schemaVersion"] != 2 or not isinstance(candidate["layers"], list):
             raise ValueError(f"{service}: invalid AMD64 manifest")
         count = len(candidate["layers"])
+        # Match the reviewed successor only after authenticating the new index and manifest.
+        successor = base.get("successor")
+        if successor and index == successor["index"] and manifest == successor["amd64"]:
+            if count != successor["layers"]:
+                raise ValueError(f"{service}: successor layer count mismatch")
+            base = successor
     layers = inherited_layers(metadata, count)
     return {
         "amd64": manifest,

@@ -78,7 +78,13 @@
         "index": "sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d",
         "amd64": "sha256:fd698d23392d9b50163cb9b688dd99d3efeffbbfcc652804bbdf881ded8bb377",
         "layers": 4,
-        "diff_ids_sha256": "91b8a8399c7df74d39acbf8d3d1e122e2946d5c587ceab5c501b791f95cdf66d"
+        "diff_ids_sha256": "91b8a8399c7df74d39acbf8d3d1e122e2946d5c587ceab5c501b791f95cdf66d",
+        "successor": {
+          "index": "sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a",
+          "amd64": "sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20",
+          "layers": 4,
+          "diff_ids_sha256": "d908226e957c4cbcc246b78c6ce4843e22f2cdd7cd7db0cd311e8ee769db667d"
+        }
       },
       "db": {
         "index": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",

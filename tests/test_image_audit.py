@@ -756,10 +756,28 @@ class ImageAuditTests(unittest.TestCase):
                     self.assertEqual(bool(problems), manifest != entry["digest"])
                 delta = json.loads((root / "app-platform-delta.json").read_text())
                 self.assertEqual(delta["base"]["inherited_diff_ids"], metadata["DiffIDs"][:1])
+                base = policy["bases"]["app"]
+                base["successor"] = {
+                    "index": "sha256:" + pin.decode(),
+                    "amd64": manifest,
+                    "layers": 1,
+                    "diff_ids_sha256": fingerprint(metadata["DiffIDs"][:1]),
+                }
+                self.assertEqual(
+                    review_platform("app", root, policy, inventory, metadata), (inventory, [])
+                )
+                base["successor"]["layers"] = 2
+                with self.assertRaisesRegex(ValueError, "successor layer count"):
+                    review_platform("app", root, policy, inventory, metadata)
+                base["successor"]["layers"] = 1
+                base["successor"]["diff_ids_sha256"] = fingerprint(metadata["DiffIDs"][:2])
+                self.assertTrue(review_platform("app", root, policy, inventory, metadata)[1])
+                base["successor"]["diff_ids_sha256"] = fingerprint(metadata["DiffIDs"][:1])
                 candidate.write_bytes(b"{}")
                 with self.assertRaisesRegex(ValueError, "manifest digest"):
                     review_platform("app", root, policy, inventory, metadata)
                 candidate.write_bytes(raw)
+                del base["successor"]
                 path = root / "Dockerfile"
                 path.write_bytes(path.read_bytes().replace(b"3.15.3", b"3.15.4"))
                 policy["build_inputs"]["db"] = {
