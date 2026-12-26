@@ -1,7 +1,9 @@
 // The server substitutes the revision of the packaged public asset files.
 const prefix = "shift-manager-static-";
 const version = prefix + "__ASSET_REVISION__";
+const licenses = "/assets/__ASSET_REVISION__/licenses.txt";
 const assets = new Set([
+  licenses,
   "/assets/__ASSET_REVISION__/shell.css",
   "/assets/__ASSET_REVISION__/shell.js",
   "/assets/__ASSET_REVISION__/icon-192.png",
@@ -17,6 +19,7 @@ const offlinePage = `<!doctype html>
   <h1>Shift Manager</h1>
   <p>You are offline. Reconnect and reload Shift Manager.</p>
   <p lang="es">No tienes conexión. Conéctate y vuelve a cargar Shift Manager.</p>
+  <a rel="license" href="${licenses}">PolyForm Noncommercial 1.0.0 · NOTICE</a>
 </main>
 </html>`;
 
@@ -51,7 +54,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === "navigate") {
+  if (request.mode === "navigate" && url.pathname !== licenses) {
     event.respondWith(
       fetch(request, { cache: "no-store" }).catch(
         () =>
