@@ -44,6 +44,19 @@ scan() {
 }
 
 git rev-parse HEAD > "$root/reports/source-commit.txt"
+if [[ ${1:-} == --private-ci ]]; then
+  # The PR checkout is the head, but the executed workflow can be from the merge ref.
+  workflow=.github/workflows/containers.yml
+  [[ "${GITHUB_WORKFLOW_REF:-}" == "eXPerience83/shift-manager/$workflow@"* ]]
+  [[ "${GITHUB_WORKFLOW_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
+  if ! git cat-file -e "$GITHUB_WORKFLOW_SHA:$workflow" 2>/dev/null; then
+    git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_WORKFLOW_SHA"
+  fi
+  git show "$GITHUB_WORKFLOW_SHA:$workflow" > "$root/tmp/workflow.yml"
+  cmp "$root/tmp/workflow.yml" "$workflow"
+  printf '%s %s\n' "$GITHUB_WORKFLOW_SHA" "$(sha256sum "$root/tmp/workflow.yml" | cut -d' ' -f1)" \
+    > "$root/reports/workflow-identity.txt"
+fi
 printf '%s\n' "$scanner" > "$root/reports/scanner.txt"
 cp "$root/cache/db/metadata.json" "$root/reports/vulnerability-db.json"
 
@@ -57,6 +70,29 @@ for service in app db; do
     image="$(docker inspect --format '{{.Image}}' "$container")"
   fi
   docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' "$image" > "$root/reports/$service-image.txt"
+  if [[ ${1:-} == --private-ci ]]; then
+    # Keep only the tested identity, isolation checks and the bounded probe result.
+    # Do not export container environment, credentials, mounts or application data.
+    docker inspect "$container" | python3 -c '
+import json, sys
+service, image = sys.argv[1:]
+item, = json.load(sys.stdin)
+host = item["HostConfig"]
+ports = host["PortBindings"]
+network = item["NetworkSettings"]["Networks"]
+if item["Image"] != image or host["Privileged"] or host["Devices"] or host["DeviceRequests"]:
+    raise SystemExit("Unexpected synthetic CI image or device access")
+if service == "db":
+    if ports or len(network) != 1 or item["Config"]["Cmd"] != ["postgres"]:
+        raise SystemExit("Unexpected PostgreSQL exposure")
+else:
+    if (ports != {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8000"}]}
+            or not host["ReadonlyRootfs"] or "ALL" not in host["CapDrop"]
+            or "SHIFT_MANAGER_RECOVERY_PROFILE=synthetic" not in item["Config"]["Env"]):
+        raise SystemExit("Unexpected app exposure")
+' "$service" "$image"
+    docker image inspect --format '{{.Id}} {{json .RootFS.Layers}}' "$image" > "$root/reports/$service-exposure.txt"
+  fi
   if [[ $service == app ]]; then
     # Verify the exact installed runtime against the same candidate and notice policy.
     docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
@@ -108,6 +144,17 @@ for service in app db; do
   (cd "$root/reports" && sha256sum "$service-copyrights.tar") > "$root/reports/$service-copyrights.sha256"
   docker image save -o "$root/images/$service.tar" "$image"
   (cd "$root/images" && sha256sum "$service.tar") > "$root/reports/$service-tar.sha256"
+  if [[ ${1:-} == --private-ci ]]; then
+    python3 - "$root/images/$service.tar" <<'PYTHON' >> "$root/reports/$service-exposure.txt"
+from pathlib import Path
+import sys
+from scripts.check_image_audit import layer_programs
+
+for name in sorted(layer_programs(Path(sys.argv[1]))):
+    print(name)
+print("checked")
+PYTHON
+  fi
   # Findings are collected in full before applying a separate blocking policy.
   scan --input "/images/$service.tar" --scanners vuln,license --format json --exit-code 0 > "$root/reports/$service-audit.json"
   scan --input "/images/$service.tar" --format spdx-json > "$root/reports/$service.spdx.json"
