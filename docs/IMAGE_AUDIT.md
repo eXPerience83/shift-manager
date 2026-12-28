@@ -2,7 +2,7 @@
 
 The private CI scan reports findings for the tested App and DB separately. Each report includes a fingerprint of package, installed version, advisory, severity, patch and CISA KEV membership. Compare the private artifacts and job summaries across runs. A warning or summary alone cannot establish that the owner received a notification. Keep #171 current until delivery is verified.
 
-The strict audit for exact built image IDs still blocks HIGH and CRITICAL findings. Scanner errors, invalid coverage, exposure changes, content and license failures remain blocking in both modes. The D4 review on 29 December and its expiry at 00:00 UTC on 30 December 2026 remain in force. This change grants no distribution approval.
+The strict audit for exact built image IDs still blocks HIGH and CRITICAL findings. Scanner errors, invalid coverage, content and license failures remain blocking in both modes. Private CI also requires the reviewed exposure evidence. The D4 review on 29 December and its expiry at 00:00 UTC on 30 December 2026 remain in force. This change grants no distribution approval.
 
 Part of #9. Trivy 0.77.0 (Apache-2.0, exact upstream tag LICENSE reviewed) is an independently executed CI scanner, not a component of the application or database runtime. Official GHCR index pin: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36. The scoped Renovate regex manager owns scanner updates. The upload-artifact action v7.0.2 is pinned to its upstream commit; MIT license reviewed. No additional application service or dependency.
 
