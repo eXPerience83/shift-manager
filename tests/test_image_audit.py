@@ -159,6 +159,7 @@ class ImageAuditTests(unittest.TestCase):
             with patch.object(critical_admission, "read_comments", return_value=comment) as read:
                 self.assertTrue(review_critical(scope, findings, "42"))
                 for changed in (
+                    {"user": None},
                     {"user": {**comment["user"], "id": 0}},
                     {"updated_at": expiry},
                     {"issue_url": "other"},
