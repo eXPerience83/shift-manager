@@ -901,8 +901,11 @@ def main(argv=None, *, today=None):
             ):
                 raise ValueError("Invalid or incomplete CISA KEV catalog")
             known = ids
-        except OSError, KeyError, TypeError, ValueError:
-            print("::warning::CISA KEV coverage unavailable. Exploitation status is unknown.")
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            print(
+                f"::warning::CISA KEV coverage unavailable ({type(error).__name__}). "
+                "Exploitation status is unknown."
+            )
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
         if scope:

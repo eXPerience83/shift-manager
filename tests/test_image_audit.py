@@ -534,6 +534,35 @@ class ImageAuditTests(unittest.TestCase):
                             for path, content in original.items():
                                 path.write_text(content)
 
+                # The CLI must verify both identities even when no decision is needed.
+                images = ["sha256:" + digit * 64 for digit in "ab"]
+                (root / "source-commit.txt").write_text("c" * 40)
+                (root / "scanner.txt").write_text("trivy@sha256:" + "d" * 64)
+                for service, image in zip(("app", "db"), images, strict=True):
+                    layers = ["sha256:" + "f" * 64]
+                    (root / f"{service}-image.txt").write_text(f"{image} linux/amd64 []")
+                    (root / f"{service}-layers.txt").write_text(f"{image} {json.dumps(layers)}")
+                    path = root / f"{service}-audit.json"
+                    clean = json.loads(path.read_text())
+                    clean["Results"][0]["Vulnerabilities"] = []
+                    clean.update(
+                        SchemaVersion=2,
+                        ArtifactType="container_image",
+                        ArtifactName=f"/images/{service}.tar",
+                    )
+                    clean["Metadata"].update(ImageID="sha256:" + "e" * 64, DiffIDs=layers)
+                    clean["Metadata"]["ImageConfig"]["os"] = "linux"
+                    path.write_text(json.dumps(clean))
+                with redirect_stdout(io.StringIO()) as output:
+                    main([directory, "--built-images", *images])
+                self.assertIn("Strict release status: PASS", output.getvalue())
+                for mismatched in ([images[1], images[0]], [images[0], "sha256:" + "0" * 64]):
+                    with (
+                        redirect_stdout(io.StringIO()),
+                        self.assertRaisesRegex(ValueError, "exact built AMD64"),
+                    ):
+                        main([directory, "--built-images", *mismatched])
+
                 app_sbom_path = root / "app.spdx.json"
                 app_sbom = json.loads(app_sbom_path.read_text())
                 app_sbom["packages"] = [

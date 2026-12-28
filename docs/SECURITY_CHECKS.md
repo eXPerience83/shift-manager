@@ -2,6 +2,8 @@
 
 Scope: #10 / E04. This record describes the integrated public repository, not production admission, a new policy exception, or a release authorization.
 
+The proposed #285 policy retains all required check names and the ruleset. A green container or Python audit job would establish successful scanning and applicable independent controls. Review findings in the report before distribution. Existing enforcement remains in effect until the owner approves integration and validates the new checks.
+
 ## Integrated controls
 
 | Control | Scope and evidence |
