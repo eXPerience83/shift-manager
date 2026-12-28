@@ -25,6 +25,7 @@ from scripts.check_image_audit import (
     official_platform_inventory,
     platform_recipe,
     private_exposure,
+    private_findings,
     review_gosu,
     review_platform,
     reviewed_keys,
@@ -79,6 +80,30 @@ class ImageAuditTests(unittest.TestCase):
             ],
         }
         self.keys = reviewed_keys(self.policy, date(2026, 12, 1))
+
+    def test_private_summary_changes_with_patch_or_exploitation(self):
+        self.report.update(SchemaVersion=2, ArtifactType="container_image")
+        self.report["Metadata"]["ImageID"] = "sha256:" + "a" * 64
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary = root / "summary"
+            with patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(summary)):
+                fingerprints = []
+                for known, fixed in (
+                    (set(), ""),
+                    ({self.vuln["VulnerabilityID"]}, ""),
+                    (set(), "2"),
+                ):
+                    self.vuln["FixedVersion"] = fixed
+                    private_findings(root, "db", self.report, known)
+                    evidence = json.loads((root / "db-findings.json").read_text())
+                    fingerprints.append(evidence["fingerprint"])
+                self.assertEqual(len(set(fingerprints)), 3)
+                self.assertIn("known exploited=1", summary.read_text())
+                self.assertIn("patch available=1", summary.read_text())
+                self.report["Metadata"]["ImageID"] = "latest"
+                with self.assertRaises(ValueError):
+                    private_findings(root, "db", self.report, set())
 
     def test_exact_private_only(self):
         _, deferred, blocked = classify("db", self.report, self.policy, self.keys)
@@ -367,6 +392,10 @@ class ImageAuditTests(unittest.TestCase):
             ):
                 with redirect_stdout(io.StringIO()) as output:
                     main([directory, "--private-ci"], today=date(2026, 12, 1))
+                self.assertIn("Strict release status: BLOCKED", output.getvalue())
+                with redirect_stdout(io.StringIO()) as output:
+                    main([directory, "--private-ci"], today=date(2026, 12, 30))
+                self.assertIn("PUBLICATION BLOCKER:", output.getvalue())
                 self.assertIn("Strict release status: BLOCKED", output.getvalue())
                 with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as failure:
                     main([directory], today=date(2026, 12, 1))

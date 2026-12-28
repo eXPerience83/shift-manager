@@ -1,10 +1,11 @@
-"""Evaluate full Trivy reports; strict by default, bounded private CI exception."""
+"""Validate full Trivy reports and distinguish private CI findings from release admission."""
 
 import argparse
 import collections
 import csv
 import hashlib
 import json
+import os
 import re
 import sys
 import tarfile
@@ -161,9 +162,16 @@ def classify(service, report, policy, keys):
         if not isinstance(vulnerabilities, list):
             raise ValueError(f"{service}: malformed vulnerability list")
         for vuln in vulnerabilities:
+            if any(
+                not isinstance(vuln[name], str) or not vuln[name].strip()
+                for name in ("VulnerabilityID", "PkgName", "InstalledVersion")
+            ):
+                raise ValueError(f"{service}: malformed vulnerability identity")
             fixed = vuln.get("FixedVersion", "")
             if not isinstance(fixed, str):
                 raise ValueError(f"{service}: malformed fixed version")
+            if vuln.get("Status") == "fixed" and not fixed.strip():
+                raise ValueError(f"{service}: fixed vulnerability without a patch version")
             severity = vuln["Severity"]
             if severity not in {"UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"}:
                 raise ValueError(f"{service}: invalid vulnerability severity")
@@ -189,6 +197,51 @@ def classify(service, report, policy, keys):
             else:
                 blocked.append(key)
     return counts, accepted, blocked
+
+
+def private_findings(reports, service, report, known):
+    """Keep the exact private evidence and a stable fingerprint for comparison across runs."""
+    meta = report["Metadata"]
+    if (
+        report["SchemaVersion"] != 2
+        or report["ArtifactType"] != "container_image"
+        or not re.fullmatch(OCI_DIGEST, meta["ImageID"])
+    ):
+        raise ValueError(f"{service}: invalid scanner identity")
+    findings = sorted(
+        (
+            v["VulnerabilityID"],
+            v["PkgName"],
+            v["InstalledVersion"],
+            v["Severity"],
+            v.get("FixedVersion", ""),
+            v["VulnerabilityID"] in known,
+        )
+        for result in report["Results"]
+        for v in result.get("Vulnerabilities", [])
+    )
+    digest = fingerprint(findings)
+    evidence = {
+        "service": service,
+        "image": meta["ImageID"],
+        "fingerprint": digest,
+        "findings": findings,
+    }
+    (reports / f"{service}-findings.json").write_text(json.dumps(evidence, sort_keys=True))
+    high = sum(row[3] == "HIGH" for row in findings)
+    critical = sum(row[3] == "CRITICAL" for row in findings)
+    fixed = sum(bool(row[4]) for row in findings)
+    exploited = sum(row[5] for row in findings)
+    message = (
+        f"{service}: HIGH={high}, CRITICAL={critical}, "
+        f"patch available={fixed}, known exploited={exploited}. "
+        f"See private audit evidence ({digest})."
+    )
+    if findings:
+        print(f"::warning::{message}")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a", encoding="utf-8") as handle:
+            handle.write(f"- {message}\n")
 
 
 def validate_sbom(service, sbom):
@@ -760,6 +813,19 @@ def main(argv=None, *, today=None):
     content_blocked = []
     reviewed = license_policy.get("reviewed_platform", {})
     python_inventory = load_python_inventory()
+    known = None
+    if policy and "exposure_inputs" in policy:
+        catalog = json.loads((args.reports / "kev.json").read_text())
+        entries = catalog["vulnerabilities"]
+        known = {item["cveID"] for item in entries}
+        if (
+            not isinstance(entries, list)
+            or not known
+            or catalog["count"] != len(entries)
+            or len(known) != len(entries)
+            or not all(re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve) for cve in known)
+        ):
+            raise ValueError("Invalid or incomplete CISA KEV catalog")
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
@@ -801,6 +867,8 @@ def main(argv=None, *, today=None):
                 absent[service] = private_exposure(args.reports, policy, service, report)
             keys.update(reviewed_keys(policy, today, absent=absent))
         counts, deferred, failures = classify(service, report, policy, keys)
+        if known is not None:
+            private_findings(args.reports, service, report, known)
         used.update(deferred)
         print(f"{service}: {len(sbom['packages'])} SPDX package entries")
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
@@ -827,7 +895,7 @@ def main(argv=None, *, today=None):
     if policy and today >= date.fromisoformat(policy["expires_on"]):
         print("Temporary private CI decisions expired:", policy["expires_on"])
     for key in blocked:
-        print("BLOCKING:", *key)
+        print("PUBLICATION BLOCKER:" if args.private_ci else "BLOCKING:", *key)
     for key in content_blocked:
         print("CONTENT BLOCKING:", *key)
     for key in license_deferred:
@@ -842,7 +910,7 @@ def main(argv=None, *, today=None):
     )
     print(f"License deferred: {len(license_deferred)}; blocking: {len(license_blocked)}")
     print(f"Content and build blockers: {len(content_blocked)}")
-    if blocked or license_blocked or content_blocked:
+    if (blocked and not args.private_ci) or license_blocked or content_blocked:
         raise SystemExit(1)
 
 
