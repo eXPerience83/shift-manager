@@ -201,8 +201,7 @@ def classify(service, report, policy, keys):
     return counts, accepted, blocked
 
 
-def private_findings(reports, service, report, known):
-    """Keep the exact private evidence and a stable fingerprint for comparison across runs."""
+def scanner_identity(service, report):
     meta = report["Metadata"]
     if (
         report["SchemaVersion"] != 2
@@ -210,6 +209,12 @@ def private_findings(reports, service, report, known):
         or not re.fullmatch(OCI_DIGEST, meta["ImageID"])
     ):
         raise ValueError(f"{service}: invalid scanner identity")
+    return meta
+
+
+def private_findings(reports, service, report, known):
+    """Keep the exact private evidence and a stable fingerprint for comparison across runs."""
+    meta = scanner_identity(service, report)
     findings = sorted(
         (
             v["VulnerabilityID"],
@@ -217,7 +222,7 @@ def private_findings(reports, service, report, known):
             v["InstalledVersion"],
             v["Severity"],
             v.get("FixedVersion", ""),
-            v["VulnerabilityID"] in known,
+            v["VulnerabilityID"] in known if known is not None else None,
         )
         for result in report["Results"]
         for v in result.get("Vulnerabilities", [])
@@ -233,7 +238,7 @@ def private_findings(reports, service, report, known):
     high = sum(row[3] == "HIGH" for row in findings)
     critical = sum(row[3] == "CRITICAL" for row in findings)
     fixed = sum(bool(row[4]) for row in findings)
-    exploited = sum(row[5] for row in findings)
+    exploited = sum(row[5] for row in findings) if known is not None else "unavailable"
     message = (
         f"{service}: HIGH={high}, CRITICAL={critical}, "
         f"patch available={fixed}, known exploited={exploited}. "
@@ -795,25 +800,46 @@ def classify_licenses(
     return deferred, blocked
 
 
-def review_critical(reports, images, findings, comment_id):
-    """Bind the owner decision to the inspected pair and the exact critical findings."""
-    for service, image in zip(("app", "db"), images, strict=True):
-        identity = (reports / f"{service}-image.txt").read_text().split()
-        if not re.fullmatch(OCI_DIGEST, image) or identity[:2] != [image, "linux/amd64"]:
-            raise ValueError(f"{service}: expected the exact built AMD64 image")
+def built_identity(reports, service, image, report):
+    """Trivy scans a saved tar. Its image ID can differ from Docker's local ID."""
+    meta = scanner_identity(service, report)
+    identity = (reports / f"{service}-image.txt").read_text().split()
+    recorded, layers = (reports / f"{service}-layers.txt").read_text().split(maxsplit=1)
+    diff_ids = json.loads(layers)
+    if (
+        not re.fullmatch(OCI_DIGEST, image)
+        or identity[:2] != [image, "linux/amd64"]
+        or recorded != image
+        or not isinstance(diff_ids, list)
+        or not diff_ids
+        or not all(re.fullmatch(OCI_DIGEST, digest) for digest in diff_ids)
+        or diff_ids != meta["DiffIDs"]
+        or report["ArtifactName"] != f"/images/{service}.tar"
+        or meta["ImageConfig"]["os"] != "linux"
+        or meta["ImageConfig"]["architecture"] != "amd64"
+    ):
+        raise ValueError(f"{service}: expected the exact built AMD64 image and scanner report")
+
+
+def built_scope(reports, images):
     source = (reports / "source-commit.txt").read_text().strip()
     scanner = (reports / "scanner.txt").read_text().strip()
-    if not re.fullmatch("[0-9a-f]{40}", source) or not re.fullmatch(r".+@" + OCI_DIGEST, scanner):
+    if not re.fullmatch("[0-9a-f]{40}", source) or not re.fullmatch(
+        r".+@sha256:[0-9a-f]{64}", scanner
+    ):
         raise ValueError("Missing source or scanner identity")
-    repo = "eXPerience83/shift-manager"
-    scope = {
-        "repository": repo,
+    return {
+        "repository": "eXPerience83/shift-manager",
         "source": source,
         "scanner": scanner,
         "images": dict(zip(("app", "db"), images, strict=True)),
-        "critical": sorted(findings),
     }
-    digest = critical_admission.fingerprint(scope)
+
+
+def review_critical(scope, findings, comment_id):
+    """Bind the owner decision to the inspected pair and the exact critical findings."""
+    repo = scope["repository"]
+    digest = critical_admission.fingerprint({**scope, "critical": sorted(findings)})
     print(f"Critical decision fingerprint: {digest}")
     if not comment_id:
         return False
@@ -859,21 +885,28 @@ def main(argv=None, *, today=None):
     critical = []
     reviewed = license_policy.get("reviewed_platform", {})
     python_inventory = load_python_inventory()
+    scope = built_scope(args.reports, args.built_images) if args.built_images else None
     known = None
     if policy and "exposure_inputs" in policy:
-        catalog = json.loads((args.reports / "kev.json").read_text())
-        entries = catalog["vulnerabilities"]
-        known = {item["cveID"] for item in entries}
-        if (
-            not isinstance(entries, list)
-            or not known
-            or catalog["count"] != len(entries)
-            or len(known) != len(entries)
-            or not all(re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve) for cve in known)
-        ):
-            raise ValueError("Invalid or incomplete CISA KEV catalog")
+        try:
+            catalog = json.loads((args.reports / "kev.json").read_text())
+            entries = catalog["vulnerabilities"]
+            ids = {item["cveID"] for item in entries}
+            if (
+                not isinstance(entries, list)
+                or not ids
+                or catalog["count"] != len(entries)
+                or len(ids) != len(entries)
+                or not all(re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve) for cve in ids)
+            ):
+                raise ValueError("Invalid or incomplete CISA KEV catalog")
+            known = ids
+        except OSError, KeyError, TypeError, ValueError:
+            print("::warning::CISA KEV coverage unavailable. Exploitation status is unknown.")
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
+        if scope:
+            built_identity(args.reports, service, scope["images"][service], report)
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
@@ -913,7 +946,7 @@ def main(argv=None, *, today=None):
                 absent[service] = private_exposure(args.reports, policy, service, report)
             keys.update(reviewed_keys(policy, today, absent=absent))
         counts, deferred, failures = classify(service, report, policy, keys)
-        if known is not None:
+        if policy and "exposure_inputs" in policy:
             private_findings(args.reports, service, report, known)
         used.update(deferred)
         print(f"{service}: {len(sbom['packages'])} SPDX package entries")
@@ -953,9 +986,7 @@ def main(argv=None, *, today=None):
         print("UNUSED PRIVATE CI DECISION (review for removal):", *key)
     if policy and today >= date.fromisoformat(policy["expires_on"]):
         print("Temporary private CI decisions expired:", policy["expires_on"])
-    if critical and review_critical(
-        args.reports, args.built_images, critical, args.critical_decision
-    ):
+    if critical and review_critical(scope, critical, args.critical_decision):
         for key in blocked:
             if key[-1] == "CRITICAL":
                 print("EXPLICIT CRITICAL DECISION:", *key)

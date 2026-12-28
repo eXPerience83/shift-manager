@@ -1,5 +1,7 @@
 # Image audit and SBOM (private test)
 
+Use a fresh private `RUNNER_TEMP` for every audit. Each run owns its report directory. The strict built-image check compares both inspected IDs and their layer sequences with the saved image reports even when there are no critical findings. If the advisory enrichment feed is unavailable, the private scan still reports all findings and marks exploitation status unknown. The strict audit still blocks distribution for unaccepted findings.
+
 The private CI scan reports findings for the tested App and DB separately. Each report includes a fingerprint of package, installed version, advisory, severity, patch and CISA KEV membership. Compare the private artifacts and job summaries across runs. A warning or summary alone cannot establish that the owner received a notification. Keep #171 current until delivery is verified.
 
 The strict audit for exact built image IDs blocks HIGH and CRITICAL findings by default. Scanner errors, invalid coverage, content and license failures remain blocking in both modes. Private CI also requires the reviewed exposure evidence. The D4 review on 29 December and its expiry at 00:00 UTC on 30 December 2026 remain in force. This change grants no distribution approval.

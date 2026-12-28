@@ -16,6 +16,8 @@ from scripts import critical_admission
 from scripts.check_image_audit import (
     amd64_manifest,
     app_license_evidence,
+    built_identity,
+    built_scope,
     changed_bases,
     classify,
     classify_licenses,
@@ -113,11 +115,35 @@ class ImageAuditTests(unittest.TestCase):
             images = ["sha256:" + digit * 64 for digit in "ab"]
             for service, image in zip(("app", "db"), images, strict=True):
                 (reports / f"{service}-image.txt").write_text(f"{image} linux/amd64 []")
+                layers = ["sha256:" + "f" * 64]
+                (reports / f"{service}-layers.txt").write_text(f"{image} {json.dumps(layers)}")
+                report = {
+                    "SchemaVersion": 2,
+                    "ArtifactType": "container_image",
+                    "ArtifactName": f"/images/{service}.tar",
+                    "Metadata": {
+                        "ImageID": "sha256:" + "e" * 64,
+                        "DiffIDs": layers,
+                        "ImageConfig": {"os": "linux", "architecture": "amd64"},
+                    },
+                }
+                built_identity(reports, service, image, report)
+                for bad in (
+                    dict(report, SchemaVersion=999),
+                    dict(report, ArtifactType="filesystem"),
+                    dict(report, Metadata={**report["Metadata"], "ImageID": "latest"}),
+                    dict(report, Metadata={**report["Metadata"], "DiffIDs": []}),
+                ):
+                    with self.assertRaises(ValueError):
+                        built_identity(reports, service, image, bad)
+                with self.assertRaises(ValueError):
+                    built_identity(reports, service, "other", report)
             (reports / "source-commit.txt").write_text("c" * 40)
             (reports / "scanner.txt").write_text("trivy@sha256:" + "d" * 64)
+            scope = built_scope(reports, images)
             findings = [("db", "CVE-2099-1234", "fixture", "1", "")]
             with redirect_stdout(io.StringIO()) as output:
-                self.assertFalse(review_critical(reports, images, findings, None))
+                self.assertFalse(review_critical(scope, findings, None))
             digest = output.getvalue().split()[-1]
             now = datetime.now(UTC)
             expiry = (now + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -131,7 +157,7 @@ class ImageAuditTests(unittest.TestCase):
                 "body": f"Accept CRITICAL {digest} until {expiry} because synthetic test",
             }
             with patch.object(critical_admission, "read_comments", return_value=comment) as read:
-                self.assertTrue(review_critical(reports, images, findings, "42"))
+                self.assertTrue(review_critical(scope, findings, "42"))
                 for changed in (
                     {"user": {**comment["user"], "id": 0}},
                     {"updated_at": expiry},
@@ -140,12 +166,12 @@ class ImageAuditTests(unittest.TestCase):
                 ):
                     read.return_value = {**comment, **changed}
                     with self.assertRaises(ValueError):
-                        review_critical(reports, images, findings, "42")
+                        review_critical(scope, findings, "42")
                 read.return_value = comment
                 with self.assertRaises(ValueError):
-                    review_critical(reports, images, [(*findings[0][:-1], "2")], "42")
+                    review_critical(scope, [(*findings[0][:-1], "2")], "42")
                 with self.assertRaises(ValueError):
-                    review_critical(reports, images[::-1], findings, "42")
+                    review_critical(built_scope(reports, images[::-1]), findings, "42")
         for args in (
             ["--private-ci", "--critical-decision", "42"],
             ["--private-ci", "--built-images", *images],
@@ -153,6 +179,17 @@ class ImageAuditTests(unittest.TestCase):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failure:
                 main([directory, *args])
             self.assertEqual(failure.exception.code, 2)
+
+    def test_kev_outage_keeps_findings_with_unknown_exploitation(self):
+        self.report.update(SchemaVersion=2, ArtifactType="container_image")
+        self.report["Metadata"]["ImageID"] = "sha256:" + "a" * 64
+        with TemporaryDirectory() as directory, redirect_stdout(io.StringIO()) as output:
+            root = Path(directory)
+            private_findings(root, "db", self.report, None)
+            self.assertIn("known exploited=unavailable", output.getvalue())
+            self.assertIsNone(
+                json.loads((root / "db-findings.json").read_text())["findings"][0][-1]
+            )
 
     def test_exact_private_only(self):
         _, deferred, blocked = classify("db", self.report, self.policy, self.keys)

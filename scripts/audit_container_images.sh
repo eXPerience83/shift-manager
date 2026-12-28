@@ -23,7 +23,9 @@ readonly scanner="ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e
 readonly root="${RUNNER_TEMP:?}/shift-container-audit"
 repo_root="$(git rev-parse --show-toplevel)"
 readonly repo_root
-mkdir -p "$root/images" "$root/cache" "$root/reports" "$root/tmp"
+# One invocation owns these reports. Reuse requires a fresh private RUNNER_TEMP.
+mkdir -m 700 "$root"
+mkdir "$root/images" "$root/cache" "$root/reports" "$root/tmp"
 trap 'rm -rf -- "$root/images" "$root/cache" "$root/tmp"' EXIT
 # License categories in Trivy 0.76 are config-file-only.
 printf '%s\n' 'license:' '  permissive:' '    - MIT-0' > "$root/trivy.yaml"
@@ -47,9 +49,12 @@ scan() {
 
 git rev-parse HEAD > "$root/reports/source-commit.txt"
 if [[ ${1:-} == --private-ci ]]; then
-  curl --disable --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 10485760 \
+  if ! curl --disable --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 10485760 \
     https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json \
-    -o "$root/reports/kev.json"
+    -o "$root/reports/kev.json"; then
+    printf '%s\n' '::warning::CISA KEV unavailable. Image scanning and the strict result remain required.'
+    rm -f -- "$root/reports/kev.json"
+  fi
   # The PR checkout is the head, but the executed workflow can be from the merge ref.
   workflow=.github/workflows/containers.yml
   [[ "${GITHUB_WORKFLOW_REF:-}" == "eXPerience83/shift-manager/$workflow@"* ]]
@@ -76,6 +81,9 @@ for service in app db; do
   fi
   docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' "$image" > "$root/reports/$service-image.txt"
   [[ "$(cut -d' ' -f1 "$root/reports/$service-image.txt")" == "$image" ]]
+  if [[ -n $app_image ]]; then
+    docker image inspect --format '{{.Id}} {{json .RootFS.Layers}}' "$image" > "$root/reports/$service-layers.txt"
+  fi
   if [[ ${1:-} == --private-ci ]]; then
     # Keep only the tested identity, isolation checks and the bounded probe result.
     # Do not export container environment, credentials, mounts or application data.
