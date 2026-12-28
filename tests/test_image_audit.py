@@ -7,11 +7,12 @@ import json
 import tarfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from scripts import critical_admission
 from scripts.check_image_audit import (
     amd64_manifest,
     app_license_evidence,
@@ -26,6 +27,7 @@ from scripts.check_image_audit import (
     platform_recipe,
     private_exposure,
     private_findings,
+    review_critical,
     review_gosu,
     review_platform,
     reviewed_keys,
@@ -104,6 +106,53 @@ class ImageAuditTests(unittest.TestCase):
                 self.report["Metadata"]["ImageID"] = "latest"
                 with self.assertRaises(ValueError):
                     private_findings(root, "db", self.report, set())
+
+    def test_owner_decision_for_exact_built_images(self):
+        with TemporaryDirectory() as directory:
+            reports = Path(directory)
+            images = ["sha256:" + digit * 64 for digit in "ab"]
+            for service, image in zip(("app", "db"), images, strict=True):
+                (reports / f"{service}-image.txt").write_text(f"{image} linux/amd64 []")
+            (reports / "source-commit.txt").write_text("c" * 40)
+            (reports / "scanner.txt").write_text("trivy@sha256:" + "d" * 64)
+            findings = [("db", "CVE-2099-1234", "fixture", "1", "")]
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertFalse(review_critical(reports, images, findings, None))
+            digest = output.getvalue().split()[-1]
+            now = datetime.now(UTC)
+            expiry = (now + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            comment = {
+                "id": 42,
+                "user": {"id": 16572400, "login": "eXPerience83", "type": "User"},
+                "author_association": "OWNER",
+                "created_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+                "issue_url": "https://api.github.com/repos/eXPerience83/shift-manager/issues/171",
+                "body": f"Accept CRITICAL {digest} until {expiry} because synthetic test",
+            }
+            with patch.object(critical_admission, "read_comments", return_value=comment) as read:
+                self.assertTrue(review_critical(reports, images, findings, "42"))
+                for changed in (
+                    {"user": {**comment["user"], "id": 0}},
+                    {"updated_at": expiry},
+                    {"issue_url": "other"},
+                    {"body": comment["body"].replace(expiry, "2000-01-01T00:00:00Z")},
+                ):
+                    read.return_value = {**comment, **changed}
+                    with self.assertRaises(ValueError):
+                        review_critical(reports, images, findings, "42")
+                read.return_value = comment
+                with self.assertRaises(ValueError):
+                    review_critical(reports, images, [(*findings[0][:-1], "2")], "42")
+                with self.assertRaises(ValueError):
+                    review_critical(reports, images[::-1], findings, "42")
+        for args in (
+            ["--private-ci", "--critical-decision", "42"],
+            ["--private-ci", "--built-images", *images],
+        ):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failure:
+                main([directory, *args])
+            self.assertEqual(failure.exception.code, 2)
 
     def test_exact_private_only(self):
         _, deferred, blocked = classify("db", self.report, self.policy, self.keys)

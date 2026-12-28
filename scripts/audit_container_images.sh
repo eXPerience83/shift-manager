@@ -5,13 +5,15 @@ set -euo pipefail
 app_image=''
 db_image=''
 if [[ ${1:-} == --built-images ]]; then
-  if [[ $# != 3 || ! $2 =~ ^sha256:[0-9a-f]{64}$ || ! $3 =~ ^sha256:[0-9a-f]{64}$ ]]; then
-    printf '%s\n' 'Usage: audit_container_images.sh --built-images APP_IMAGE_ID DB_IMAGE_ID' >&2
+  if [[ ( $# != 3 && $# != 5 ) || ! $2 =~ ^sha256:[0-9a-f]{64}$ || ! $3 =~ ^sha256:[0-9a-f]{64}$ ||
+        ( $# == 5 && ( $4 != --critical-decision || ! $5 =~ ^[1-9][0-9]*$ ) ) ]]; then
+    printf '%s\n' 'Usage: audit_container_images.sh --built-images APP_IMAGE_ID DB_IMAGE_ID [--critical-decision COMMENT_ID]' >&2
     exit 2
   fi
   app_image=$2
   db_image=$3
   shift 3
+  set -- --built-images "$app_image" "$db_image" "$@"
 elif [[ $# != 0 && ( $# != 1 || $1 != --private-ci ) ]]; then
   printf '%s\n' 'Expected --private-ci or --built-images APP_IMAGE_ID DB_IMAGE_ID.' >&2
   exit 2

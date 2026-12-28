@@ -15,8 +15,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 if __package__:
+    from . import critical_admission
     from .check_dependency_licenses import candidate_inventory
 else:
+    import critical_admission
     from check_dependency_licenses import candidate_inventory
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -793,11 +795,54 @@ def classify_licenses(
     return deferred, blocked
 
 
+def review_critical(reports, images, findings, comment_id):
+    """Bind the owner decision to the inspected pair and the exact critical findings."""
+    for service, image in zip(("app", "db"), images, strict=True):
+        identity = (reports / f"{service}-image.txt").read_text().split()
+        if not re.fullmatch(OCI_DIGEST, image) or identity[:2] != [image, "linux/amd64"]:
+            raise ValueError(f"{service}: expected the exact built AMD64 image")
+    source = (reports / "source-commit.txt").read_text().strip()
+    scanner = (reports / "scanner.txt").read_text().strip()
+    if not re.fullmatch("[0-9a-f]{40}", source) or not re.fullmatch(r".+@" + OCI_DIGEST, scanner):
+        raise ValueError("Missing source or scanner identity")
+    repo = "eXPerience83/shift-manager"
+    scope = {
+        "repository": repo,
+        "source": source,
+        "scanner": scanner,
+        "images": dict(zip(("app", "db"), images, strict=True)),
+        "critical": sorted(findings),
+    }
+    digest = critical_admission.fingerprint(scope)
+    print(f"Critical decision fingerprint: {digest}")
+    if not comment_id:
+        return False
+    comment = critical_admission.read_comments(repo, f"comments/{comment_id}")
+    if (
+        comment["id"] != int(comment_id)
+        or comment["issue_url"] != f"https://api.github.com/repos/{repo}/issues/171"
+    ):
+        raise ValueError("Expected the original decision on issue #171")
+    expires = critical_admission.decision(comment, digest, datetime.now(UTC))
+    print(
+        f"Owner decision {comment_id} verified until {expires.isoformat()} for the exact built pair"
+    )
+    return True
+
+
 def main(argv=None, *, today=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path)
     parser.add_argument("--private-ci", action="store_true")
+    parser.add_argument("--built-images", nargs=2)
+    parser.add_argument("--critical-decision")
     args = parser.parse_args(argv)
+    if args.private_ci and args.built_images:
+        parser.error("Private CI and exact built image admission are separate")
+    if args.critical_decision is not None and (
+        not args.built_images or not re.fullmatch("[1-9][0-9]*", args.critical_decision)
+    ):
+        parser.error("An explicit comment ID requires --built-images")
     policy = json.loads(POLICY.read_text()) if args.private_ci else None
     today = today or datetime.now(UTC).date()
     keys = set()
@@ -811,6 +856,7 @@ def main(argv=None, *, today=None):
     license_deferred = []
     license_blocked = []
     content_blocked = []
+    critical = []
     reviewed = license_policy.get("reviewed_platform", {})
     python_inventory = load_python_inventory()
     known = None
@@ -874,6 +920,19 @@ def main(argv=None, *, today=None):
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
         accepted.extend(deferred)
         blocked.extend(failures)
+        if args.built_images:
+            critical.extend(
+                (
+                    service,
+                    v["VulnerabilityID"],
+                    v["PkgName"],
+                    v["InstalledVersion"],
+                    v.get("FixedVersion", ""),
+                )
+                for result in report["Results"]
+                for v in result.get("Vulnerabilities", [])
+                if v["Severity"] == "CRITICAL"
+            )
         license_pending, license_failures = classify_licenses(
             service,
             report,
@@ -894,6 +953,13 @@ def main(argv=None, *, today=None):
         print("UNUSED PRIVATE CI DECISION (review for removal):", *key)
     if policy and today >= date.fromisoformat(policy["expires_on"]):
         print("Temporary private CI decisions expired:", policy["expires_on"])
+    if critical and review_critical(
+        args.reports, args.built_images, critical, args.critical_decision
+    ):
+        for key in blocked:
+            if key[-1] == "CRITICAL":
+                print("EXPLICIT CRITICAL DECISION:", *key)
+        blocked = [key for key in blocked if key[-1] != "CRITICAL"]
     for key in blocked:
         print("PUBLICATION BLOCKER:" if args.private_ci else "BLOCKING:", *key)
     for key in content_blocked:
