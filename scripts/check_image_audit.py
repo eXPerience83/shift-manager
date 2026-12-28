@@ -764,11 +764,57 @@ def classify_licenses(
     return deferred, blocked
 
 
+def license_changes(previous, current):
+    """Compare two local observations without using either as approval."""
+
+    def index(observation):
+        packages = {}
+        for item in observation["observations"]:
+            key = (item["name"].lower(), item["version"], item["purl"])
+            if key in packages:
+                raise ValueError("Duplicate license observation")
+            packages[key] = item
+        return packages
+
+    if previous["service"] != current["service"]:
+        raise ValueError("License comparison requires the same service")
+    before, after = index(previous), index(current)
+    changes = []
+    for key in sorted(before.keys() & after.keys()):
+        old, new = before[key], after[key]
+        fields = {
+            field: [old.get(field), new.get(field)]
+            for field in sorted(old.keys() | new.keys())
+            if field not in old or field not in new or old[field] != new[field]
+        }
+        if fields:
+            changes.append({"package": key, "fields": fields})
+    return {
+        "previous_image": previous["image_id"],
+        "previous_policy": previous["policy_sha256"],
+        "policy_changed": previous["policy_sha256"] != current["policy_sha256"],
+        "added": sorted(after.keys() - before.keys()),
+        "removed": sorted(before.keys() - after.keys()),
+        "changed": changes,
+        "native_notices_changed": previous["native_notices"] != current["native_notices"],
+        "required_notices_changed": previous["required_notices"] != current["required_notices"],
+        "private_deferrals_changed": previous["private_deferrals"] != current["private_deferrals"],
+        "blocking_changed": previous["blocking"] != current["blocking"],
+    }
+
+
 def main(argv=None, *, today=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path)
     parser.add_argument("--private-ci", action="store_true")
+    parser.add_argument(
+        "--compare-reports",
+        type=Path,
+        help="Compare with a previous local audit directory for review only",
+    )
     args = parser.parse_args(argv)
+    if args.compare_reports and args.compare_reports.resolve() == args.reports.resolve():
+        parser.error("Use separate previous and current audit directories")
     policy = json.loads(POLICY.read_text()) if args.private_ci else None
     today = today or datetime.now(UTC).date()
     keys = set()
@@ -844,6 +890,7 @@ def main(argv=None, *, today=None):
         baseline = reviewed["inventories"][service]["notices_sha256"] if reviewed else None
         license_delta = {
             "status": "UNREVIEWED_CANDIDATE",
+            "service": service,
             "image_id": report["Metadata"].get("ImageID"),
             "policy_sha256": fingerprint(license_policy),
             "native_notices": {
@@ -858,7 +905,13 @@ def main(argv=None, *, today=None):
             "private_deferrals": sorted(license_pending),
             "blocking": sorted(license_failures),
         }
-        (args.reports / f"{service}-license-delta.json").write_text(
+        report_name = f"{service}-license-delta.json"
+        if args.compare_reports:
+            prior = (args.compare_reports / report_name).read_bytes()
+            current = json.loads(json.dumps(license_delta))
+            license_delta["comparison"] = license_changes(json.loads(prior), current)
+            license_delta["comparison"]["previous_sha256"] = hashlib.sha256(prior).hexdigest()
+        (args.reports / report_name).write_text(
             json.dumps(license_delta, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         license_deferred.extend(license_pending)

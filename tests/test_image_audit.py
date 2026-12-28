@@ -20,6 +20,7 @@ from scripts.check_image_audit import (
     classify_licenses,
     fingerprint,
     layer_programs,
+    license_changes,
     load_python_inventory,
     main,
     official_platform_inventory,
@@ -947,6 +948,37 @@ class ImageAuditTests(unittest.TestCase):
             rows = (root / "app-platform-candidate.tsv").read_text().splitlines()
             self.assertTrue(rows[1].endswith("\tDebian main"))
             self.assertTrue(rows[2].endswith("\t"))
+
+    def test_compare_previous_observations_without_admission(self):
+        row = {"name": "demo", "version": "1", "purl": "pkg:pypi/demo@1", "declared": "MIT"}
+        old = {
+            "service": "app",
+            "image_id": "original",
+            "policy_sha256": "a" * 64,
+            "observations": [row, {**row, "name": "old"}],
+            "native_notices": {"observed": "old"},
+            "required_notices": {},
+            "private_deferrals": [],
+            "blocking": [],
+        }
+        new = {
+            **old,
+            "observations": [{**row, "declared": "GPL-3.0-only"}, {**row, "name": "new"}],
+            "native_notices": {"observed": "new"},
+            "blocking": [["app", "demo", "1", "unapproved license expression"]],
+        }
+        changes = license_changes(old, new)
+        self.assertEqual(changes["added"][0][0], "new")
+        self.assertEqual(changes["removed"][0][0], "old")
+        self.assertEqual(changes["changed"][0]["fields"], {"declared": ["MIT", "GPL-3.0-only"]})
+        self.assertTrue(changes["native_notices_changed"])
+        self.assertTrue(changes["blocking_changed"])
+        self.assertFalse(changes["policy_changed"])
+        self.assertEqual(license_changes(old, old)["changed"], [])
+        with self.assertRaisesRegex(ValueError, "same service"):
+            license_changes(old, {**new, "service": "db"})
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            license_changes(old, {**new, "observations": [row, row]})
 
     def test_records_changed_license_on_same_package_identity(self):
         report = {
