@@ -563,6 +563,22 @@ class ImageAuditTests(unittest.TestCase):
                     ):
                         main([directory, "--built-images", *mismatched])
 
+                db_report = root / "db-audit.json"
+                changed = json.loads(db_report.read_text())
+                changed["Results"][0]["Vulnerabilities"] = [dict(self.vuln, Severity="CRITICAL")]
+                db_report.write_text(json.dumps(changed))
+                with (
+                    patch.object(
+                        critical_admission, "read_comments", side_effect=ValueError("Expired")
+                    ),
+                    redirect_stdout(io.StringIO()) as output,
+                    self.assertRaises(SystemExit) as failure,
+                ):
+                    main([directory, "--built-images", *images, "--critical-decision", "42"])
+                self.assertEqual(failure.exception.code, 1)
+                self.assertIn("BLOCKING: db", output.getvalue())
+                self.assertIn("Strict release status: BLOCKED", output.getvalue())
+
                 app_sbom_path = root / "app.spdx.json"
                 app_sbom = json.loads(app_sbom_path.read_text())
                 app_sbom["packages"] = [

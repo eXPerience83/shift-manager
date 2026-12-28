@@ -4,6 +4,7 @@ import argparse
 import collections
 import csv
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -989,7 +990,16 @@ def main(argv=None, *, today=None):
         print("UNUSED PRIVATE CI DECISION (review for removal):", *key)
     if policy and today >= date.fromisoformat(policy["expires_on"]):
         print("Temporary private CI decisions expired:", policy["expires_on"])
-    if critical and review_critical(scope, critical, args.critical_decision):
+    approved = False
+    if critical:
+        try:
+            approved = review_critical(scope, critical, args.critical_decision)
+        except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException) as error:
+            print(
+                f"Critical decision unavailable or invalid ({type(error).__name__}). "
+                "All critical findings remain blocked."
+            )
+    if approved:
         for key in blocked:
             if key[-1] == "CRITICAL":
                 print("EXPLICIT CRITICAL DECISION:", *key)

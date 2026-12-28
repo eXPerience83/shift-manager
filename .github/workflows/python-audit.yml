@@ -79,9 +79,11 @@ jobs:
                   or summary["audited_packages"] != int(sys.argv[2])
                   or not isinstance(report["vulnerabilities"], list)
                   or summary["vulnerabilities"] != len(report["vulnerabilities"])
-                  or any(not item["id"] or not item["dependency"]["name"]
-                         or not item["dependency"]["version"]
+                  or any(not all(isinstance(value, str) and value.strip()
+                                 for value in (item["id"], item["dependency"]["name"],
+                                               item["dependency"]["version"]))
                          or not isinstance(item["fix_versions"], list)
+                         or not all(isinstance(v, str) and v.strip() for v in item["fix_versions"])
                          for item in report["vulnerabilities"])
                   or not isinstance(report["adverse_statuses"], list)
                   or summary["adverse_statuses"] != len(report["adverse_statuses"])):
