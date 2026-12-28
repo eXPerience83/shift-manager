@@ -948,6 +948,43 @@ class ImageAuditTests(unittest.TestCase):
             self.assertTrue(rows[1].endswith("\tDebian main"))
             self.assertTrue(rows[2].endswith("\t"))
 
+    def test_records_changed_license_on_same_package_identity(self):
+        report = {
+            "Results": [
+                {
+                    "Class": "os-pkgs",
+                    "Packages": [
+                        {"Name": "demo", "Version": "1", "Identifier": {"PURL": "pkg:deb/demo@1"}}
+                    ],
+                },
+                {
+                    "Class": "license",
+                    "Target": "OS Packages",
+                    "Licenses": [{"PkgName": "demo", "Name": "MIT", "Category": "notice"}],
+                },
+            ]
+        }
+        package = {
+            "name": "demo",
+            "versionInfo": "1",
+            "licenseDeclared": "MIT",
+            "licenseConcluded": "MIT",
+            "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:deb/demo@1"}],
+        }
+        policy = {"allowed_expressions": ["MIT"]}
+        observed = []
+        _, failures = classify_licenses(
+            "app", report, {"packages": [package]}, policy, evidence=observed
+        )
+        self.assertFalse(failures)
+        self.assertEqual(observed[0]["scanner"], [("MIT", "notice")])
+        package["licenseDeclared"] = "GPL-3.0-only"
+        _, failures = classify_licenses(
+            "app", report, {"packages": [package]}, policy, evidence=observed
+        )
+        self.assertTrue(failures)
+        self.assertEqual(observed[-1]["declared"], "GPL-3.0-only")
+
     def test_native_notice_fingerprint_tracks_paths_and_bytes_not_tar_order(self):
         with TemporaryDirectory() as directory:
             archive = Path(directory) / "notices.tar"

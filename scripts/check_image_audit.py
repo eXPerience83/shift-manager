@@ -584,7 +584,15 @@ def app_license_evidence(python_inventory, site_packages, required):
 
 
 def classify_licenses(
-    service, report, sbom, policy, *, private_ci=False, approved_platform=None, app_exception=None
+    service,
+    report,
+    sbom,
+    policy,
+    *,
+    private_ci=False,
+    approved_platform=None,
+    app_exception=None,
+    evidence=None,
 ):
     """Check detected terms and inventory; unknown evidence is not permission."""
     allowed = set(policy["allowed_expressions"])
@@ -660,6 +668,22 @@ def classify_licenses(
             raise ValueError(f"{service}: duplicate SBOM package identity: {name}")
         seen.add(package_key)
         identity = (service, name, version or "missing-version")
+        if evidence is not None:
+            # A policy allowlist is not a previous per-package observation.
+            # Preserve the actual findings even for private-only deferrals.
+            evidence.append(
+                {
+                    "name": name,
+                    "version": version,
+                    "purl": purl,
+                    "declared": terms[0],
+                    "concluded": terms[1],
+                    "scanner": sorted(rows),
+                    "checksums": package.get("checksums", []),
+                    "reviewed_module_license": reviewed_modules.get(purl, {}).get("license"),
+                    "reviewed_platform_identity": package_key in approved_platform,
+                }
+            )
         if private_ci and package_key in platform and package_key in approved_platform:
             deferred.append((*identity, "platform distribution review pending"))
             continue
@@ -806,6 +830,7 @@ def main(argv=None, *, today=None):
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
         accepted.extend(deferred)
         blocked.extend(failures)
+        observations = []
         license_pending, license_failures = classify_licenses(
             service,
             report,
@@ -814,6 +839,27 @@ def main(argv=None, *, today=None):
             private_ci=args.private_ci,
             approved_platform=approved_platform,
             app_exception=app_exception,
+            evidence=observations,
+        )
+        baseline = reviewed["inventories"][service]["notices_sha256"] if reviewed else None
+        license_delta = {
+            "status": "UNREVIEWED_CANDIDATE",
+            "image_id": report["Metadata"].get("ImageID"),
+            "policy_sha256": fingerprint(license_policy),
+            "native_notices": {
+                "reviewed": baseline,
+                "observed": native,
+                "matches": baseline == native if baseline else None,
+            },
+            "required_notices": required,
+            "observations": sorted(
+                observations, key=lambda x: (x["name"], x["version"], x["purl"])
+            ),
+            "private_deferrals": sorted(license_pending),
+            "blocking": sorted(license_failures),
+        }
+        (args.reports / f"{service}-license-delta.json").write_text(
+            json.dumps(license_delta, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         license_deferred.extend(license_pending)
         license_blocked.extend(license_failures)
