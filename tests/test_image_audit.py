@@ -23,6 +23,7 @@ from scripts.check_image_audit import (
     license_changes,
     load_python_inventory,
     main,
+    native_source_evidence,
     official_platform_inventory,
     platform_recipe,
     private_exposure,
@@ -979,6 +980,40 @@ class ImageAuditTests(unittest.TestCase):
             license_changes(old, {**new, "service": "db"})
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             license_changes(old, {**new, "observations": [row, row]})
+
+    def test_source_links_and_notice_changes_with_same_package_version(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            header = "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version"
+            row = "demo\t1\tamd64\tdemo-src\t1"
+            (root / "app-dpkg-sources.tsv").write_text(f"{header}\n{row}\n")
+            full = root / "app-native-obligation-evidence.tsv"
+            fields = f"{header}\tbuilt_using\tstatic_built_using"
+            full.write_text(f"{fields}\n{row}\t\t\n")
+            before = native_source_evidence(root, "app")
+            full.write_text(f"{fields}\n{row}\t\tlibdemo (= 2)\n")
+            after = native_source_evidence(root, "app")
+            full.write_text(f"{fields}\n{row}1\t\t\n")
+            with self.assertRaisesRegex(ValueError, "inconsistent native source"):
+                native_source_evidence(root, "app")
+        base = {
+            "service": "app",
+            "image_id": "original",
+            "policy_sha256": "a" * 64,
+            "observations": [],
+            "native_notices": {},
+            "required_notices": {},
+            "private_deferrals": [],
+            "blocking": [],
+        }
+        old = {**base, "native_sources": before, "notice_hashes": {"usr/demo": "a"}}
+        new = {**base, "native_sources": after, "notice_hashes": {"usr/demo": "b"}}
+        changes = license_changes(old, new)["evidence_changes"]
+        self.assertEqual(
+            changes["native_sources"]["demo:amd64"][1]["static_built_using"], "libdemo (= 2)"
+        )
+        self.assertEqual(changes["notice_hashes"], {"usr/demo": ["a", "b"]})
+        self.assertIsNone(license_changes(base, new)["evidence_changes"]["native_sources"])
 
     def test_records_changed_license_on_same_package_identity(self):
         report = {

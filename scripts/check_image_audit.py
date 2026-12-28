@@ -318,17 +318,33 @@ DPKG_FIELDS = (
 )
 
 
-def read_platform_rows(path, fields):
+def read_platform_rows(path, fields, *, optional_tail=0):
     with path.open(encoding="utf-8", newline="") as stream:
         reader = csv.reader(stream, delimiter="\t")
         if tuple(next(reader, ())) != fields:
             raise ValueError(f"{path.name}: invalid inventory header")
         rows = [tuple(row) for row in reader]
-    if not rows or any(len(row) != len(fields) or not all(row) for row in rows):
+    if not rows or any(
+        len(row) != len(fields) or not all(row[: len(fields) - optional_tail]) for row in rows
+    ):
         raise ValueError(f"{path.name}: incomplete package inventory")
     if len({(row[0], row[2]) for row in rows}) != len(rows):
         raise ValueError(f"{path.name}: duplicate package identity")
     return set(rows)
+
+
+def native_source_evidence(reports, service):
+    """Keep the original dpkg source and linked-source fields alongside the SPDX observations."""
+    path = reports / f"{service}-native-obligation-evidence.tsv"
+    if not path.exists():
+        return None
+    fields = (*DPKG_FIELDS, "built_using", "static_built_using")
+    rows = read_platform_rows(path, fields, optional_tail=2)
+    if {row[:5] for row in rows} != read_platform_rows(
+        reports / f"{service}-dpkg-sources.tsv", DPKG_FIELDS
+    ):
+        raise ValueError(f"{service}: inconsistent native source evidence")
+    return {f"{row[0]}:{row[2]}": dict(zip(fields, row, strict=True)) for row in sorted(rows)}
 
 
 OCI_DIGEST = r"sha256:[0-9a-f]{64}"
@@ -549,7 +565,7 @@ def review_platform(service, reports, policy, scanner_inventory, metadata):
     return matched, problems
 
 
-def verify_notices(path, required):
+def verify_notices(path, required, *, evidence=None):
     native = {}
     with tarfile.open(path, "r:") as archive:
         remaining = required.copy()
@@ -570,6 +586,8 @@ def verify_notices(path, required):
                 raise ValueError(f"{path.name}: changed required notice {member.name}")
     if remaining:
         raise ValueError(f"{path.name}: missing required notices {sorted(remaining)}")
+    if evidence is not None:
+        evidence.update(native)
     return fingerprint(native)
 
 
@@ -789,6 +807,17 @@ def license_changes(previous, current):
         }
         if fields:
             changes.append({"package": key, "fields": fields})
+    # Older reports lack these observations. Missing evidence is unknown, not agreement.
+    details = {}
+    for field in ("native_sources", "notice_hashes"):
+        old, new = previous.get(field), current.get(field)
+        details[field] = None
+        if old is not None and new is not None:
+            details[field] = {
+                key: [old.get(key), new.get(key)]
+                for key in sorted(old.keys() | new.keys())
+                if old.get(key) != new.get(key)
+            }
     return {
         "previous_image": previous["image_id"],
         "previous_policy": previous["policy_sha256"],
@@ -796,6 +825,7 @@ def license_changes(previous, current):
         "added": sorted(after.keys() - before.keys()),
         "removed": sorted(before.keys() - after.keys()),
         "changed": changes,
+        "evidence_changes": details,
         "native_notices_changed": previous["native_notices"] != current["native_notices"],
         "required_notices_changed": previous["required_notices"] != current["required_notices"],
         "private_deferrals_changed": previous["private_deferrals"] != current["private_deferrals"],
@@ -862,7 +892,10 @@ def main(argv=None, *, today=None):
             (args.reports / "python-dependency-inventory.json").write_text(
                 json.dumps(python_inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8"
             )
-        native = verify_notices(args.reports / f"{service}-copyrights.tar", required)
+        notice_hashes = {}
+        native = verify_notices(
+            args.reports / f"{service}-copyrights.tar", required, evidence=notice_hashes
+        )
         if reviewed and native != reviewed["inventories"][service]["notices_sha256"]:
             content_blocked.append((service, "native notices changed", native))
         if policy:
@@ -899,6 +932,8 @@ def main(argv=None, *, today=None):
                 "matches": baseline == native if baseline else None,
             },
             "required_notices": required,
+            "notice_hashes": notice_hashes,
+            "native_sources": native_source_evidence(args.reports, service),
             "observations": sorted(
                 observations, key=lambda x: (x["name"], x["version"], x["purl"])
             ),
