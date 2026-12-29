@@ -90,7 +90,13 @@
         "index": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
         "amd64": "sha256:3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e",
         "layers": 12,
-        "diff_ids_sha256": "d9f32ce2f872ba30e5b422ed7295429d3b1dfb8e0ee6fa298c2c313c300d93f2"
+        "diff_ids_sha256": "d9f32ce2f872ba30e5b422ed7295429d3b1dfb8e0ee6fa298c2c313c300d93f2",
+        "successor": {
+          "index": "sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8",
+          "amd64": "sha256:d455254c50c665d80688ad9e17f061fcb1ce9c317a213ef8a3816022f10efd81",
+          "layers": 12,
+          "diff_ids_sha256": "5769736f12728421952d4d5964d40fb4d82272b15df795b2fb44a2223dc8f72f"
+        }
       }
     }
   },
