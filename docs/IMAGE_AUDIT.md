@@ -6,7 +6,14 @@ The private CI scan reports findings for the tested App and DB separately. Each 
 
 The development policy in #285 reports every HIGH and CRITICAL finding in private CI. The strict audit reports HIGH and blocks unresolved CRITICAL findings by default. Private CI still requires the reviewed exposure evidence. Scanner errors, invalid coverage, content and license failures remain blocking in both modes. The temporary D4 matches are historical evidence. The 29 December review and expiry at 00:00 UTC on 30 December 2026 remain recorded. Only verified program absences retain their conditional classification in private CI. Distribution requires separate approval.
 
-For an explicit decision, run `audit_container_images.sh --built-images APP_ID DB_ID` and review the private reports. The owner may record `Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>` in an original comment on #171. Keep the private reports and image IDs out of the public issue. Repeat the strict audit for the same pair with `--critical-decision COMMENT_ID` immediately before distribution. The fingerprint binds the source, scanner, both AMD64 image IDs and the exact critical findings including patch versions. A changed critical finding, edited comment or expiry requires a fresh decision. Evidence, content, licenses and separate distribution approval remain independent gates.
+From the repository root, set `app_id` and `db_id` to the inspected image IDs as in [the private audit procedure](TEST_DEPLOYMENT.md). Use a new private directory for each invocation.
+
+```bash
+audit_root=$(mktemp -d)
+RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images "$app_id" "$db_id"
+```
+
+Review the reports under `$audit_root/shift-container-audit/reports`. The owner may record `Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>` in an original comment on #171. Keep the private reports and image IDs out of the public issue. Immediately before distribution, repeat the strict audit for the same pair in a fresh directory, appending `--critical-decision "$comment_id"` with the original comment ID. The fingerprint binds the source, scanner, both AMD64 image IDs and the exact critical findings including patch versions. A changed critical finding, edited comment or expiry requires a fresh decision. Evidence, content, licenses and separate distribution approval remain independent gates.
 
 Part of #9. Trivy 0.77.0 (Apache-2.0, exact upstream tag LICENSE reviewed) is an independently executed CI scanner, not a component of the application or database runtime. Official GHCR index pin: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36. The scoped Renovate regex manager owns scanner updates. The upload-artifact action v7.0.2 is pinned to its upstream commit; MIT license reviewed. No additional application service or dependency.
 
