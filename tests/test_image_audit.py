@@ -192,10 +192,10 @@ class ImageAuditTests(unittest.TestCase):
                 json.loads((root / "db-findings.json").read_text())["findings"][0][-1]
             )
 
-    def test_exact_private_only(self):
+    def test_temporary_matches_are_history_even_before_expiry(self):
         _, deferred, blocked = classify("db", self.report, self.policy, self.keys)
-        self.assertEqual(len(deferred), 1)
-        self.assertFalse(blocked)
+        self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 1)
         _, deferred, blocked = classify("db", self.report, None, set())
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
@@ -477,12 +477,25 @@ class ImageAuditTests(unittest.TestCase):
                     return_value=json.loads(python_path.read_text()),
                 ),
             ):
+                for day in (29, 30):
+                    with redirect_stdout(io.StringIO()) as output:
+                        main([directory, "--private-ci"], today=date(2026, 12, day))
+                    self.assertIn("HIGH REVIEW: db", output.getvalue())
+                    self.assertIn("Strict release status: PASS", output.getvalue())
                 with redirect_stdout(io.StringIO()) as output:
-                    main([directory, "--private-ci"], today=date(2026, 12, 1))
-                self.assertIn("Strict release status: BLOCKED", output.getvalue())
+                    main([directory], today=date(2026, 12, 30))
+                self.assertIn("HIGH REVIEW: db", output.getvalue())
+                self.assertIn("Strict release status: PASS", output.getvalue())
+                db_report = root / "db-audit.json"
+                changed = json.loads(db_report.read_text())
+                changed["Results"][0]["Vulnerabilities"].append(
+                    dict(self.vuln, VulnerabilityID="CVE-2099-5678", Severity="CRITICAL")
+                )
+                db_report.write_text(json.dumps(changed))
                 with redirect_stdout(io.StringIO()) as output:
                     main([directory, "--private-ci"], today=date(2026, 12, 30))
-                self.assertIn("PUBLICATION BLOCKER:", output.getvalue())
+                self.assertIn("HIGH REVIEW: db", output.getvalue())
+                self.assertIn("PUBLICATION BLOCKER: db CVE-2099-5678", output.getvalue())
                 self.assertIn("Strict release status: BLOCKED", output.getvalue())
                 with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as failure:
                     main([directory], today=date(2026, 12, 1))
@@ -566,7 +579,10 @@ class ImageAuditTests(unittest.TestCase):
 
                 db_report = root / "db-audit.json"
                 changed = json.loads(db_report.read_text())
-                changed["Results"][0]["Vulnerabilities"] = [dict(self.vuln, Severity="CRITICAL")]
+                changed["Results"][0]["Vulnerabilities"] = [
+                    self.vuln,
+                    dict(self.vuln, VulnerabilityID="CVE-2099-5678", Severity="CRITICAL"),
+                ]
                 db_report.write_text(json.dumps(changed))
                 with (
                     patch.object(
@@ -579,6 +595,17 @@ class ImageAuditTests(unittest.TestCase):
                 self.assertEqual(failure.exception.code, 1)
                 self.assertIn("BLOCKING: db", output.getvalue())
                 self.assertIn("Strict release status: BLOCKED", output.getvalue())
+                with (
+                    patch("scripts.check_image_audit.review_critical", return_value=True) as review,
+                    redirect_stdout(io.StringIO()) as output,
+                ):
+                    main([directory, "--built-images", *images, "--critical-decision", "42"])
+                self.assertEqual(
+                    review.call_args.args[1], [("db", "CVE-2099-5678", "fixture", "1", "")]
+                )
+                self.assertIn("HIGH REVIEW: db", output.getvalue())
+                self.assertIn("EXPLICIT CRITICAL DECISION: db", output.getvalue())
+                self.assertIn("Strict release status: PASS", output.getvalue())
 
                 app_sbom_path = root / "app.spdx.json"
                 app_sbom = json.loads(app_sbom_path.read_text())

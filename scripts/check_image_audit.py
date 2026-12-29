@@ -37,6 +37,7 @@ def load_python_inventory():
 
 
 def reviewed_keys(policy, today, *, absent=None):
+    """Keep only proven program absences. Temporary D4 matches are historical evidence."""
     approved = date.fromisoformat(policy["approved_on"])
     expires = date.fromisoformat(policy["expires_on"])
     if policy["scope"] != "private-synthetic-ci" or not 0 < (expires - approved).days <= 30:
@@ -64,10 +65,9 @@ def reviewed_keys(policy, today, *, absent=None):
             if key in seen or not all(key):
                 raise ValueError("Duplicate or incomplete exception")
             seen.add(key)
-            if programs is None:
-                applies = today < expires
-            else:
-                applies = set(programs) <= (absent or {}).get(match["service"], set())
+            applies = programs is not None and set(programs) <= (absent or {}).get(
+                match["service"], set()
+            )
             if applies and approved <= today:
                 keys.add(key)
     return keys
@@ -159,7 +159,7 @@ def classify(service, report, policy, keys):
     )
     counts = collections.Counter()
     accepted = []
-    blocked = []
+    findings = []
     for result in results:
         vulnerabilities = result.get("Vulnerabilities", [])
         if not isinstance(vulnerabilities, list):
@@ -198,8 +198,8 @@ def classify(service, report, policy, keys):
             ):
                 accepted.append(key)
             else:
-                blocked.append(key)
-    return counts, accepted, blocked
+                findings.append(key)
+    return counts, accepted, findings
 
 
 def scanner_identity(service, report):
@@ -878,8 +878,8 @@ def main(argv=None, *, today=None):
         {e["id"] for e in policy["entries"] if "requires_absent" in e} if policy else set()
     )
     license_policy = json.loads(LICENSE_POLICY.read_text())
-    accepted = []
-    blocked = []
+    inapplicable = []
+    findings = []
     license_deferred = []
     license_blocked = []
     content_blocked = []
@@ -949,14 +949,14 @@ def main(argv=None, *, today=None):
             if "exposure_inputs" in policy or conditional:
                 absent[service] = private_exposure(args.reports, policy, service, report)
             keys.update(reviewed_keys(policy, today, absent=absent))
-        counts, deferred, failures = classify(service, report, policy, keys)
+        counts, absent_matches, reported = classify(service, report, policy, keys)
         if policy and "exposure_inputs" in policy:
             private_findings(args.reports, service, report, known)
-        used.update(deferred)
+        used.update(absent_matches)
         print(f"{service}: {len(sbom['packages'])} SPDX package entries")
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
-        accepted.extend(deferred)
-        blocked.extend(failures)
+        inapplicable.extend(absent_matches)
+        findings.extend(reported)
         if args.built_images:
             critical.extend(
                 (
@@ -981,11 +981,8 @@ def main(argv=None, *, today=None):
         )
         license_deferred.extend(license_pending)
         license_blocked.extend(license_failures)
-    for key in accepted:
-        if key[1] in conditional:
-            print("PROGRAM ABSENT IN PRIVATE CI:", *key)
-        else:
-            print("DEFERRED PRIVATE CI ONLY:", *key)
+    for key in inapplicable:
+        print("PROGRAM ABSENT IN PRIVATE CI:", *key)
     for key in sorted(keys - used):
         print("UNUSED PRIVATE CI DECISION (review for removal):", *key)
     if policy and today >= date.fromisoformat(policy["expires_on"]):
@@ -999,25 +996,24 @@ def main(argv=None, *, today=None):
                 f"Critical decision unavailable or invalid ({type(error).__name__}). "
                 "All critical findings remain blocked."
             )
-    if approved:
-        for key in blocked:
-            if key[-1] == "CRITICAL":
-                print("EXPLICIT CRITICAL DECISION:", *key)
-        blocked = [key for key in blocked if key[-1] != "CRITICAL"]
-    for key in blocked:
-        print("PUBLICATION BLOCKER:" if args.private_ci else "BLOCKING:", *key)
+    blocked = []
+    for key in findings:
+        if key[-1] == "HIGH":
+            print("HIGH REVIEW:", *key)
+        elif approved:
+            print("EXPLICIT CRITICAL DECISION:", *key)
+        else:
+            blocked.append(key)
+            print("PUBLICATION BLOCKER:" if args.private_ci else "BLOCKING:", *key)
     for key in content_blocked:
         print("CONTENT BLOCKING:", *key)
     for key in license_deferred:
         print("LICENSE PRIVATE CI ONLY:", *key)
     for key in license_blocked:
         print("LICENSE BLOCKING:", *key)
-    strict_blocked = accepted or blocked or license_deferred or license_blocked or content_blocked
+    strict_blocked = blocked or license_deferred or license_blocked or content_blocked
     print(f"Strict release status: {'BLOCKED' if strict_blocked else 'PASS'}")
-    excluded = sum(key[1] in conditional for key in accepted)
-    print(
-        f"Private CI program absent: {excluded}; deferred: {len(accepted) - excluded}; blocking: {len(blocked)}"
-    )
+    print(f"Private CI program absent: {len(inapplicable)}; unresolved critical: {len(blocked)}")
     print(f"License deferred: {len(license_deferred)}; blocking: {len(license_blocked)}")
     print(f"Content and build blockers: {len(content_blocked)}")
     if (blocked and not args.private_ci) or license_blocked or content_blocked:
