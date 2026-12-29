@@ -1113,20 +1113,21 @@ def main(argv=None, *, today=None):
             "blocking": sorted(internal_failures + license_failures),
         }
         report_name = f"{service}-license-delta.json"
-        if args.compare_reports:
-            current = json.loads(json.dumps(license_delta))
-            try:
+        try:
+            if args.compare_reports:
+                current = json.loads(json.dumps(license_delta))
                 prior = (args.compare_reports / report_name).read_bytes()
                 comparison = license_changes(json.loads(prior), current)
-            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-                print(f"::warning::{service}: previous license comparison unavailable")
-                comparison = {"status": "UNAVAILABLE", "reason": type(error).__name__}
-            else:
                 comparison["previous_sha256"] = hashlib.sha256(prior).hexdigest()
-            license_delta["comparison"] = comparison
-        (args.reports / report_name).write_text(
-            json.dumps(license_delta, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+                license_delta["comparison"] = comparison
+            payload = json.dumps(license_delta, indent=2, sort_keys=True)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+            if not args.compare_reports:
+                raise
+            print(f"::warning::{service}: previous license comparison unavailable")
+            license_delta["comparison"] = {"status": "UNAVAILABLE", "reason": type(error).__name__}
+            payload = json.dumps(license_delta, indent=2, sort_keys=True)
+        (args.reports / report_name).write_text(payload + "\n", encoding="utf-8")
         license_deferred.extend(license_pending)
         license_blocked.extend(internal_failures)
         license_blocked.extend(license_failures)

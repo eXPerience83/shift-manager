@@ -491,6 +491,29 @@ class ImageAuditTests(unittest.TestCase):
                 previous = root / "previous"
                 previous.mkdir()
                 (previous / "db-license-delta.json").write_text("{}")
+                with redirect_stdout(io.StringIO()):
+                    main([directory, "--compare-reports", str(previous)], today=date(2026, 12, 30))
+                for service in ("app", "db"):
+                    report = json.loads((root / f"{service}-license-delta.json").read_text())
+                    self.assertEqual(report["comparison"]["status"], "UNAVAILABLE")
+                for service in ("app", "db"):
+                    (previous / f"{service}-license-delta.json").write_text("{}")
+                circular = {}
+                circular["nested"] = circular
+                with (
+                    patch(
+                        "scripts.check_image_audit.license_changes",
+                        side_effect=[RecursionError, circular],
+                    ),
+                    redirect_stdout(io.StringIO()) as output,
+                ):
+                    main([directory, "--compare-reports", str(previous)], today=date(2026, 12, 30))
+                self.assertIn("Strict release status: PASS", output.getvalue())
+                for service, reason in (("app", "RecursionError"), ("db", "ValueError")):
+                    report = json.loads((root / f"{service}-license-delta.json").read_text())
+                    self.assertEqual(
+                        report["comparison"], {"status": "UNAVAILABLE", "reason": reason}
+                    )
                 db_sbom_path = root / "db.spdx.json"
                 original_sbom = db_sbom_path.read_text()
                 db_sbom = json.loads(original_sbom)
@@ -504,6 +527,7 @@ class ImageAuditTests(unittest.TestCase):
                 )
                 with (
                     patch("scripts.check_image_audit.load_python_inventory", return_value=tools),
+                    patch("scripts.check_image_audit.license_changes", side_effect=RecursionError),
                     redirect_stdout(io.StringIO()) as output,
                     self.assertRaises(SystemExit) as failure,
                 ):
@@ -513,6 +537,7 @@ class ImageAuditTests(unittest.TestCase):
                 for service in ("app", "db"):
                     report = json.loads((root / f"{service}-license-delta.json").read_text())
                     self.assertEqual(report["comparison"]["status"], "UNAVAILABLE")
+                    self.assertEqual(report["comparison"]["reason"], "RecursionError")
                 self.assertEqual([row["version"] for row in report["observations"]], [None, "1"])
                 self.assertIn(
                     "internal-only Python package found", {x[-1] for x in report["blocking"]}
