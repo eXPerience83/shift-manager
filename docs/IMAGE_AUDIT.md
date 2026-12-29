@@ -10,10 +10,12 @@ From the repository root, set `app_id` and `db_id` to the inspected image IDs as
 
 ```bash
 audit_root=$(mktemp -d)
-RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images "$app_id" "$db_id"
+audit_rc=0
+RUNNER_TEMP="$audit_root" bash scripts/audit_container_images.sh --built-images "$app_id" "$db_id" || audit_rc=$?
+printf 'Audit exit: %s\nReports: %s/shift-container-audit/reports\n' "$audit_rc" "$audit_root"
 ```
 
-Review the reports under `$audit_root/shift-container-audit/reports`. The owner may record `Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>` in an original comment on #171. Keep the private reports and image IDs out of the public issue. Immediately before distribution, repeat the strict audit for the same pair in a fresh directory, appending `--critical-decision "$comment_id"` with the original comment ID. The fingerprint binds the source, scanner, both AMD64 image IDs and the exact critical findings including patch versions. A changed critical finding, edited comment or expiry requires a fresh decision. Evidence, content, licenses and separate distribution approval remain independent gates.
+Check the exit status and final policy summary together. A nonzero status stops distribution. Review the reports under `$audit_root/shift-container-audit/reports`. The owner may record `Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>` in an original comment on #171. Keep the private reports and image IDs out of the public issue. Immediately before distribution, repeat the strict audit for the same pair in a fresh directory, adding `--critical-decision "$comment_id"` before `||` with the original comment ID. The fingerprint binds the source, scanner, both AMD64 image IDs and the exact critical findings including patch versions. A changed critical finding, edited comment or expiry requires a fresh decision. Evidence, content, licenses and separate distribution approval remain independent gates.
 
 Part of #9. Trivy 0.77.0 (Apache-2.0, exact upstream tag LICENSE reviewed) is an independently executed CI scanner, not a component of the application or database runtime. Official GHCR index pin: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36. The scoped Renovate regex manager owns scanner updates. The upload-artifact action v7.0.2 is pinned to its upstream commit; MIT license reviewed. No additional application service or dependency.
 
