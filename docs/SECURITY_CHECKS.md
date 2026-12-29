@@ -2,6 +2,8 @@
 
 Scope: #10 / E04. This record describes the integrated public repository, not production admission, a new policy exception, or a release authorization.
 
+The #285 candidate retains the check names and ruleset. Its private container and Python audit jobs report vulnerabilities, including HIGH and CRITICAL, without failing solely on severity. Invalid scanner output, incomplete coverage and independent controls still fail the applicable job. Strict image admission blocks unresolved CRITICAL findings by default. Review the reports before any distribution decision. The policy on main changes upon integration.
+
 ## Integrated controls
 
 | Control | Scope and evidence |

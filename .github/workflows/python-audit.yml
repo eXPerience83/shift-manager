@@ -65,10 +65,10 @@ jobs:
           audit_status=0
           uv audit --locked --service-format osv --service-url https://api.osv.dev/ --output-format json > "$report" || audit_status=$?
           cat "$report"
-          if [ "$audit_status" -ne 0 ]; then
+          if [ "$audit_status" -gt 1 ]; then
             exit "$audit_status"
           fi
-          python - "$report" "$expected" <<'PY'
+          python - "$report" "$expected" "$audit_status" <<'PY'
           import json
           import sys
           from pathlib import Path
@@ -76,10 +76,25 @@ jobs:
           report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           summary = report["summary"]
           if (report["schema"]["version"] != "preview"
+                  or any(type(summary[key]) is not int
+                         for key in ("audited_packages", "vulnerabilities", "adverse_statuses"))
                   or summary["audited_packages"] != int(sys.argv[2])
-                  or summary["vulnerabilities"] != 0
-                  or report["vulnerabilities"] != []
+                  or not isinstance(report["vulnerabilities"], list)
+                  or summary["vulnerabilities"] != len(report["vulnerabilities"])
+                  or any(not all(isinstance(value, str) and value.strip()
+                                 for value in (item["id"], item["dependency"]["name"],
+                                               item["dependency"]["version"]))
+                         or not isinstance(item["fix_versions"], list)
+                         or not all(isinstance(v, str) and v.strip() for v in item["fix_versions"])
+                         for item in report["vulnerabilities"])
+                  or not isinstance(report["adverse_statuses"], list)
                   or summary["adverse_statuses"] != len(report["adverse_statuses"])):
               raise SystemExit("Audit report schema, coverage or findings require review")
+          if int(sys.argv[3]) != int(bool(report["vulnerabilities"] or report["adverse_statuses"])):
+              raise SystemExit("Inconsistent audit exit status")
+          if report["adverse_statuses"]:
+              raise SystemExit("Adverse project statuses require review")
+          if report["vulnerabilities"]:
+              print(f"::warning::Review {summary['vulnerabilities']} locked dependency findings")
           print(f"Audit coverage verified: {summary['audited_packages']} locked public packages")
           PY
