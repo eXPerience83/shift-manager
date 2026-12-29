@@ -1198,6 +1198,9 @@ class ImageAuditTests(unittest.TestCase):
         self.assertTrue(changes["blocking_changed"])
         self.assertFalse(changes["policy_changed"])
         self.assertEqual(license_changes(old, old)["changed"], [])
+        for invalid in ({}, "", None):
+            with self.assertRaisesRegex(ValueError, "list of license observations"):
+                license_changes({**old, "observations": invalid}, new)
         mixed = {**old, "observations": [row, {**row, "version": None}]}
         self.assertEqual(license_changes(mixed, mixed)["changed"], [])
         empty = {**old, "observations": []}

@@ -853,6 +853,8 @@ def license_changes(previous, current):
     """Compare two local observations without using either as approval."""
 
     def index(observation):
+        if not isinstance(observation["observations"], list):
+            raise ValueError("Expected a list of license observations")
         packages = {}
         for item in observation["observations"]:
             key = (item["name"].lower(), item["version"], item["purl"])
