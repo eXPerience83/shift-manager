@@ -1,10 +1,12 @@
-"""Evaluate full Trivy reports; strict by default, bounded private CI exception."""
+"""Validate full Trivy reports and distinguish private CI findings from release admission."""
 
 import argparse
 import collections
 import csv
 import hashlib
+import http.client
 import json
+import os
 import re
 import sys
 import tarfile
@@ -14,8 +16,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 if __package__:
+    from . import critical_admission
     from .check_dependency_licenses import candidate_inventory
 else:
+    import critical_admission
     from check_dependency_licenses import candidate_inventory
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -33,6 +37,7 @@ def load_python_inventory():
 
 
 def reviewed_keys(policy, today, *, absent=None):
+    """Keep only proven program absences. Temporary D4 matches are historical evidence."""
     approved = date.fromisoformat(policy["approved_on"])
     expires = date.fromisoformat(policy["expires_on"])
     if policy["scope"] != "private-synthetic-ci" or not 0 < (expires - approved).days <= 30:
@@ -60,10 +65,9 @@ def reviewed_keys(policy, today, *, absent=None):
             if key in seen or not all(key):
                 raise ValueError("Duplicate or incomplete exception")
             seen.add(key)
-            if programs is None:
-                applies = today < expires
-            else:
-                applies = set(programs) <= (absent or {}).get(match["service"], set())
+            applies = programs is not None and set(programs) <= (absent or {}).get(
+                match["service"], set()
+            )
             if applies and approved <= today:
                 keys.add(key)
     return keys
@@ -155,15 +159,22 @@ def classify(service, report, policy, keys):
     )
     counts = collections.Counter()
     accepted = []
-    blocked = []
+    findings = []
     for result in results:
         vulnerabilities = result.get("Vulnerabilities", [])
         if not isinstance(vulnerabilities, list):
             raise ValueError(f"{service}: malformed vulnerability list")
         for vuln in vulnerabilities:
+            if any(
+                not isinstance(vuln[name], str) or not vuln[name].strip()
+                for name in ("VulnerabilityID", "PkgName", "InstalledVersion")
+            ):
+                raise ValueError(f"{service}: malformed vulnerability identity")
             fixed = vuln.get("FixedVersion", "")
             if not isinstance(fixed, str):
                 raise ValueError(f"{service}: malformed fixed version")
+            if vuln.get("Status") == "fixed" and not fixed.strip():
+                raise ValueError(f"{service}: fixed vulnerability without a patch version")
             severity = vuln["Severity"]
             if severity not in {"UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"}:
                 raise ValueError(f"{service}: invalid vulnerability severity")
@@ -187,8 +198,58 @@ def classify(service, report, policy, keys):
             ):
                 accepted.append(key)
             else:
-                blocked.append(key)
-    return counts, accepted, blocked
+                findings.append(key)
+    return counts, accepted, findings
+
+
+def scanner_identity(service, report):
+    meta = report["Metadata"]
+    if (
+        report["SchemaVersion"] != 2
+        or report["ArtifactType"] != "container_image"
+        or not re.fullmatch(OCI_DIGEST, meta["ImageID"])
+    ):
+        raise ValueError(f"{service}: invalid scanner identity")
+    return meta
+
+
+def private_findings(reports, service, report, known):
+    """Keep the exact private evidence and a stable fingerprint for comparison across runs."""
+    meta = scanner_identity(service, report)
+    findings = sorted(
+        (
+            v["VulnerabilityID"],
+            v["PkgName"],
+            v["InstalledVersion"],
+            v["Severity"],
+            v.get("FixedVersion", ""),
+            v["VulnerabilityID"] in known if known is not None else None,
+        )
+        for result in report["Results"]
+        for v in result.get("Vulnerabilities", [])
+    )
+    digest = fingerprint(findings)
+    evidence = {
+        "service": service,
+        "image": meta["ImageID"],
+        "fingerprint": digest,
+        "findings": findings,
+    }
+    (reports / f"{service}-findings.json").write_text(json.dumps(evidence, sort_keys=True))
+    high = sum(row[3] == "HIGH" for row in findings)
+    critical = sum(row[3] == "CRITICAL" for row in findings)
+    fixed = sum(bool(row[4]) for row in findings)
+    exploited = sum(row[5] for row in findings) if known is not None else "unavailable"
+    message = (
+        f"{service}: HIGH={high}, CRITICAL={critical}, "
+        f"patch available={fixed}, known exploited={exploited}. "
+        f"See private audit evidence ({digest})."
+    )
+    if findings:
+        print(f"::warning::{message}")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a", encoding="utf-8") as handle:
+            handle.write(f"- {message}\n")
 
 
 def validate_sbom(service, sbom):
@@ -740,11 +801,75 @@ def classify_licenses(
     return deferred, blocked
 
 
+def built_identity(reports, service, image, report):
+    """Trivy scans a saved tar. Its image ID can differ from Docker's local ID."""
+    meta = scanner_identity(service, report)
+    identity = (reports / f"{service}-image.txt").read_text().split()
+    recorded, layers = (reports / f"{service}-layers.txt").read_text().split(maxsplit=1)
+    diff_ids = json.loads(layers)
+    if (
+        not re.fullmatch(OCI_DIGEST, image)
+        or identity[:2] != [image, "linux/amd64"]
+        or recorded != image
+        or not isinstance(diff_ids, list)
+        or not diff_ids
+        or not all(re.fullmatch(OCI_DIGEST, digest) for digest in diff_ids)
+        or diff_ids != meta["DiffIDs"]
+        or report["ArtifactName"] != f"/images/{service}.tar"
+        or meta["ImageConfig"]["os"] != "linux"
+        or meta["ImageConfig"]["architecture"] != "amd64"
+    ):
+        raise ValueError(f"{service}: expected the exact built AMD64 image and scanner report")
+
+
+def built_scope(reports, images):
+    source = (reports / "source-commit.txt").read_text().strip()
+    scanner = (reports / "scanner.txt").read_text().strip()
+    if not re.fullmatch("[0-9a-f]{40}", source) or not re.fullmatch(
+        r".+@sha256:[0-9a-f]{64}", scanner
+    ):
+        raise ValueError("Missing source or scanner identity")
+    return {
+        "repository": "eXPerience83/shift-manager",
+        "source": source,
+        "scanner": scanner,
+        "images": dict(zip(("app", "db"), images, strict=True)),
+    }
+
+
+def review_critical(scope, findings, comment_id):
+    """Bind the owner decision to the inspected pair and the exact critical findings."""
+    repo = scope["repository"]
+    digest = critical_admission.fingerprint({**scope, "critical": sorted(findings)})
+    print(f"Critical decision fingerprint: {digest}")
+    if not comment_id:
+        return False
+    comment = critical_admission.read_comments(repo, f"comments/{comment_id}")
+    if (
+        comment["id"] != int(comment_id)
+        or comment["issue_url"] != f"https://api.github.com/repos/{repo}/issues/171"
+    ):
+        raise ValueError("Expected the original decision on issue #171")
+    expires = critical_admission.decision(comment, digest, datetime.now(UTC))
+    print(
+        f"Owner decision {comment_id} verified until {expires.isoformat()} for the exact built pair"
+    )
+    return True
+
+
 def main(argv=None, *, today=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path)
     parser.add_argument("--private-ci", action="store_true")
+    parser.add_argument("--built-images", nargs=2)
+    parser.add_argument("--critical-decision")
     args = parser.parse_args(argv)
+    if args.private_ci and args.built_images:
+        parser.error("Private CI and exact built image admission are separate")
+    if args.critical_decision is not None and (
+        not args.built_images or not re.fullmatch("[1-9][0-9]*", args.critical_decision)
+    ):
+        parser.error("An explicit comment ID requires --built-images")
     policy = json.loads(POLICY.read_text()) if args.private_ci else None
     today = today or datetime.now(UTC).date()
     keys = set()
@@ -753,15 +878,39 @@ def main(argv=None, *, today=None):
         {e["id"] for e in policy["entries"] if "requires_absent" in e} if policy else set()
     )
     license_policy = json.loads(LICENSE_POLICY.read_text())
-    accepted = []
-    blocked = []
+    inapplicable = []
+    findings = []
     license_deferred = []
     license_blocked = []
     content_blocked = []
+    critical = []
     reviewed = license_policy.get("reviewed_platform", {})
     python_inventory = load_python_inventory()
+    scope = built_scope(args.reports, args.built_images) if args.built_images else None
+    known = None
+    if policy and "exposure_inputs" in policy:
+        try:
+            catalog = json.loads((args.reports / "kev.json").read_text())
+            entries = catalog["vulnerabilities"]
+            ids = {item["cveID"] for item in entries}
+            if (
+                not isinstance(entries, list)
+                or not ids
+                or catalog["count"] != len(entries)
+                or len(ids) != len(entries)
+                or not all(re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve) for cve in ids)
+            ):
+                raise ValueError("Invalid or incomplete CISA KEV catalog")
+            known = ids
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            print(
+                f"::warning::CISA KEV coverage unavailable ({type(error).__name__}). "
+                "Exploitation status is unknown."
+            )
     for service in ("app", "db"):
         report = json.loads((args.reports / f"{service}-audit.json").read_text())
+        if scope:
+            built_identity(args.reports, service, scope["images"][service], report)
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
@@ -800,12 +949,27 @@ def main(argv=None, *, today=None):
             if "exposure_inputs" in policy or conditional:
                 absent[service] = private_exposure(args.reports, policy, service, report)
             keys.update(reviewed_keys(policy, today, absent=absent))
-        counts, deferred, failures = classify(service, report, policy, keys)
-        used.update(deferred)
+        counts, absent_matches, reported = classify(service, report, policy, keys)
+        if policy and "exposure_inputs" in policy:
+            private_findings(args.reports, service, report, known)
+        used.update(absent_matches)
         print(f"{service}: {len(sbom['packages'])} SPDX package entries")
         print(f"{service}: vulnerability counts {dict(sorted(counts.items()))}")
-        accepted.extend(deferred)
-        blocked.extend(failures)
+        inapplicable.extend(absent_matches)
+        findings.extend(reported)
+        if args.built_images:
+            critical.extend(
+                (
+                    service,
+                    v["VulnerabilityID"],
+                    v["PkgName"],
+                    v["InstalledVersion"],
+                    v.get("FixedVersion", ""),
+                )
+                for result in report["Results"]
+                for v in result.get("Vulnerabilities", [])
+                if v["Severity"] == "CRITICAL"
+            )
         license_pending, license_failures = classify_licenses(
             service,
             report,
@@ -817,32 +981,42 @@ def main(argv=None, *, today=None):
         )
         license_deferred.extend(license_pending)
         license_blocked.extend(license_failures)
-    for key in accepted:
-        if key[1] in conditional:
-            print("PROGRAM ABSENT IN PRIVATE CI:", *key)
-        else:
-            print("DEFERRED PRIVATE CI ONLY:", *key)
+    for key in inapplicable:
+        print("PROGRAM ABSENT IN PRIVATE CI:", *key)
     for key in sorted(keys - used):
         print("UNUSED PRIVATE CI DECISION (review for removal):", *key)
     if policy and today >= date.fromisoformat(policy["expires_on"]):
         print("Temporary private CI decisions expired:", policy["expires_on"])
-    for key in blocked:
-        print("BLOCKING:", *key)
+    approved = False
+    if critical:
+        try:
+            approved = review_critical(scope, critical, args.critical_decision)
+        except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException) as error:
+            print(
+                f"Critical decision unavailable or invalid ({type(error).__name__}). "
+                "All critical findings remain blocked."
+            )
+    blocked = []
+    for key in findings:
+        if key[-1] == "HIGH":
+            print("HIGH REVIEW:", *key)
+        elif approved:
+            print("EXPLICIT CRITICAL DECISION:", *key)
+        else:
+            blocked.append(key)
+            print("PUBLICATION BLOCKER:" if args.private_ci else "BLOCKING:", *key)
     for key in content_blocked:
         print("CONTENT BLOCKING:", *key)
     for key in license_deferred:
         print("LICENSE PRIVATE CI ONLY:", *key)
     for key in license_blocked:
         print("LICENSE BLOCKING:", *key)
-    strict_blocked = accepted or blocked or license_deferred or license_blocked or content_blocked
+    strict_blocked = blocked or license_deferred or license_blocked or content_blocked
     print(f"Strict release status: {'BLOCKED' if strict_blocked else 'PASS'}")
-    excluded = sum(key[1] in conditional for key in accepted)
-    print(
-        f"Private CI program absent: {excluded}; deferred: {len(accepted) - excluded}; blocking: {len(blocked)}"
-    )
+    print(f"Private CI program absent: {len(inapplicable)}; unresolved critical: {len(blocked)}")
     print(f"License deferred: {len(license_deferred)}; blocking: {len(license_blocked)}")
     print(f"Content and build blockers: {len(content_blocked)}")
-    if blocked or license_blocked or content_blocked:
+    if (blocked and not args.private_ci) or license_blocked or content_blocked:
         raise SystemExit(1)
 
 

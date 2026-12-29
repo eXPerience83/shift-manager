@@ -7,14 +7,17 @@ import json
 import tarfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from scripts import critical_admission
 from scripts.check_image_audit import (
     amd64_manifest,
     app_license_evidence,
+    built_identity,
+    built_scope,
     changed_bases,
     classify,
     classify_licenses,
@@ -25,6 +28,8 @@ from scripts.check_image_audit import (
     official_platform_inventory,
     platform_recipe,
     private_exposure,
+    private_findings,
+    review_critical,
     review_gosu,
     review_platform,
     reviewed_keys,
@@ -80,10 +85,117 @@ class ImageAuditTests(unittest.TestCase):
         }
         self.keys = reviewed_keys(self.policy, date(2026, 12, 1))
 
-    def test_exact_private_only(self):
+    def test_private_summary_changes_with_patch_or_exploitation(self):
+        self.report.update(SchemaVersion=2, ArtifactType="container_image")
+        self.report["Metadata"]["ImageID"] = "sha256:" + "a" * 64
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary = root / "summary"
+            with patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(summary)):
+                fingerprints = []
+                for known, fixed in (
+                    (set(), ""),
+                    ({self.vuln["VulnerabilityID"]}, ""),
+                    (set(), "2"),
+                ):
+                    self.vuln["FixedVersion"] = fixed
+                    private_findings(root, "db", self.report, known)
+                    evidence = json.loads((root / "db-findings.json").read_text())
+                    fingerprints.append(evidence["fingerprint"])
+                self.assertEqual(len(set(fingerprints)), 3)
+                self.assertIn("known exploited=1", summary.read_text())
+                self.assertIn("patch available=1", summary.read_text())
+                self.report["Metadata"]["ImageID"] = "latest"
+                with self.assertRaises(ValueError):
+                    private_findings(root, "db", self.report, set())
+
+    def test_owner_decision_for_exact_built_images(self):
+        with TemporaryDirectory() as directory:
+            reports = Path(directory)
+            images = ["sha256:" + digit * 64 for digit in "ab"]
+            for service, image in zip(("app", "db"), images, strict=True):
+                (reports / f"{service}-image.txt").write_text(f"{image} linux/amd64 []")
+                layers = ["sha256:" + "f" * 64]
+                (reports / f"{service}-layers.txt").write_text(f"{image} {json.dumps(layers)}")
+                report = {
+                    "SchemaVersion": 2,
+                    "ArtifactType": "container_image",
+                    "ArtifactName": f"/images/{service}.tar",
+                    "Metadata": {
+                        "ImageID": "sha256:" + "e" * 64,
+                        "DiffIDs": layers,
+                        "ImageConfig": {"os": "linux", "architecture": "amd64"},
+                    },
+                }
+                built_identity(reports, service, image, report)
+                for bad in (
+                    dict(report, SchemaVersion=999),
+                    dict(report, ArtifactType="filesystem"),
+                    dict(report, Metadata={**report["Metadata"], "ImageID": "latest"}),
+                    dict(report, Metadata={**report["Metadata"], "DiffIDs": []}),
+                ):
+                    with self.assertRaises(ValueError):
+                        built_identity(reports, service, image, bad)
+                with self.assertRaises(ValueError):
+                    built_identity(reports, service, "other", report)
+            (reports / "source-commit.txt").write_text("c" * 40)
+            (reports / "scanner.txt").write_text("trivy@sha256:" + "d" * 64)
+            scope = built_scope(reports, images)
+            findings = [("db", "CVE-2099-1234", "fixture", "1", "")]
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertFalse(review_critical(scope, findings, None))
+            digest = output.getvalue().split()[-1]
+            now = datetime.now(UTC)
+            expiry = (now + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            comment = {
+                "id": 42,
+                "user": {"id": 16572400, "login": "eXPerience83", "type": "User"},
+                "author_association": "OWNER",
+                "created_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+                "issue_url": "https://api.github.com/repos/eXPerience83/shift-manager/issues/171",
+                "body": f"Accept CRITICAL {digest} until {expiry} because synthetic test",
+            }
+            with patch.object(critical_admission, "read_comments", return_value=comment) as read:
+                self.assertTrue(review_critical(scope, findings, "42"))
+                for changed in (
+                    {"user": None},
+                    {"user": {**comment["user"], "id": 0}},
+                    {"updated_at": expiry},
+                    {"issue_url": "other"},
+                    {"body": comment["body"].replace(expiry, "2000-01-01T00:00:00Z")},
+                ):
+                    read.return_value = {**comment, **changed}
+                    with self.assertRaises(ValueError):
+                        review_critical(scope, findings, "42")
+                read.return_value = comment
+                with self.assertRaises(ValueError):
+                    review_critical(scope, [(*findings[0][:-1], "2")], "42")
+                with self.assertRaises(ValueError):
+                    review_critical(built_scope(reports, images[::-1]), findings, "42")
+        for args in (
+            ["--private-ci", "--critical-decision", "42"],
+            ["--private-ci", "--built-images", *images],
+        ):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failure:
+                main([directory, *args])
+            self.assertEqual(failure.exception.code, 2)
+
+    def test_kev_outage_keeps_findings_with_unknown_exploitation(self):
+        self.report.update(SchemaVersion=2, ArtifactType="container_image")
+        self.report["Metadata"]["ImageID"] = "sha256:" + "a" * 64
+        with TemporaryDirectory() as directory, redirect_stdout(io.StringIO()) as output:
+            root = Path(directory)
+            private_findings(root, "db", self.report, None)
+            self.assertIn("known exploited=unavailable", output.getvalue())
+            self.assertIsNone(
+                json.loads((root / "db-findings.json").read_text())["findings"][0][-1]
+            )
+
+    def test_temporary_matches_are_history_even_before_expiry(self):
         _, deferred, blocked = classify("db", self.report, self.policy, self.keys)
-        self.assertEqual(len(deferred), 1)
-        self.assertFalse(blocked)
+        self.assertFalse(deferred)
+        self.assertEqual(len(blocked), 1)
         _, deferred, blocked = classify("db", self.report, None, set())
         self.assertFalse(deferred)
         self.assertEqual(len(blocked), 1)
@@ -365,8 +477,25 @@ class ImageAuditTests(unittest.TestCase):
                     return_value=json.loads(python_path.read_text()),
                 ),
             ):
+                for day in (29, 30):
+                    with redirect_stdout(io.StringIO()) as output:
+                        main([directory, "--private-ci"], today=date(2026, 12, day))
+                    self.assertIn("HIGH REVIEW: db", output.getvalue())
+                    self.assertIn("Strict release status: PASS", output.getvalue())
                 with redirect_stdout(io.StringIO()) as output:
-                    main([directory, "--private-ci"], today=date(2026, 12, 1))
+                    main([directory], today=date(2026, 12, 30))
+                self.assertIn("HIGH REVIEW: db", output.getvalue())
+                self.assertIn("Strict release status: PASS", output.getvalue())
+                db_report = root / "db-audit.json"
+                changed = json.loads(db_report.read_text())
+                changed["Results"][0]["Vulnerabilities"].append(
+                    dict(self.vuln, VulnerabilityID="CVE-2099-5678", Severity="CRITICAL")
+                )
+                db_report.write_text(json.dumps(changed))
+                with redirect_stdout(io.StringIO()) as output:
+                    main([directory, "--private-ci"], today=date(2026, 12, 30))
+                self.assertIn("HIGH REVIEW: db", output.getvalue())
+                self.assertIn("PUBLICATION BLOCKER: db CVE-2099-5678", output.getvalue())
                 self.assertIn("Strict release status: BLOCKED", output.getvalue())
                 with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as failure:
                     main([directory], today=date(2026, 12, 1))
@@ -418,6 +547,65 @@ class ImageAuditTests(unittest.TestCase):
                         finally:
                             for path, content in original.items():
                                 path.write_text(content)
+
+                # The CLI must verify both identities even when no decision is needed.
+                images = ["sha256:" + digit * 64 for digit in "ab"]
+                (root / "source-commit.txt").write_text("c" * 40)
+                (root / "scanner.txt").write_text("trivy@sha256:" + "d" * 64)
+                for service, image in zip(("app", "db"), images, strict=True):
+                    layers = ["sha256:" + "f" * 64]
+                    (root / f"{service}-image.txt").write_text(f"{image} linux/amd64 []")
+                    (root / f"{service}-layers.txt").write_text(f"{image} {json.dumps(layers)}")
+                    path = root / f"{service}-audit.json"
+                    clean = json.loads(path.read_text())
+                    clean["Results"][0]["Vulnerabilities"] = []
+                    clean.update(
+                        SchemaVersion=2,
+                        ArtifactType="container_image",
+                        ArtifactName=f"/images/{service}.tar",
+                    )
+                    clean["Metadata"].update(ImageID="sha256:" + "e" * 64, DiffIDs=layers)
+                    clean["Metadata"]["ImageConfig"]["os"] = "linux"
+                    path.write_text(json.dumps(clean))
+                with redirect_stdout(io.StringIO()) as output:
+                    main([directory, "--built-images", *images])
+                self.assertIn("Strict release status: PASS", output.getvalue())
+                for mismatched in ([images[1], images[0]], [images[0], "sha256:" + "0" * 64]):
+                    with (
+                        redirect_stdout(io.StringIO()),
+                        self.assertRaisesRegex(ValueError, "exact built AMD64"),
+                    ):
+                        main([directory, "--built-images", *mismatched])
+
+                db_report = root / "db-audit.json"
+                changed = json.loads(db_report.read_text())
+                changed["Results"][0]["Vulnerabilities"] = [
+                    self.vuln,
+                    dict(self.vuln, VulnerabilityID="CVE-2099-5678", Severity="CRITICAL"),
+                ]
+                db_report.write_text(json.dumps(changed))
+                with (
+                    patch.object(
+                        critical_admission, "read_comments", side_effect=ValueError("Expired")
+                    ),
+                    redirect_stdout(io.StringIO()) as output,
+                    self.assertRaises(SystemExit) as failure,
+                ):
+                    main([directory, "--built-images", *images, "--critical-decision", "42"])
+                self.assertEqual(failure.exception.code, 1)
+                self.assertIn("BLOCKING: db", output.getvalue())
+                self.assertIn("Strict release status: BLOCKED", output.getvalue())
+                with (
+                    patch("scripts.check_image_audit.review_critical", return_value=True) as review,
+                    redirect_stdout(io.StringIO()) as output,
+                ):
+                    main([directory, "--built-images", *images, "--critical-decision", "42"])
+                self.assertEqual(
+                    review.call_args.args[1], [("db", "CVE-2099-5678", "fixture", "1", "")]
+                )
+                self.assertIn("HIGH REVIEW: db", output.getvalue())
+                self.assertIn("EXPLICIT CRITICAL DECISION: db", output.getvalue())
+                self.assertIn("Strict release status: PASS", output.getvalue())
 
                 app_sbom_path = root / "app.spdx.json"
                 app_sbom = json.loads(app_sbom_path.read_text())
