@@ -23,8 +23,10 @@ from scripts.check_image_audit import (
     classify_licenses,
     fingerprint,
     layer_programs,
+    license_changes,
     load_python_inventory,
     main,
+    native_source_evidence,
     official_platform_inventory,
     platform_recipe,
     private_exposure,
@@ -486,6 +488,65 @@ class ImageAuditTests(unittest.TestCase):
                     main([directory], today=date(2026, 12, 30))
                 self.assertIn("HIGH REVIEW: db", output.getvalue())
                 self.assertIn("Strict release status: PASS", output.getvalue())
+                previous = root / "previous"
+                previous.mkdir()
+                (previous / "db-license-delta.json").write_text("{}")
+                with redirect_stdout(io.StringIO()):
+                    main([directory, "--compare-reports", str(previous)], today=date(2026, 12, 30))
+                for service in ("app", "db"):
+                    report = json.loads((root / f"{service}-license-delta.json").read_text())
+                    self.assertEqual(report["comparison"]["status"], "UNAVAILABLE")
+                for service in ("app", "db"):
+                    (previous / f"{service}-license-delta.json").write_text("{}")
+                circular = {}
+                circular["nested"] = circular
+                with (
+                    patch(
+                        "scripts.check_image_audit.license_changes",
+                        side_effect=[RecursionError, circular],
+                    ),
+                    redirect_stdout(io.StringIO()) as output,
+                ):
+                    main([directory, "--compare-reports", str(previous)], today=date(2026, 12, 30))
+                self.assertIn("Strict release status: PASS", output.getvalue())
+                for service, reason in (("app", "RecursionError"), ("db", "ValueError")):
+                    report = json.loads((root / f"{service}-license-delta.json").read_text())
+                    self.assertEqual(
+                        report["comparison"], {"status": "UNAVAILABLE", "reason": reason}
+                    )
+                db_sbom_path = root / "db.spdx.json"
+                original_sbom = db_sbom_path.read_text()
+                db_sbom = json.loads(original_sbom)
+                db_sbom["packages"].append(
+                    dict(db_sbom["packages"][0], SPDXID="SPDXRef-unknown", versionInfo=None)
+                )
+                db_sbom_path.write_text(json.dumps(db_sbom))
+                tools = json.loads(python_path.read_text())
+                tools["packages"].append(
+                    {"name": "fixture", "scope": "dev", "notice_review": "pr-evidence"}
+                )
+                with (
+                    patch("scripts.check_image_audit.load_python_inventory", return_value=tools),
+                    patch("scripts.check_image_audit.license_changes", side_effect=RecursionError),
+                    redirect_stdout(io.StringIO()) as output,
+                    self.assertRaises(SystemExit) as failure,
+                ):
+                    main([directory, "--compare-reports", str(previous)])
+                self.assertEqual(failure.exception.code, 1)
+                self.assertIn("Strict release status: BLOCKED", output.getvalue())
+                for service in ("app", "db"):
+                    report = json.loads((root / f"{service}-license-delta.json").read_text())
+                    self.assertEqual(report["comparison"]["status"], "UNAVAILABLE")
+                    self.assertEqual(report["comparison"]["reason"], "RecursionError")
+                self.assertEqual([row["version"] for row in report["observations"]], [None, "1"])
+                self.assertIn(
+                    "internal-only Python package found", {x[-1] for x in report["blocking"]}
+                )
+                self.assertIn(
+                    "missing package identity or detected license coverage",
+                    {x[-1] for x in report["blocking"]},
+                )
+                db_sbom_path.write_text(original_sbom)
                 db_report = root / "db-audit.json"
                 changed = json.loads(db_report.read_text())
                 changed["Results"][0]["Vulnerabilities"].append(
@@ -1135,6 +1196,117 @@ class ImageAuditTests(unittest.TestCase):
             rows = (root / "app-platform-candidate.tsv").read_text().splitlines()
             self.assertTrue(rows[1].endswith("\tDebian main"))
             self.assertTrue(rows[2].endswith("\t"))
+
+    def test_compare_previous_observations_without_admission(self):
+        row = {"name": "demo", "version": "1", "purl": "pkg:pypi/demo@1", "declared": "MIT"}
+        old = {
+            "service": "app",
+            "image_id": "original",
+            "policy_sha256": "a" * 64,
+            "observations": [row, {**row, "name": "old"}],
+            "native_notices": {"observed": "old"},
+            "required_notices": {},
+            "private_deferrals": [],
+            "blocking": [],
+        }
+        new = {
+            **old,
+            "observations": [{**row, "declared": "GPL-3.0-only"}, {**row, "name": "new"}],
+            "native_notices": {"observed": "new"},
+            "blocking": [["app", "demo", "1", "unapproved license expression"]],
+        }
+        changes = license_changes(old, new)
+        self.assertEqual(changes["added"][0][0], "new")
+        self.assertEqual(changes["removed"][0][0], "old")
+        self.assertEqual(changes["changed"][0]["fields"], {"declared": ["MIT", "GPL-3.0-only"]})
+        self.assertTrue(changes["native_notices_changed"])
+        self.assertTrue(changes["blocking_changed"])
+        self.assertFalse(changes["policy_changed"])
+        self.assertEqual(license_changes(old, old)["changed"], [])
+        for invalid in ({}, "", None):
+            with self.assertRaisesRegex(ValueError, "list of license observations"):
+                license_changes({**old, "observations": invalid}, new)
+        mixed = {**old, "observations": [row, {**row, "version": None}]}
+        self.assertEqual(license_changes(mixed, mixed)["changed"], [])
+        empty = {**old, "observations": []}
+        self.assertEqual(
+            license_changes(empty, mixed)["added"], license_changes(mixed, empty)["removed"]
+        )
+        with self.assertRaisesRegex(ValueError, "same service"):
+            license_changes(old, {**new, "service": "db"})
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            license_changes(old, {**new, "observations": [row, row]})
+
+    def test_source_links_and_notice_changes_with_same_package_version(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            header = "binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version"
+            row = "demo\t1\tamd64\tdemo-src\t1"
+            (root / "app-dpkg-sources.tsv").write_text(f"{header}\n{row}\n")
+            full = root / "app-native-obligation-evidence.tsv"
+            fields = f"{header}\tbuilt_using\tstatic_built_using"
+            full.write_text(f"{fields}\n{row}\t\t\n")
+            before = native_source_evidence(root, "app")
+            full.write_text(f"{fields}\n{row}\t\tlibdemo (= 2)\n")
+            after = native_source_evidence(root, "app")
+            full.write_text(f"{fields}\n{row}1\t\t\n")
+            with self.assertRaisesRegex(ValueError, "inconsistent native source"):
+                native_source_evidence(root, "app")
+        base = {
+            "service": "app",
+            "image_id": "original",
+            "policy_sha256": "a" * 64,
+            "observations": [],
+            "native_notices": {},
+            "required_notices": {},
+            "private_deferrals": [],
+            "blocking": [],
+        }
+        old = {**base, "native_sources": before, "notice_hashes": {"usr/demo": "a"}}
+        new = {**base, "native_sources": after, "notice_hashes": {"usr/demo": "b"}}
+        changes = license_changes(old, new)["evidence_changes"]
+        self.assertEqual(
+            changes["native_sources"]["demo:amd64"][1]["static_built_using"], "libdemo (= 2)"
+        )
+        self.assertEqual(changes["notice_hashes"], {"usr/demo": ["a", "b"]})
+        self.assertIsNone(license_changes(base, new)["evidence_changes"]["native_sources"])
+
+    def test_records_changed_license_on_same_package_identity(self):
+        report = {
+            "Results": [
+                {
+                    "Class": "os-pkgs",
+                    "Packages": [
+                        {"Name": "demo", "Version": "1", "Identifier": {"PURL": "pkg:deb/demo@1"}}
+                    ],
+                },
+                {
+                    "Class": "license",
+                    "Target": "OS Packages",
+                    "Licenses": [{"PkgName": "demo", "Name": "MIT", "Category": "notice"}],
+                },
+            ]
+        }
+        package = {
+            "name": "demo",
+            "versionInfo": "1",
+            "licenseDeclared": "MIT",
+            "licenseConcluded": "MIT",
+            "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:deb/demo@1"}],
+        }
+        policy = {"allowed_expressions": ["MIT"]}
+        observed = []
+        _, failures = classify_licenses(
+            "app", report, {"packages": [package]}, policy, evidence=observed
+        )
+        self.assertFalse(failures)
+        self.assertEqual(observed[0]["scanner"], [("MIT", "notice")])
+        package["licenseDeclared"] = "GPL-3.0-only"
+        _, failures = classify_licenses(
+            "app", report, {"packages": [package]}, policy, evidence=observed
+        )
+        self.assertTrue(failures)
+        self.assertEqual(observed[-1]["declared"], "GPL-3.0-only")
 
     def test_native_notice_fingerprint_tracks_paths_and_bytes_not_tar_order(self):
         with TemporaryDirectory() as directory:

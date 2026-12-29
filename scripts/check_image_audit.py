@@ -379,17 +379,33 @@ DPKG_FIELDS = (
 )
 
 
-def read_platform_rows(path, fields):
+def read_platform_rows(path, fields, *, optional_tail=0):
     with path.open(encoding="utf-8", newline="") as stream:
         reader = csv.reader(stream, delimiter="\t")
         if tuple(next(reader, ())) != fields:
             raise ValueError(f"{path.name}: invalid inventory header")
         rows = [tuple(row) for row in reader]
-    if not rows or any(len(row) != len(fields) or not all(row) for row in rows):
+    if not rows or any(
+        len(row) != len(fields) or not all(row[: len(fields) - optional_tail]) for row in rows
+    ):
         raise ValueError(f"{path.name}: incomplete package inventory")
     if len({(row[0], row[2]) for row in rows}) != len(rows):
         raise ValueError(f"{path.name}: duplicate package identity")
     return set(rows)
+
+
+def native_source_evidence(reports, service):
+    """Keep the original dpkg source and linked-source fields alongside the SPDX observations."""
+    path = reports / f"{service}-native-obligation-evidence.tsv"
+    if not path.exists():
+        return None
+    fields = (*DPKG_FIELDS, "built_using", "static_built_using")
+    rows = read_platform_rows(path, fields, optional_tail=2)
+    if {row[:5] for row in rows} != read_platform_rows(
+        reports / f"{service}-dpkg-sources.tsv", DPKG_FIELDS
+    ):
+        raise ValueError(f"{service}: inconsistent native source evidence")
+    return {f"{row[0]}:{row[2]}": dict(zip(fields, row, strict=True)) for row in sorted(rows)}
 
 
 OCI_DIGEST = r"sha256:[0-9a-f]{64}"
@@ -610,7 +626,7 @@ def review_platform(service, reports, policy, scanner_inventory, metadata):
     return matched, problems
 
 
-def verify_notices(path, required):
+def verify_notices(path, required, *, evidence=None):
     native = {}
     with tarfile.open(path, "r:") as archive:
         remaining = required.copy()
@@ -631,6 +647,8 @@ def verify_notices(path, required):
                 raise ValueError(f"{path.name}: changed required notice {member.name}")
     if remaining:
         raise ValueError(f"{path.name}: missing required notices {sorted(remaining)}")
+    if evidence is not None:
+        evidence.update(native)
     return fingerprint(native)
 
 
@@ -645,7 +663,15 @@ def app_license_evidence(python_inventory, site_packages, required):
 
 
 def classify_licenses(
-    service, report, sbom, policy, *, private_ci=False, approved_platform=None, app_exception=None
+    service,
+    report,
+    sbom,
+    policy,
+    *,
+    private_ci=False,
+    approved_platform=None,
+    app_exception=None,
+    evidence=None,
 ):
     """Check detected terms and inventory; unknown evidence is not permission."""
     allowed = set(policy["allowed_expressions"])
@@ -721,6 +747,22 @@ def classify_licenses(
             raise ValueError(f"{service}: duplicate SBOM package identity: {name}")
         seen.add(package_key)
         identity = (service, name, version or "missing-version")
+        if evidence is not None:
+            # A policy allowlist is not a previous per-package observation.
+            # Preserve the actual findings even for private-only deferrals.
+            evidence.append(
+                {
+                    "name": name,
+                    "version": version,
+                    "purl": purl,
+                    "declared": terms[0],
+                    "concluded": terms[1],
+                    "scanner": sorted(rows),
+                    "checksums": package.get("checksums", []),
+                    "reviewed_module_license": reviewed_modules.get(purl, {}).get("license"),
+                    "reviewed_platform_identity": package_key in approved_platform,
+                }
+            )
         if private_ci and package_key in platform and package_key in approved_platform:
             deferred.append((*identity, "platform distribution review pending"))
             continue
@@ -801,6 +843,65 @@ def classify_licenses(
     return deferred, blocked
 
 
+def package_order(identity):
+    """Keep unknown versions distinct from empty strings without comparing None to text."""
+    name, version, purl = identity
+    return name, version is not None, version or "", purl
+
+
+def license_changes(previous, current):
+    """Compare two local observations without using either as approval."""
+
+    def index(observation):
+        if not isinstance(observation["observations"], list):
+            raise ValueError("Expected a list of license observations")
+        packages = {}
+        for item in observation["observations"]:
+            key = (item["name"].lower(), item["version"], item["purl"])
+            if key in packages:
+                raise ValueError("Duplicate license observation")
+            packages[key] = item
+        return packages
+
+    if previous["service"] != current["service"]:
+        raise ValueError("License comparison requires the same service")
+    before, after = index(previous), index(current)
+    changes = []
+    for key in sorted(before.keys() & after.keys(), key=package_order):
+        old, new = before[key], after[key]
+        fields = {
+            field: [old.get(field), new.get(field)]
+            for field in sorted(old.keys() | new.keys())
+            if field not in old or field not in new or old[field] != new[field]
+        }
+        if fields:
+            changes.append({"package": key, "fields": fields})
+    # Older reports lack these observations. Missing evidence is unknown, not agreement.
+    details = {}
+    for field in ("native_sources", "notice_hashes"):
+        old, new = previous.get(field), current.get(field)
+        details[field] = None
+        if old is not None and new is not None:
+            details[field] = {
+                key: [old.get(key), new.get(key)]
+                for key in sorted(old.keys() | new.keys())
+                if old.get(key) != new.get(key)
+            }
+    return {
+        "previous_image": previous["image_id"],
+        "previous_policy": previous["policy_sha256"],
+        "policy_changed": previous["policy_sha256"] != current["policy_sha256"],
+        "added": sorted(after.keys() - before.keys(), key=package_order),
+        "removed": sorted(before.keys() - after.keys(), key=package_order),
+        "changed": changes,
+        "evidence_changes": details,
+        "native_notices_changed": previous["native_notices"] != current["native_notices"],
+        "required_notices_changed": previous["required_notices"] != current["required_notices"],
+        "private_deferrals_changed": previous["private_deferrals"] != current["private_deferrals"],
+        "blocking_changed": previous["blocking"] != current["blocking"],
+    }
+
+
 def built_identity(reports, service, image, report):
     """Trivy scans a saved tar. Its image ID can differ from Docker's local ID."""
     meta = scanner_identity(service, report)
@@ -861,6 +962,11 @@ def main(argv=None, *, today=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path)
     parser.add_argument("--private-ci", action="store_true")
+    parser.add_argument(
+        "--compare-reports",
+        type=Path,
+        help="Compare with a previous local audit directory for review only",
+    )
     parser.add_argument("--built-images", nargs=2)
     parser.add_argument("--critical-decision")
     args = parser.parse_args(argv)
@@ -870,6 +976,8 @@ def main(argv=None, *, today=None):
         not args.built_images or not re.fullmatch("[1-9][0-9]*", args.critical_decision)
     ):
         parser.error("An explicit comment ID requires --built-images")
+    if args.compare_reports and args.compare_reports.resolve() == args.reports.resolve():
+        parser.error("Use separate previous and current audit directories")
     policy = json.loads(POLICY.read_text()) if args.private_ci else None
     today = today or datetime.now(UTC).date()
     keys = set()
@@ -914,7 +1022,7 @@ def main(argv=None, *, today=None):
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
-        license_blocked.extend(verify_internal_tools(service, sbom, inventory, python_inventory))
+        internal_failures = verify_internal_tools(service, sbom, inventory, python_inventory)
         approved_platform = set()
         if reviewed:
             approved_platform, problems = review_platform(
@@ -941,7 +1049,10 @@ def main(argv=None, *, today=None):
             (args.reports / "python-dependency-inventory.json").write_text(
                 json.dumps(python_inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8"
             )
-        native = verify_notices(args.reports / f"{service}-copyrights.tar", required)
+        notice_hashes = {}
+        native = verify_notices(
+            args.reports / f"{service}-copyrights.tar", required, evidence=notice_hashes
+        )
         if reviewed and native != reviewed["inventories"][service]["notices_sha256"]:
             content_blocked.append((service, "native notices changed", native))
         if policy:
@@ -970,6 +1081,7 @@ def main(argv=None, *, today=None):
                 for v in result.get("Vulnerabilities", [])
                 if v["Severity"] == "CRITICAL"
             )
+        observations = []
         license_pending, license_failures = classify_licenses(
             service,
             report,
@@ -978,8 +1090,46 @@ def main(argv=None, *, today=None):
             private_ci=args.private_ci,
             approved_platform=approved_platform,
             app_exception=app_exception,
+            evidence=observations,
         )
+        baseline = reviewed["inventories"][service]["notices_sha256"] if reviewed else None
+        license_delta = {
+            "status": "UNREVIEWED_CANDIDATE",
+            "service": service,
+            "image_id": report["Metadata"].get("ImageID"),
+            "policy_sha256": fingerprint(license_policy),
+            "native_notices": {
+                "reviewed": baseline,
+                "observed": native,
+                "matches": baseline == native if baseline else None,
+            },
+            "required_notices": required,
+            "notice_hashes": notice_hashes,
+            "native_sources": native_source_evidence(args.reports, service),
+            "observations": sorted(
+                observations, key=lambda x: package_order((x["name"], x["version"], x["purl"]))
+            ),
+            "private_deferrals": sorted(license_pending),
+            "blocking": sorted(internal_failures + license_failures),
+        }
+        report_name = f"{service}-license-delta.json"
+        try:
+            if args.compare_reports:
+                current = json.loads(json.dumps(license_delta))
+                prior = (args.compare_reports / report_name).read_bytes()
+                comparison = license_changes(json.loads(prior), current)
+                comparison["previous_sha256"] = hashlib.sha256(prior).hexdigest()
+                license_delta["comparison"] = comparison
+            payload = json.dumps(license_delta, indent=2, sort_keys=True)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+            if not args.compare_reports:
+                raise
+            print(f"::warning::{service}: previous license comparison unavailable")
+            license_delta["comparison"] = {"status": "UNAVAILABLE", "reason": type(error).__name__}
+            payload = json.dumps(license_delta, indent=2, sort_keys=True)
+        (args.reports / report_name).write_text(payload + "\n", encoding="utf-8")
         license_deferred.extend(license_pending)
+        license_blocked.extend(internal_failures)
         license_blocked.extend(license_failures)
     for key in inapplicable:
         print("PROGRAM ABSENT IN PRIVATE CI:", *key)
