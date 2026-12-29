@@ -76,6 +76,8 @@ jobs:
           report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           summary = report["summary"]
           if (report["schema"]["version"] != "preview"
+                  or any(type(summary[key]) is not int
+                         for key in ("audited_packages", "vulnerabilities", "adverse_statuses"))
                   or summary["audited_packages"] != int(sys.argv[2])
                   or not isinstance(report["vulnerabilities"], list)
                   or summary["vulnerabilities"] != len(report["vulnerabilities"])

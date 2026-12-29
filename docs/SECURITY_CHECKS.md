@@ -2,7 +2,7 @@
 
 Scope: #10 / E04. This record describes the integrated public repository, not production admission, a new policy exception, or a release authorization.
 
-The proposed #285 policy retains all required check names and the ruleset. A green container or Python audit job would establish successful scanning and applicable independent controls. Review findings in the report before distribution. Existing enforcement remains in effect until the owner approves integration and validates the new checks.
+The #285 candidate retains the check names and ruleset. Its private container and Python audit jobs report vulnerabilities, including HIGH and CRITICAL, without failing solely on severity. Invalid scanner output, incomplete coverage and independent controls still fail the applicable job. Strict image admission blocks unresolved CRITICAL findings by default. Review the reports before any distribution decision. The policy on main changes upon integration.
 
 ## Integrated controls
 
