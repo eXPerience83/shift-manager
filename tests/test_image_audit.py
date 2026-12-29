@@ -1105,7 +1105,13 @@ class ImageAuditTests(unittest.TestCase):
                     (root / "Dockerfile").write_bytes(recipe.replace(b"a" * 64, pin))
                     matched, problems = review_platform("app", root, policy, inventory, metadata)
                     self.assertEqual(matched, inventory)
-                    self.assertEqual(bool(problems), manifest != entry["digest"])
+                    expected = []
+                    if manifest != entry["digest"]:
+                        expected = [
+                            f"AMD64 base manifest changed: {manifest}",
+                            "Inherited AMD64 layer prefix changed (layer count: 1)",
+                        ]
+                    self.assertEqual(problems, expected)
                 delta = json.loads((root / "app-platform-delta.json").read_text())
                 self.assertEqual(delta["base"]["inherited_diff_ids"], metadata["DiffIDs"][:1])
                 base = policy["bases"]["app"]
@@ -1123,7 +1129,10 @@ class ImageAuditTests(unittest.TestCase):
                     review_platform("app", root, policy, inventory, metadata)
                 base["successor"]["layers"] = 1
                 base["successor"]["diff_ids_sha256"] = fingerprint(metadata["DiffIDs"][:2])
-                self.assertTrue(review_platform("app", root, policy, inventory, metadata)[1])
+                self.assertEqual(
+                    review_platform("app", root, policy, inventory, metadata)[1],
+                    ["Inherited AMD64 layer prefix changed (layer count: 1)"],
+                )
                 base["successor"]["diff_ids_sha256"] = fingerprint(metadata["DiffIDs"][:1])
                 candidate.write_bytes(b"{}")
                 with self.assertRaisesRegex(ValueError, "manifest digest"):
@@ -1150,7 +1159,7 @@ class ImageAuditTests(unittest.TestCase):
                     self.assertIn("3.15.4", changed[0][1])
                     matched, problems = review_platform("app", root, policy, inventory, metadata)
                     self.assertIn("recipe or Compose changed", problems)
-                    self.assertIn("AMD64 base manifest or inherited layers changed", problems)
+                    self.assertIn(f"AMD64 base manifest changed: {manifest}", problems)
                 delta = json.loads((root / "app-platform-delta.json").read_text())
                 self.assertEqual(delta["base"]["inherited_diff_ids"], metadata["DiffIDs"][:1])
                 index.write_text("{}")
