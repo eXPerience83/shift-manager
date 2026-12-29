@@ -616,8 +616,11 @@ def review_platform(service, reports, policy, scanner_inventory, metadata):
             service, reports, policy["bases"][service], recipe["references"]["base"], metadata
         )
         delta["base"] = base
-        if not base["manifest_match"] or not base["layers_match"]:
-            problems.append("AMD64 base manifest or inherited layers changed")
+        if not base["manifest_match"]:
+            problems.append(f"AMD64 base manifest changed: {base['amd64']}")
+        if not base["layers_match"]:
+            count = len(base["inherited_diff_ids"])
+            problems.append(f"Inherited AMD64 layer prefix changed (layer count: {count})")
     if observed != reviewed_dpkg or scanner_inventory != approved:
         problems.append("platform inventory changed")
     delta["matched_packages"] = len(matched)
