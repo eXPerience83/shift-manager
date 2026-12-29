@@ -488,6 +488,40 @@ class ImageAuditTests(unittest.TestCase):
                     main([directory], today=date(2026, 12, 30))
                 self.assertIn("HIGH REVIEW: db", output.getvalue())
                 self.assertIn("Strict release status: PASS", output.getvalue())
+                previous = root / "previous"
+                previous.mkdir()
+                (previous / "db-license-delta.json").write_text("{}")
+                db_sbom_path = root / "db.spdx.json"
+                original_sbom = db_sbom_path.read_text()
+                db_sbom = json.loads(original_sbom)
+                db_sbom["packages"].append(
+                    dict(db_sbom["packages"][0], SPDXID="SPDXRef-unknown", versionInfo=None)
+                )
+                db_sbom_path.write_text(json.dumps(db_sbom))
+                tools = json.loads(python_path.read_text())
+                tools["packages"].append(
+                    {"name": "fixture", "scope": "dev", "notice_review": "pr-evidence"}
+                )
+                with (
+                    patch("scripts.check_image_audit.load_python_inventory", return_value=tools),
+                    redirect_stdout(io.StringIO()) as output,
+                    self.assertRaises(SystemExit) as failure,
+                ):
+                    main([directory, "--compare-reports", str(previous)])
+                self.assertEqual(failure.exception.code, 1)
+                self.assertIn("Strict release status: BLOCKED", output.getvalue())
+                for service in ("app", "db"):
+                    report = json.loads((root / f"{service}-license-delta.json").read_text())
+                    self.assertEqual(report["comparison"]["status"], "UNAVAILABLE")
+                self.assertEqual([row["version"] for row in report["observations"]], [None, "1"])
+                self.assertIn(
+                    "internal-only Python package found", {x[-1] for x in report["blocking"]}
+                )
+                self.assertIn(
+                    "missing package identity or detected license coverage",
+                    {x[-1] for x in report["blocking"]},
+                )
+                db_sbom_path.write_text(original_sbom)
                 db_report = root / "db-audit.json"
                 changed = json.loads(db_report.read_text())
                 changed["Results"][0]["Vulnerabilities"].append(
@@ -1164,6 +1198,12 @@ class ImageAuditTests(unittest.TestCase):
         self.assertTrue(changes["blocking_changed"])
         self.assertFalse(changes["policy_changed"])
         self.assertEqual(license_changes(old, old)["changed"], [])
+        mixed = {**old, "observations": [row, {**row, "version": None}]}
+        self.assertEqual(license_changes(mixed, mixed)["changed"], [])
+        empty = {**old, "observations": []}
+        self.assertEqual(
+            license_changes(empty, mixed)["added"], license_changes(mixed, empty)["removed"]
+        )
         with self.assertRaisesRegex(ValueError, "same service"):
             license_changes(old, {**new, "service": "db"})
         with self.assertRaisesRegex(ValueError, "Duplicate"):

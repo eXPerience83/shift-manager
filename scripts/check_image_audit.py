@@ -843,6 +843,12 @@ def classify_licenses(
     return deferred, blocked
 
 
+def package_order(identity):
+    """Keep unknown versions distinct from empty strings without comparing None to text."""
+    name, version, purl = identity
+    return name, version is not None, version or "", purl
+
+
 def license_changes(previous, current):
     """Compare two local observations without using either as approval."""
 
@@ -859,7 +865,7 @@ def license_changes(previous, current):
         raise ValueError("License comparison requires the same service")
     before, after = index(previous), index(current)
     changes = []
-    for key in sorted(before.keys() & after.keys()):
+    for key in sorted(before.keys() & after.keys(), key=package_order):
         old, new = before[key], after[key]
         fields = {
             field: [old.get(field), new.get(field)]
@@ -883,8 +889,8 @@ def license_changes(previous, current):
         "previous_image": previous["image_id"],
         "previous_policy": previous["policy_sha256"],
         "policy_changed": previous["policy_sha256"] != current["policy_sha256"],
-        "added": sorted(after.keys() - before.keys()),
-        "removed": sorted(before.keys() - after.keys()),
+        "added": sorted(after.keys() - before.keys(), key=package_order),
+        "removed": sorted(before.keys() - after.keys(), key=package_order),
         "changed": changes,
         "evidence_changes": details,
         "native_notices_changed": previous["native_notices"] != current["native_notices"],
@@ -1014,7 +1020,7 @@ def main(argv=None, *, today=None):
         sbom = json.loads((args.reports / f"{service}.spdx.json").read_text())
         names = validate_sbom(service, sbom)
         _, inventory = license_inventory(report)
-        license_blocked.extend(verify_internal_tools(service, sbom, inventory, python_inventory))
+        internal_failures = verify_internal_tools(service, sbom, inventory, python_inventory)
         approved_platform = set()
         if reviewed:
             approved_platform, problems = review_platform(
@@ -1099,21 +1105,28 @@ def main(argv=None, *, today=None):
             "notice_hashes": notice_hashes,
             "native_sources": native_source_evidence(args.reports, service),
             "observations": sorted(
-                observations, key=lambda x: (x["name"], x["version"], x["purl"])
+                observations, key=lambda x: package_order((x["name"], x["version"], x["purl"]))
             ),
             "private_deferrals": sorted(license_pending),
-            "blocking": sorted(license_failures),
+            "blocking": sorted(internal_failures + license_failures),
         }
         report_name = f"{service}-license-delta.json"
         if args.compare_reports:
-            prior = (args.compare_reports / report_name).read_bytes()
             current = json.loads(json.dumps(license_delta))
-            license_delta["comparison"] = license_changes(json.loads(prior), current)
-            license_delta["comparison"]["previous_sha256"] = hashlib.sha256(prior).hexdigest()
+            try:
+                prior = (args.compare_reports / report_name).read_bytes()
+                comparison = license_changes(json.loads(prior), current)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+                print(f"::warning::{service}: previous license comparison unavailable")
+                comparison = {"status": "UNAVAILABLE", "reason": type(error).__name__}
+            else:
+                comparison["previous_sha256"] = hashlib.sha256(prior).hexdigest()
+            license_delta["comparison"] = comparison
         (args.reports / report_name).write_text(
             json.dumps(license_delta, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         license_deferred.extend(license_pending)
+        license_blocked.extend(internal_failures)
         license_blocked.extend(license_failures)
     for key in inapplicable:
         print("PROGRAM ABSENT IN PRIVATE CI:", *key)
