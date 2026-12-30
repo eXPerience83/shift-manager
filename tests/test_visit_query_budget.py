@@ -1,6 +1,10 @@
 """Measure request query growth on the same authorized synthetic visit fixtures."""
 
+import tracemalloc
+import warnings
 from datetime import UTC, datetime
+from statistics import median
+from time import perf_counter_ns
 
 import pytest
 from django.db import connection
@@ -25,6 +29,7 @@ def test_visit_queries_by_page_size(scenario, monkeypatch, hidden):
     export = reverse("export-my-visits", args=[store.pk])
     day = {"day": now.date().isoformat()}
     counts = {}
+    samples = {}
     for extra_visits in (1, 24):
         for _ in range(extra_visits):
             saved_follow_up(store, actor, now, follow_up=True, next_contact=now.date())
@@ -39,9 +44,12 @@ def test_visit_queries_by_page_size(scenario, monkeypatch, hidden):
             routes.append(("agenda", client.get, agenda, day))
         for label, method, url, params in routes:
             count = 0
+            locks = 0
 
             def measure(execute, sql, params, many, context):
-                nonlocal count
+                nonlocal count, locks
+                if "FOR NO KEY UPDATE" in sql or "FOR UPDATE" in sql:
+                    locks += 1
                 count += 1
                 return execute(sql, params, many, context)
 
@@ -49,6 +57,23 @@ def test_visit_queries_by_page_size(scenario, monkeypatch, hidden):
                 response = method(url, params, secure=True)
             assert response.status_code == 200
             counts.setdefault(label, []).append(count)
+            elapsed = []
+            for _ in range(20):
+                before = perf_counter_ns()
+                response = method(url, params, secure=True)
+                elapsed.append((perf_counter_ns() - before) / 1e6)
+                assert response.status_code == 200
+            tracemalloc.start()
+            try:
+                response = method(url, params, secure=True)
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            assert response.status_code == 200
+            samples.setdefault(label, []).append(
+                (count, locks, round(median(elapsed), 2), round(sorted(elapsed)[18], 2), peak)
+            )
+    warnings.warn(f"PROFILE hidden={hidden}, results={samples}", stacklevel=1)
     # Compare identical routes under the same policy, not absolute middleware counts.
     for route, (one, full_page) in counts.items():
         assert full_page <= one, f"{route}: {one} queries for one visit, {full_page} for 25"
