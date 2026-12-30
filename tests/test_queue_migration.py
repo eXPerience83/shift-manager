@@ -198,18 +198,19 @@ def test_international_document_upgrade_preserves_history_and_guards_downgrade()
         )
         with pytest.raises(RuntimeError, match="visits use international document types"):
             MigrationExecutor(connection).migrate([previous])
-        created.refresh_from_db()
-        assert created.document_type == "foreign_id" and created.document_number == "識別 ０１"
+        # A failed downgrade can already have removed later, unrelated columns.
+        remaining = old_details.objects.get(pk=created.pk)
+        assert remaining.document_type == "foreign_id" and remaining.document_number == "識別 ０１"
 
         # Remove only the new synthetic fixture so the reversible path can be checked.
-        created.delete()
+        old_details.objects.filter(pk=created.pk).delete()
         created = None
         MigrationExecutor(connection).migrate([previous])
         historical.refresh_from_db()
         assert historical.document_type == "dni" and historical.document_number == "00000000A"
     finally:
         if created is not None:
-            created.delete()
+            old_details.objects.filter(pk=created.pk).delete()
         MigrationExecutor(connection).migrate(leaf_targets)
 
 
