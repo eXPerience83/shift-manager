@@ -23,7 +23,7 @@ from shift_manager.accounts.models import (
 )
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.catalog import catalog
-from shift_manager.queue.models import Interaction, QueueEntry, ServiceCategory
+from shift_manager.queue.models import Carrier, Interaction, QueueEntry, ServiceCategory
 
 
 @pytest.fixture
@@ -49,6 +49,51 @@ def sign_in(actor, *, age=0):
     }
     session.save()
     return client
+
+
+@pytest.mark.django_db
+def test_carriers_are_optional_scoped_and_independent_of_reasons(organizations, settings):
+    parent, other = organizations
+    store = Location.objects.create(organization=parent, name="Synthetic store")
+    reason = ServiceCategory.objects.create(organization=parent, name="Synthetic reason")
+    outside = Carrier.objects.create(organization=other, name="Outside carrier")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    url = f"/organizations/{parent.pk}/carriers/"
+    data = {"name": "Synthetic carrier", "active": "on"}
+    expired = sign_in(root, age=301)
+    assert expired.get(url, secure=True).status_code == 200
+    assert expired.post(url, data, secure=True).status_code == 403
+    for role in LocationGrant.Role:
+        actor = User.objects.create_user(username=f"synthetic-{role}")
+        LocationGrant.objects.create(user=actor, location=store, role=role)
+        client = sign_in(actor)
+        assert client.get(url, secure=True).status_code == 404
+        assert client.post(url, data, secure=True).status_code == 404
+
+    client = sign_in(root)
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "es"
+    page = client.get(url, secure=True)
+    assert "Catálogo de compañías" in page.text and outside.name not in page.text
+    assert not Carrier.objects.filter(organization=parent).exists()
+    assert client.post(url, data, secure=True).url == url
+    carrier = Carrier.objects.get(organization=parent)
+    assert carrier.active
+    assert client.post(url, data, secure=True).status_code == 400
+    assert client.post(url, {"name": " "}, secure=True).status_code == 400
+    assert client.get(f"{url}{outside.pk}/", secure=True).status_code == 404
+    assert client.post(f"{url}{outside.pk}/", data, secure=True).status_code == 404
+    assert (
+        client.post(
+            f"{url}{carrier.pk}/", {"name": "Renamed", "organization": other.pk}, secure=True
+        ).url
+        == url
+    )
+    carrier.refresh_from_db()
+    assert carrier.organization == parent and carrier.name == "Renamed" and not carrier.active
+    assert "Inactiva" in client.get(url, secure=True).text
+    outside.refresh_from_db()
+    assert outside.name == "Outside carrier" and outside.active
+    assert ServiceCategory.objects.get(organization=parent) == reason
 
 
 @pytest.mark.django_db
@@ -522,6 +567,7 @@ def test_organization_stores_precede_grouped_settings(organizations, settings, l
     assert all(label in content[configuration:] for label in labels)
     for route in (
         f"/catalogs/{parent.pk}/",
+        f"{path}carriers/",
         f"{path}visit-fields/",
         f"{path}appearance/",
         f"{path}agent-mfa/",

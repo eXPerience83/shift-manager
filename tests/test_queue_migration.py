@@ -291,3 +291,32 @@ def test_creation_upgrade_preserves_legacy_tickets_and_blocks_loss_of_operations
         if created is not None:
             created.delete()
         MigrationExecutor(connection).migrate(leaf_targets)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_carrier_upgrade_keeps_existing_categories_and_guards_catalog_downgrade():
+    from shift_manager.accounts.models import Organization
+    from shift_manager.queue.models import Carrier, ServiceCategory
+
+    previous = ("queue", "0011_creation_operation")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    created = None
+    try:
+        executor.migrate([previous])
+        parent = Organization.objects.create(name="Synthetic")
+        reason = ServiceCategory.objects.create(organization=parent, name="Synthetic reason")
+        MigrationExecutor(connection).migrate(leaf_targets)
+        assert not Carrier.objects.exists()
+        assert ServiceCategory.objects.get(organization=parent) == reason
+        created = Carrier.objects.create(
+            organization=parent, name="Synthetic provider", active=False
+        )
+        with pytest.raises(RuntimeError, match="carrier catalog"):
+            MigrationExecutor(connection).migrate([previous])
+        created.refresh_from_db()
+        assert not created.active
+    finally:
+        if created is not None:
+            created.delete()
+        MigrationExecutor(connection).migrate(leaf_targets)
