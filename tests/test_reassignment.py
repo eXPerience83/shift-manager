@@ -183,10 +183,13 @@ def test_migration_rejects_conflicting_assignments_and_guards_revocation_rollbac
             duplicate.delete()
         latest = MigrationExecutor(connection)
         latest.migrate(latest.loader.graph.leaf_nodes())
+    # The catalog only needs the organization, not the later assignment migration.
+    assert "queue_carrier" in connection.introspection.table_names()
     assert LocationGrant.objects.filter(pk=grant.pk).exists()
     User.objects.filter(pk=grant.user_id).update(assignment_revision=1)
     with pytest.raises(IrreversibleError, match="reassignment revocations"):
         MigrationExecutor(connection).migrate([old])
+    assert "queue_carrier" in connection.introspection.table_names()
 
 
 def test_in_flight_session_cannot_inherit_new_store(assignments, monkeypatch):
