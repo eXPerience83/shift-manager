@@ -613,7 +613,13 @@ def test_search_uses_only_visible_customer_details_on_own_closures(scenario):
     organization.hidden_visit_fields = ["email"]
     organization.save(update_fields=["hidden_visit_fields"])
     assert own not in client.post(path, {"customer": "lookup@"}, secure=True).content
-    organization.hidden_visit_fields = ["customer_name", "document_number", "phone", "email"]
+    organization.hidden_visit_fields = [
+        "customer_name",
+        "document_number",
+        "phone",
+        "email",
+        "notes",
+    ]
     organization.save(update_fields=["hidden_visit_fields"])
     assert client.post(path, {"customer": "Synthetic"}, secure=True).status_code == 404
 

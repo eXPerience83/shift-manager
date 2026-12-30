@@ -2237,6 +2237,13 @@ async function verifyFollowUpNavigation(page, queueUrl) {
   }
   await page.setViewportSize(viewport);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  smokeStage = "C04 search the personal agenda by note without exposing the term in the URL";
+  await page.locator("#visit-search input[name=customer]").fill("Fictional B04");
+  await page.getByRole("button", { name: "Search visits" }).click();
+  await page.getByRole("link", { name: "Clear search" }).waitFor();
+  assert(!page.url().includes("Fictional"));
+  await ticket.waitFor();
+  await page.getByRole("link", { name: "Clear search" }).click();
   await ticket.click();
   await page.getByRole("button", { name: "Mark follow-up resolved" }).click();
   await page.getByText("No follow-ups scheduled for this day.").waitFor();
