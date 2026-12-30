@@ -2044,17 +2044,29 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await page.waitForFunction(() =>
     document.querySelector(".agent-frame").hasAttribute("data-visit-focused"),
   );
-  assert.equal(await navigation.evaluate((nav) => getComputedStyle(nav).visibility), "hidden");
-  assert.equal(await actionBar.evaluate((bar) => getComputedStyle(bar).bottom), "0px");
-  assert.equal(
-    await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBlockEnd),
-    `${Math.ceil((await actionBar.boundingBox()).height) + 6}px`,
-  );
-  const keyboardActionBounds = await actionBar.boundingBox();
-  assert(
-    keyboardActionBounds && keyboardActionBounds.y + keyboardActionBounds.height <= 390,
-    `Visit actions outside keyboard viewport: ${JSON.stringify(keyboardActionBounds)}`,
-  );
+  // The breakpoint listener and ResizeObserver can run after focus. Measure the
+  // geometry together after rendering, without waiting for any assertion to pass.
+  const layout = await page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const nav = document.querySelector(".agent-frame .sidebar nav");
+    const bar = document.querySelector(".visit-action-bar");
+    const bounds = bar.getBoundingClientRect();
+    return {
+      navigation: getComputedStyle(nav).visibility,
+      bottom: getComputedStyle(bar).bottom,
+      padding: getComputedStyle(document.documentElement).scrollPaddingBlockEnd,
+      height: bounds.height,
+      edge: bounds.bottom,
+    };
+  });
+  smokeStage += " · navigation";
+  assert.equal(layout.navigation, "hidden");
+  smokeStage = "B03 mobile keyboard viewport · bar position";
+  assert.equal(layout.bottom, "0px");
+  smokeStage = "B03 mobile keyboard viewport · scroll padding";
+  assert.equal(layout.padding, `${Math.ceil(layout.height) + 6}px`);
+  smokeStage = "B03 mobile keyboard viewport · bottom edge";
+  assert(layout.edge <= 390);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const date = page.getByLabel("Next contact date");
