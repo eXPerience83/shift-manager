@@ -207,7 +207,7 @@ def test_one_waiting_ticket_form_requires_an_explicit_category(signed_agent):
     assert page.content.count(b'name="action" value="enqueue"') == 1
     assert b'name="category" data-queue-focus="category" required' in page.content
     assert b'data-queue-focus="quick-enqueue"' not in page.content
-    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 400
+    assert client.post(path, creation_command(client, path, ""), secure=True).status_code == 400
     assert not store.queueentry_set.exists()
     assert (
         client.post(path, creation_command(client, path, category.pk), secure=True).status_code
@@ -786,3 +786,41 @@ def test_creation_operation_requires_current_scope_and_valid_form(signed_agent, 
         stale = creation_command(client, path, command["category"])
     assert client.post(path, stale, secure=True).status_code == 400
     assert QueueEntry.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_unused_creation_operation_is_bound_to_actor_store_and_session(signed_agent):
+    from test_visit_details import sign_in
+
+    client, actor = signed_agent
+    parent = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=parent, name="North")
+    other = Location.objects.create(organization=parent, name="South")
+    peer = User.objects.create_user(username="synthetic-peer")
+    for user, location in ((actor, store), (actor, other), (peer, store)):
+        LocationGrant.objects.create(
+            user=user, location=location, role=LocationGrant.Role.LOCATION_ADMIN
+        )
+    path = reverse("location-queue", args=[store.pk])
+    command = creation_command(client, path, queue_reason(store.pk))
+    original = client.get(path, secure=True)
+    fragment = client.get(reverse("queue-snapshot", args=[store.pk]), secure=True)
+    scope = original.context["creation_scope"]
+    assert scope and fragment.context["creation_scope"] == scope
+    assert client.session.session_key not in original.text
+    assert (
+        client.post(reverse("location-queue", args=[other.pk]), command, secure=True).status_code
+        == 400
+    )
+    assert sign_in(peer).post(path, command, secure=True).status_code == 400
+
+    renewed = sign_in(actor)
+    assert renewed.get(path, secure=True).context["creation_scope"] != scope
+    assert renewed.post(path, command, secure=True).status_code == 400
+    assert not QueueEntry.objects.exists()
+    assert (
+        renewed.post(
+            path, creation_command(renewed, path, command["category"]), secure=True
+        ).status_code
+        == 302
+    )

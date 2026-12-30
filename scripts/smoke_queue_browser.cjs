@@ -1585,6 +1585,8 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
   const context = page.context();
   const other = await context.newPage();
   try {
+    const operation = page.locator('input[name="operation"]');
+    const before = await operation.inputValue();
     const category = page.getByLabel("Category", { exact: true });
     await category.selectOption("collection");
     await category.focus();
@@ -1621,6 +1623,10 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
     assert.equal(await category.inputValue(), "collection");
     assert(await category.evaluate((select) => select === document.activeElement));
 
+    assert(
+      before && (await operation.inputValue()) !== before,
+      "Session change must renew the operation",
+    );
     const post = page.waitForResponse(
       (response) => response.url() === queueUrl && response.request().method() === "POST",
     );
@@ -2523,6 +2529,8 @@ async function smoke() {
     if (regression === "focus") {
       smokeStage = "B02 queue priority, responsive layout and ordinary polling";
       await verifyQueuePriority(page, queueUrl);
+      smokeStage = "B02 queue form after same-user reauthentication";
+      await verifySameUserReauthentication(page, queueUrl, { username, password, seed });
       smokeStage = "absence, recovery and manual selection";
       await verifyQueueLifecycle(page, queueUrl);
       smokeStage = "B03 draft protection and transfer from the active visit form";

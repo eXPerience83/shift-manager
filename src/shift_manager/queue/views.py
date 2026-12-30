@@ -160,6 +160,8 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
             # A count timeout must leave the operational queue usable.
             pass
     captured_at = timezone.now()
+    can_create = not roles.isdisjoint(QUEUE_CREATE_ROLES)
+    signer = _creation_signer(request, store.pk) if can_create else None
     return {
         "store": store,
         "reminder": follow_up_reminder,
@@ -172,12 +174,10 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         "captured_at": captured_at,
         "updated_at": captured_at.astimezone(ZoneInfo(store.timezone_name)),
         "counts": counts,
-        "creation_operation": (
-            _creation_signer(request, store.pk).sign(uuid4().hex)
-            if not roles.isdisjoint(QUEUE_CREATE_ROLES)
-            else ""
-        ),
-        "can_create": not roles.isdisjoint(QUEUE_CREATE_ROLES),
+        "creation_operation": signer.sign(uuid4().hex) if signer else "",
+        # Compare scopes across fragments without exposing the session key.
+        "creation_scope": signer.signature("form-scope") if signer else "",
+        "can_create": can_create,
         "can_manage_staff": Role.LOCATION_ADMIN in roles,
         "can_serve": can_serve,
         "can_start": can_serve and not agent_is_busy(user.pk),
@@ -186,7 +186,7 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
             ServiceCategory.objects.filter(
                 organization_id=store.organization_id, active=True
             ).order_by("name", "pk")
-            if not roles.isdisjoint(QUEUE_CREATE_ROLES)
+            if can_create
             else ()
         ),
     }

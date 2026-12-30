@@ -129,7 +129,10 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
         ).status_code
         == 400
     )
-    assert agent_client.post(queue, {"action": "enqueue"}, secure=True).status_code == 400
+    assert (
+        agent_client.post(queue, creation_command(agent_client, queue, ""), secure=True).status_code
+        == 400
+    )
     assert (
         root_client.post(url, {"name": "Maintenance", "active": "on"}, secure=True).status_code
         == 302

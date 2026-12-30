@@ -295,10 +295,15 @@ if (connection) {
         }
       }
 
-      // Polling must preserve the operation of the displayed form, including after a lost response.
+      // Preserve the operation across polls, but rotate it after reauthentication.
       const operation = snapshot.querySelector('input[name="operation"]');
       const replacement = next.querySelector('input[name="operation"]');
-      if (operation && replacement) replacement.value = operation.value;
+      if (
+        operation?.dataset.creationScope &&
+        operation.dataset.creationScope === replacement?.dataset.creationScope
+      ) {
+        replacement.value = operation.value;
+      }
 
       const focused = document.activeElement;
       const selection = new Map(
