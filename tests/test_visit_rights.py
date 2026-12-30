@@ -10,6 +10,7 @@ from cryptography.fernet import Fernet
 from django.core.management import CommandError, call_command
 from django.urls import reverse
 from django.utils import timezone
+from test_visit_details import sign_in
 from test_visit_retention import journal as _journal_fixture
 from test_visit_retention import resume, saved_visit
 
@@ -399,3 +400,44 @@ def test_rectification_and_replay_preserve_ineligible_follow_up(journal, setting
     retention.protect(organization, visit.pk, "rectify", proposed={"phone": ""})
     assert VisitDetails.objects.get(entry=visit).follow_up
     assert not eligible()
+
+
+@pytest.mark.django_db
+def test_hidden_company_number_stays_private_after_partial_rectification(journal, settings):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    organization.hidden_visit_fields = ["customer_type"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    closed = timezone.now()
+    visit, intervention = saved_visit(
+        store,
+        agent,
+        closed,
+        customer_type="business",
+        document_type="cif",
+        document_number="A00000000",
+        notes="Synthetic next action",
+        follow_up=True,
+    )
+    assert (
+        retention.protect(organization, visit.pk, "rectify", proposed={"document_type": ""})
+        == "applied"
+    )
+    client = sign_in(agent)
+    history = reverse("my-visits", args=[store.pk])
+    detail = reverse("my-visit", args=[store.pk, intervention.pk])
+    export = reverse("export-my-visits", args=[store.pk])
+    result = client.post(history, {"customer": "A00000000"}, secure=True)
+    assert result.status_code == 200 and result.context["page"].paginator.count == 0
+    assert client.get(history + "?pending=1", secure=True).context["page"].paginator.count == 0
+    for response in (
+        client.get(detail, secure=True),
+        client.post(export, {"day": closed.date().isoformat()}, secure=True),
+    ):
+        assert response.status_code == 200
+        assert b"Synthetic next action" in response.content
+        assert b"A00000000" not in response.content
+    visit.details.refresh_from_db()
+    assert visit.details.document_type == "" and visit.details.document_number == "A00000000"

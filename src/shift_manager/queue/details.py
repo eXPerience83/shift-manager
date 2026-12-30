@@ -27,6 +27,7 @@ from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
     PENDING_PERIODS,
+    effective_hidden_fields,
     has_action_note,
     ordinary_interventions,
     pending_interventions,
@@ -37,6 +38,7 @@ from shift_manager.queue.identifiers import (
     normalize_document,
     normalize_phone,
     phone_search_fragments,
+    visible_document_types,
 )
 from shift_manager.queue.models import (
     VISIT_NOTES_MAX_LENGTH,
@@ -112,21 +114,21 @@ class VisitForm(forms.ModelForm):
             categories = categories.select_for_update(no_key=True)
         self.fields["category"].queryset = categories.order_by("name")
         self.hidden_visit_fields = (
-            VISIT_PERSONAL_FIELDS if reason_only else organization.hidden_visit_fields
+            VISIT_PERSONAL_FIELDS
+            if reason_only
+            else effective_hidden_fields(organization, self.instance)
         )
         self.reason_only = reason_only
         for name in self.hidden_visit_fields:
             if name != "category":
                 self.fields.pop(name, None)
-        if not {"document_type", "document_number"}.issubset(self.fields):
-            self.fields.pop("document_type", None)
-            self.fields.pop("document_number", None)
-        elif "customer_type" not in self.fields:
+        if "document_type" in self.fields and "customer_type" not in self.fields:
+            allowed = visible_document_types(self.hidden_visit_fields)
             document_type = self.fields["document_type"]
             document_type.choices = [
                 (value, label)
                 for value, label in document_type.choices
-                if value != VisitDetails.DocumentType.CIF
+                if not value or value in allowed
             ]
         self.follow_up_unavailable = "follow_up" in self.fields and (
             "notes" not in self.fields or not {"phone", "document_number"}.intersection(self.fields)
@@ -464,7 +466,7 @@ def _my_visits(request, location_id, interaction_id):
         if writing
         else store.organization
     )
-    hidden = organization.hidden_visit_fields
+    hidden = effective_hidden_fields(organization)
     interventions = Interaction.objects.filter(
         entry__location=store, agent=request.user, ended_at__isnull=False
     ).select_related("entry__service_category")
@@ -507,7 +509,10 @@ def _my_visits(request, location_id, interaction_id):
             term = search.cleaned_data["customer"]
             matches = Q()
             for field in fields:
-                matches |= Q(**{f"entry__details__{field}__icontains": term})
+                match = Q(**{f"entry__details__{field}__icontains": term})
+                if field == "document_number" and "customer_type" in hidden:
+                    match &= Q(entry__details__document_type__in=visible_document_types(hidden))
+                matches |= match
             if "phone" in fields:
                 for fragment in phone_search_fragments(term):
                     matches |= Q(entry__details__phone__contains=fragment)
@@ -593,6 +598,7 @@ def _my_visits(request, location_id, interaction_id):
         raise Http404
 
     if details:
+        hidden = effective_hidden_fields(organization, details)
         fields = {
             "customer_type": details.get_customer_type_display(),
             "customer_name": details.customer_name,

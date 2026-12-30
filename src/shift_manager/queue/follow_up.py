@@ -17,7 +17,7 @@ from django.views.decorators.http import require_POST
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.queue import privacy_journal
-from shift_manager.queue.identifiers import FOREIGN_DOCUMENT_TYPES
+from shift_manager.queue.identifiers import FOREIGN_DOCUMENT_TYPES, visible_document_types
 from shift_manager.queue.models import Interaction, VisitDetails
 from shift_manager.queue.service import Role, _location
 
@@ -25,6 +25,25 @@ CONTACT_DATE = "entry__details__next_contact"
 DISMISSAL = "follow_up_dismissal"
 
 PENDING_PERIODS = ("today", "overdue", "upcoming", "unscheduled")
+
+
+def effective_hidden_fields(organization, details=None):
+    """Apply capture dependencies before reading, matching or exporting visit details."""
+    hidden = set(organization.hidden_visit_fields)
+    document = {"document_type", "document_number"}
+    # Rectification can clear the type while preserving a former company number.
+    # An empty document on a new form must remain available for capture.
+    hidden_identifier = (
+        "customer_type" in hidden
+        and details is not None
+        and (details.document_type or details.document_number)
+        and details.document_type not in visible_document_types(hidden)
+    )
+    if hidden_identifier or hidden.intersection(document):
+        hidden.update(document)
+    if "follow_up" in hidden:
+        hidden.add("next_contact")
+    return hidden
 
 
 def visit_return(store, hidden, params):
@@ -69,13 +88,8 @@ NOTE_PATTERN = r"[[:alnum:]]"
 
 
 def document_patterns(hidden):
-    if {"document_type", "document_number"}.intersection(hidden):
-        return {}
-    return {
-        kind: pattern
-        for kind, pattern in DOCUMENT_PATTERNS.items()
-        if kind != VisitDetails.DocumentType.CIF or "customer_type" not in hidden
-    }
+    allowed = visible_document_types(hidden)
+    return {kind: pattern for kind, pattern in DOCUMENT_PATTERNS.items() if kind in allowed}
 
 
 def has_action_note(data, hidden):
@@ -180,7 +194,7 @@ def resolvable_interventions(interventions, store, organization, now):
 
 
 def pending_interventions(interventions, store, organization, now):
-    hidden = organization.hidden_visit_fields
+    hidden = effective_hidden_fields(organization)
     pending = resolvable_interventions(interventions, store, organization, now)
     if "notes" in hidden:
         return pending.none()

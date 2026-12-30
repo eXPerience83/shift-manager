@@ -25,7 +25,7 @@ from shift_manager.accounts.models import (
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.details import FIELD_LABELS, ExportDateForm, PrivateVisitReporter
-from shift_manager.queue.follow_up import closure_expired_through
+from shift_manager.queue.follow_up import closure_expired_through, effective_hidden_fields
 from shift_manager.queue.models import Interaction, VisitDetails
 from shift_manager.queue.reports import local_day_interventions
 from shift_manager.queue.service import _location
@@ -188,20 +188,20 @@ def export_my_visits(request, location_id):
     csv_response = HttpResponse(content_type="text/csv; charset=utf-8")
     csv_response["Content-Disposition"] = f'attachment; filename="my-visits-{day.isoformat()}.csv"'
     writer = csv.writer(csv_response, quoting=csv.QUOTE_ALL)
-    fields = [name for name in FIELD_LABELS if name not in organization.hidden_visit_fields]
+    hidden = effective_hidden_fields(organization)
+    fields = [name for name in FIELD_LABELS if name not in hidden]
     writer.writerow([_("Ticket"), _("Ended"), *(FIELD_LABELS[name] for name in fields)])
     for intervention in visits.iterator():
         entry = intervention.entry
         details = getattr(entry, "details", None) if include_details else None
-        values = (
-            entry.category_label if name == "category" else getattr(details, name, "")
-            for name in fields
-        )
+        row_hidden = effective_hidden_fields(organization, details)
+        values = {name: getattr(details, name, "") for name in fields if name not in row_hidden}
+        values["category"] = entry.category_label
         writer.writerow(
             [
                 entry.number,
                 intervention.ended_at.astimezone(zone).isoformat(),
-                *(_spreadsheet_text(value) for value in values),
+                *(_spreadsheet_text(values.get(name)) for name in fields),
             ]
         )
     return csv_response
