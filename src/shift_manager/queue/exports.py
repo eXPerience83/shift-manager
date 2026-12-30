@@ -25,7 +25,8 @@ from shift_manager.accounts.models import (
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.details import FIELD_LABELS, ExportDateForm, PrivateVisitReporter
-from shift_manager.queue.follow_up import closure_expired_through, effective_hidden_fields
+from shift_manager.queue.field_policy import effective_hidden_fields
+from shift_manager.queue.follow_up import closure_expired_through
 from shift_manager.queue.models import Interaction, VisitDetails
 from shift_manager.queue.reports import local_day_interventions
 from shift_manager.queue.service import _location
