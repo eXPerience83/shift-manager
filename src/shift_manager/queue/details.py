@@ -8,7 +8,6 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import DatabaseError, transaction
-from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -37,7 +36,6 @@ from shift_manager.queue.follow_up import (
 from shift_manager.queue.identifiers import (
     normalize_document,
     normalize_phone,
-    phone_search_fragments,
     visible_document_types,
 )
 from shift_manager.queue.models import (
@@ -50,6 +48,7 @@ from shift_manager.queue.models import (
     VisitDetails,
     validate_carrier_snapshot,
 )
+from shift_manager.queue.search import filter_visits
 from shift_manager.queue.service import (
     QueueConflict,
     _location,
@@ -218,15 +217,6 @@ class VisitTransferForm(forms.Form):
         if recipient is None:
             raise ValidationError(_("Choose an agent"))
         return recipient
-
-
-class VisitSearchForm(forms.Form):
-    customer = forms.CharField(
-        label=gettext_lazy("Find by customer details"),
-        min_length=2,
-        max_length=254,
-        widget=forms.TextInput(attrs={"autocomplete": "off"}),
-    )
 
 
 class FollowUpForm(forms.Form):
@@ -520,32 +510,13 @@ def _my_visits(request, location_id, interaction_id):
             ).select_related("entry__details")
             if period in date_filters:
                 interventions = interventions.filter(**date_filters[period])
-        fields = [
-            name
-            for name in ("customer_name", "document_number", "phone", "email")
-            if name not in hidden
-        ]
         searching = request.method == "POST"
-        if searching and not fields:
-            raise Http404
-        search = VisitSearchForm(request.POST if searching else None) if fields else None
+        if searching and not pending:
+            interventions = ordinary_interventions(interventions, store, organization, now)
+        interventions, search = filter_visits(request, interventions, hidden)
         invalid = searching and not search.is_valid()
-        if invalid:
-            interventions = interventions.none()
-        elif searching:
-            term = search.cleaned_data["customer"]
-            matches = Q()
-            for field in fields:
-                match = Q(**{f"entry__details__{field}__icontains": term})
-                if field == "document_number" and "customer_type" in hidden:
-                    match &= Q(entry__details__document_type__in=visible_document_types(hidden))
-                matches |= match
-            if "phone" in fields:
-                for fragment in phone_search_fragments(term):
-                    matches |= Q(entry__details__phone__contains=fragment)
-            if not pending:
-                interventions = ordinary_interventions(interventions, store, organization, now)
-            interventions = interventions.filter(matches).select_related("entry__details")
+        if searching:
+            interventions = interventions.select_related("entry__details")
         order = (CONTACT_DATE, "-ended_at", "-pk") if period == "upcoming" else ("-ended_at", "-pk")
         pages = Paginator(interventions.order_by(*order), 25)
         list_url = reverse("my-visits", args=[store.pk])
@@ -559,7 +530,7 @@ def _my_visits(request, location_id, interaction_id):
             show_follow_up="follow_up" not in hidden,
             search=search,
             searching=searching,
-            show_customer_name=searching and "customer_name" in fields,
+            show_customer_name=searching and "customer_name" not in hidden,
             show_category="category" not in hidden,
             show_next_contact=show_next_contact,
             period=period,

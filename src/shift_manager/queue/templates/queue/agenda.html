@@ -16,6 +16,7 @@
   {% endif %}
 </header>
 
+{% include 'queue/visit_search.html' %}
 <div class="agenda-layout">
 <section class="panel stack agenda-week" aria-labelledby="week-heading">
   <h2 id="week-heading">{% blocktranslate with count=total %}Pending this week: {{ count }}{% endblocktranslate %}</h2>
@@ -63,15 +64,20 @@
   {% else %}
     <ul class="location-list">
       {% for intervention_id, number in contacts %}
-        <li><a href="{% url 'my-visit' store.pk intervention_id %}?origin=agenda&amp;day={{ day|date:'Y-m-d' }}&amp;page={{ contacts.number|unlocalize }}">{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</a></li>
+        <li><a href="{% url 'my-visit' store.pk intervention_id %}?origin=agenda&amp;day={{ day|date:'Y-m-d' }}{% if not searching %}&amp;page={{ contacts.number|unlocalize }}{% endif %}">{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</a></li>
       {% empty %}
         <li>{% translate "No follow-ups scheduled for this day." %}</li>
       {% endfor %}
     </ul>
     {% if contacts.has_other_pages %}
       <nav class="actions" aria-label="{% translate 'Ticket pages' %}">
-        {% if contacts.has_previous %}<a class="button" href="?day={{ day|date:'Y-m-d' }}&amp;page={{ contacts.previous_page_number|unlocalize }}">{% translate "Previous" %}</a>{% endif %}
-        {% if contacts.has_next %}<a class="button" href="?day={{ day|date:'Y-m-d' }}&amp;page={{ contacts.next_page_number|unlocalize }}">{% translate "Next" %}</a>{% endif %}
+        {% if searching %}
+          {% if contacts.has_previous %}<button class="button" type="submit" form="visit-search" name="page" value="{{ contacts.previous_page_number|unlocalize }}">{% translate "Previous" %}</button>{% endif %}
+          {% if contacts.has_next %}<button class="button" type="submit" form="visit-search" name="page" value="{{ contacts.next_page_number|unlocalize }}">{% translate "Next" %}</button>{% endif %}
+        {% else %}
+          {% if contacts.has_previous %}<a class="button" href="?day={{ day|date:'Y-m-d' }}&amp;page={{ contacts.previous_page_number|unlocalize }}">{% translate "Previous" %}</a>{% endif %}
+          {% if contacts.has_next %}<a class="button" href="?day={{ day|date:'Y-m-d' }}&amp;page={{ contacts.next_page_number|unlocalize }}">{% translate "Next" %}</a>{% endif %}
+        {% endif %}
       </nav>
     {% endif %}
   {% endif %}
