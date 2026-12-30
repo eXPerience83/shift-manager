@@ -6,31 +6,22 @@
   <p class="eyebrow">{{ store.name }}</p>
   <h1>{% if team %}{% translate "Store follow-up agenda" %}{% else %}{% translate "My follow-up agenda" %}{% endif %}</h1>
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
-  {% if not team %}
-    <nav class="actions" aria-label="{% translate 'Follow-up filters' %}">
-      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=today">{% translate "Due today" %}</a>
-      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=upcoming">{% translate "Upcoming follow-ups" %}</a>
-      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=overdue">{% translate "Overdue follow-ups" %}</a>
-      <a href="{% url 'my-visits' store.pk %}?pending=1&amp;period=unscheduled">{% translate "Unscheduled follow-ups" %}</a>
-    </nav>
-  {% endif %}
 </header>
 
-{% include 'queue/visit_search.html' %}
 <div class="agenda-layout">
 <section class="panel stack agenda-week" aria-labelledby="week-heading">
   <h2 id="week-heading">{% blocktranslate with count=total %}Pending this week: {{ count }}{% endblocktranslate %}</h2>
   <p>{{ days.0.0|date:"j M Y" }} – {{ days|last|first|date:"j M Y" }}</p>
-  <nav class="actions" aria-label="{% translate 'Week navigation' %}">
-    {% if previous %}<a class="button" href="{{ previous }}">{% translate "Previous week" %}</a>{% endif %}
+  <nav class="actions week-navigation" aria-label="{% translate 'Week navigation' %}">
+    {% if previous %}<a class="button" href="{{ previous }}" aria-label="{% translate 'Previous week' %}">←</a>{% endif %}
     <a class="button" href="{{ today }}">{% translate "Today" %}</a>
-    {% if next %}<a class="button" href="{{ next }}">{% translate "Next week" %}</a>{% endif %}
+    {% if next %}<a class="button" href="{{ next }}" aria-label="{% translate 'Next week' %}">→</a>{% endif %}
   </nav>
-  <form method="get" action="{{ base_url }}" class="actions">
-    <label for="agenda-day-input">{% translate "Go to date" %}</label>
+  <form method="get" action="{{ base_url }}" class="actions agenda-date">
+    <label class="sr" for="agenda-day-input">{% translate "Go to date" %}</label>
     <input type="date" id="agenda-day-input" name="day" value="{{ day|date:'Y-m-d' }}" required>
     {% if team %}
-      <label for="agenda-agent">{% translate "Agent" %}</label>
+      <label class="sr" for="agenda-agent">{% translate "Agent" %}</label>
       <select id="agenda-agent" name="agent">
         <option value="">{% translate "All agents" %}</option>
         {% for key, name in agents %}
@@ -62,9 +53,10 @@
       {% endfor %}
     </ul>
   {% else %}
+    {% include 'queue/visit_search.html' %}
     <ul class="location-list">
       {% for intervention_id, number in contacts %}
-        <li><a href="{% url 'my-visit' store.pk intervention_id %}?origin=agenda&amp;day={{ day|date:'Y-m-d' }}{% if not searching %}&amp;page={{ contacts.number|unlocalize }}{% endif %}">{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</a></li>
+        <li><a class="button agenda-contact" href="{% url 'my-visit' store.pk intervention_id %}?origin=agenda&amp;day={{ day|date:'Y-m-d' }}{% if not searching %}&amp;page={{ contacts.number|unlocalize }}{% endif %}">{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</a></li>
       {% empty %}
         <li>{% translate "No follow-ups scheduled for this day." %}</li>
       {% endfor %}
@@ -80,6 +72,7 @@
         {% endif %}
       </nav>
     {% endif %}
+    {% include 'queue/pending_filters.html' %}
   {% endif %}
 </section>
 </div>
