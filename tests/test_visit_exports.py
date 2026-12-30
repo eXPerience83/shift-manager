@@ -144,6 +144,45 @@ def test_export_scopes_restrictions_and_reviewed_consultation(settings):
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "role", [LocationGrant.Role.COORDINATOR, LocationGrant.Role.LOCATION_ADMIN]
+)
+def test_operational_grants_do_not_authorize_personal_search_detail_or_export(settings, role):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    parent = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=parent, name="Synthetic North")
+    reviewer = User.objects.create_user(username="synthetic-reviewer")
+    actor = User.objects.create_user(username="synthetic-agent")
+    LocationGrant.objects.create(location=store, user=reviewer, role=role)
+    LocationGrant.objects.create(location=store, user=actor, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    entry = QueueEntry.objects.create(location=store, created_by=actor, number=1, arrived_at=now)
+    visit = Interaction.objects.create(entry=entry, agent=actor, started_at=now, ended_at=now)
+    VisitDetails.objects.create(entry=entry, customer_name="Synthetic restricted probe")
+    client = sign_in(reviewer)
+    history = reverse("my-visits", args=[store.pk])
+    detail = reverse("my-visit", args=[store.pk, visit.pk])
+    export = reverse("export-my-visits", args=[store.pk])
+    day = {"day": now.date().isoformat()}
+    for hidden in ([], ["customer_name"]):
+        parent.hidden_visit_fields = hidden
+        parent.save(update_fields=["hidden_visit_fields"])
+        report = client.get(reverse("daily-report", args=[store.pk]), day, secure=True)
+        assert report.status_code == 200 and report.context["visits"]["completed"] == 1
+        assert b"Synthetic restricted probe" not in report.content
+        for response in (
+            client.get(history, secure=True),
+            client.post(history, {"customer": "restricted probe"}, secure=True),
+            client.get(history, {"pending": "1"}, secure=True),
+            client.get(detail, secure=True),
+            client.post(detail, {"action": "resolve"}, secure=True),
+            client.post(export, day, secure=True),
+        ):
+            assert response.status_code == 403
+            assert b"Synthetic restricted probe" not in response.content
+
+
+@pytest.mark.django_db(transaction=True)
 def test_postgresql_serializes_export_and_new_store_restriction(settings, monkeypatch):
     assert connection.vendor == "postgresql"
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
