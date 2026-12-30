@@ -121,6 +121,23 @@ else:
     docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
       --entrypoint /usr/bin/sha256sum "$image" /usr/local/bin/gosu > "$root/reports/db-gosu.sha256"
   fi
+  # Bind the installed bytes to this smoke-tested image. The inherited layers and
+  # the final filesystem can differ, even when their package inventories agree.
+  if [[ ${1:-} == --private-ci ]]; then
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /bin/sh "$image" -ec '
+        service=$1
+        set -- /usr/bin/sqv /usr/lib/x86_64-linux-gnu/libpq.so.5
+        if [ "$service" = app ]; then
+          set -- "$@" /app/.venv/lib/python*/site-packages/cryptography/hazmat/bindings/_rust*.so \
+            /app/.venv/lib/python*/site-packages/cryptography-*.dist-info/sboms/sbom.json \
+            /app/.venv/lib/python*/site-packages/cryptography-*.dist-info/sboms/cryptography-rust.cyclonedx.json
+        else
+          set -- "$@" /usr/lib/postgresql/19/bin/postgres /usr/lib/postgresql/19/bin/psql
+        fi
+        exec /usr/bin/sha256sum "$@"
+      ' sh "$service" > "$root/reports/$service-binaries.sha256"
+  fi
   # Capture linked-source indicators in the same native package database read.
   # Preserve the five-column input used by the existing strict gate.
   printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\tbuilt_using\tstatic_built_using\n' \
