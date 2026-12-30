@@ -24,12 +24,12 @@ This sequence supersedes the December 12 and 16 scheduling checkpoints, without 
 |---|---|---|
 | Completed functional baseline | P00, S01, W01, A01–A06, B01–B06, B07 functional acceptance | DEMO 1 integrated; physical/PWA and external admission still open #7 #14 |
 | Current P1 | C01 (C07.1 accepted; U01a and U01b integrated) | C01a integrated in #290. Continue C01b under #13. Physical acceptance remains open #7 #14 |
-| Parallel P1 | N01 after A06 | Protect creation retries by operation #117, including immediate service. Preserve deliberate repeat visits. |
+| Parallel P1 | N01 after A06 | Track [creation retries](https://github.com/eXPerience83/shift-manager/pull/291) in #117, including immediate service. Preserve deliberate repeat visits. |
 | P1 product | C01 → C09 → C02 → C04 → C07.2 → E01-MFA (P1 policy slice) → C03 → C05 → C06 → C08 → C10 → C11 | DEMO 2 #13 #110 #140 #111 #109 #8 #108 #117 #9 #14 |
 | Conditional design | C07.3 after C07.2; only before territory-dependent C08 if separately approved | Territory feasibility and authorization design #109 #7 #13 |
 | P1 architecture after DEMO 2 | D01–D03 → D04; D05 when approved and eligible | Capability policy and optional transport #111 #142 #144 #108 |
 | Release readiness | E01–E04 → E05–E09 → E10–E11 | Security, quality, admission, operations and exact Stable decision #8 #13 #9 #107 #142 |
-| Transversal | Shift licensing and distribution readiness #9; urgent security/admission; T01/T02 and #3 maintenance; #248 evidence; #142/#107 study | Do not delay urgent P0 work or change scope of existing gates |
+| Transversal | Shift licensing and distribution readiness [#9](https://github.com/eXPerience83/shift-manager/issues/9#issuecomment-8219447675); urgent security/admission; T01/T02 and #3 maintenance; #248 evidence; #142/#107 study | Do not delay urgent P0 work or change scope of existing gates |
 | Conditional evolution | F01–F10 | Separately approved needs and feasibility |
 
 C09 is expedited when W01/B06 and P09–P11 clear; skip it until gates clear rather than block C02/C04. C01 remains the visibility dependency for those slices. C05/P07 and C06/P08 retain their own privacy/design gates; do not make C02 or C03 depend on arrival name. Design E01-MFA before C03 implementation, complete its separately authorized policy acceptance before report acceptance, and preserve the existing mandatory privileged-role baseline. Optional capabilities need not all be implemented to accept Stable; record any explicitly deferred scope. F02 regional catalogs can advance for an approved need without changing the generic language policy.
@@ -71,7 +71,7 @@ Evaluate immutable, build-once-by-digest images and an isolated persistent inter
 
 Agents may have at most one active service globally and one operational agent location assignment. Coordinators retain authorized multi-location scope. Administrative grants remain explicit and independent.
 
-Create ticket is the single waiting-ticket creation action. Every newly created ticket requires an explicitly selected active service category belonging to the authorized organization. No default category may be submitted implicitly. Personal information remains optional.
+Create ticket is the single waiting-ticket creation action. Every newly created ticket requires an explicitly selected active service category belonging to the authorized organization. No default category may be submitted implicitly. Personal information remains optional. One creation operation covers retries of the same intent. A deliberate new submission may use identical data.
 
 Authorized free agents may serve a customer without a ticket even while other customers are waiting. Creation and service start must be atomic, preserve existing waiting ticket order, numbers and timestamps, record immediate service with waiting customers explicitly, and open the same editable service form used by FIFO and manual claims.
 
