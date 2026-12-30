@@ -563,6 +563,10 @@ async function verifyU01Evidence(browser, origin) {
     });
     evidence.measurements.push({ state, ...geometry });
     write();
+    if (geometry.focus) {
+      assert(geometry.focus.visibility.unobscured, `${state}: focused control obscured`);
+      assert(geometry.focus.indicatorVisibility?.unobscured, `${state}: focus outline obscured`);
+    }
   };
   const capture = async (page, state, locale, theme) => {
     const current = new URL(page.url());
@@ -581,7 +585,7 @@ async function verifyU01Evidence(browser, origin) {
     if (expectedFocus)
       assert.equal(await page.evaluate(() => document.activeElement.id), expectedFocus);
     // Wait for focus-induced layout and any native scroll to settle without
-    // forcing visibility: an occluded field is valid baseline evidence.
+    // forcing visibility or changing the measured scroll position.
     await page.evaluate(
       () =>
         new Promise((resolve) => {
@@ -653,9 +657,19 @@ async function verifyU01Evidence(browser, origin) {
     await createTicket(page);
     await page.getByRole("button", { name: "Call next" }).click();
     await page.locator("[data-visit-form]").waitFor();
-    await page
-      .getByLabel("Transfer to")
-      .selectOption({ label: required("SHIFT_SMOKE_PEER_USERNAME") });
+    const toggle = page.locator(".visit-transfer-toggle");
+    const recipient = page.locator("#id_recipient");
+    const finish = page.locator(".visit-finish");
+    const peerName = required("SHIFT_SMOKE_PEER_USERNAME");
+    smokeStage = "u01 collapsed mobile actions";
+    await page.setViewportSize({ width: 390, height: 844 });
+    await toggle.waitFor();
+    assert.equal(await page.locator(".visit-action-bar .primary").count(), 1);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    assert(await recipient.isHidden());
+    const [main, secondary] = await Promise.all([finish.boundingBox(), toggle.boundingBox()]);
+    assert(main.height >= 48 && secondary.height >= 48);
+    assert.equal(main.y, secondary.y);
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 1440, height: 900 },
@@ -674,8 +688,34 @@ async function verifyU01Evidence(browser, origin) {
       await page.locator("#id_next_contact").focus();
       await capture(page, "last-field", "en", "system");
       smokeStage = "u01 transfer focus";
-      await page.getByLabel("Transfer to").focus();
+      if (await toggle.isVisible()) await toggle.click();
+      await recipient.selectOption({ label: peerName });
+      await recipient.focus();
       await capture(page, "transfer", "en", "system");
+      if (await toggle.isVisible()) {
+        const selected = await recipient.inputValue();
+        await recipient.press("Escape");
+        assert(await recipient.isHidden());
+        assert(await toggle.evaluate((button) => button.matches(":focus")));
+        await toggle.click();
+        assert.equal(await recipient.inputValue(), selected);
+        await toggle.click();
+        smokeStage = "u01 transfer focus across the desktop breakpoint";
+        await finish.press("Tab");
+        assert(await toggle.evaluate((button) => button.matches(":focus-visible")));
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.waitForFunction(() => document.activeElement.id === "id_recipient");
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForFunction(
+          () =>
+            document.querySelector(".visit-transfer-toggle").getAttribute("aria-expanded") ===
+            "true",
+        );
+        assert(await recipient.evaluate((field) => field.matches(":focus-visible")));
+        assert.equal(await recipient.inputValue(), selected);
+        await recipient.press("Escape");
+        assert(await recipient.isHidden());
+      }
     }
     smokeStage = "u01 validation";
     await page.locator("#id_follow_up").check();
@@ -683,6 +723,7 @@ async function verifyU01Evidence(browser, origin) {
     await page
       .getByText("For follow-up, enter a valid phone or supported document number.")
       .waitFor();
+    smokeStage = "u01 validation evidence capture";
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 1440, height: 900 },
@@ -701,7 +742,13 @@ async function verifyU01Evidence(browser, origin) {
     ]) {
       await page.setViewportSize(viewport);
       await page.locator("#id_next_contact").focus();
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
       await measure(page, `focused-${viewport.width}x${viewport.height}`);
+      for (const action of [finish, toggle]) {
+        const box = await action.boundingBox();
+        assert(box && box.width >= 48 && box.height >= 48);
+        assert(box.y >= 0 && box.y + box.height <= viewport.height);
+      }
     }
     smokeStage = "u01 theme selection";
     await page.setViewportSize({ width: 390, height: 844 });
@@ -718,6 +765,8 @@ async function verifyU01Evidence(browser, origin) {
     });
     smokeStage = "u01 Spanish dark capture";
     await capture(page, "active", "es", "dark");
+    assert.equal(await toggle.innerText(), "Traspasar a");
+    assert(await recipient.isHidden());
     evidence.result = "passed";
   } catch (error) {
     evidence.result = "failed";
@@ -1825,7 +1874,7 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   assert.equal(await actionBar.evaluate((bar) => getComputedStyle(bar).bottom), "0px");
   assert.equal(
     await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBlockEnd),
-    "0px",
+    `${Math.ceil((await actionBar.boundingBox()).height) + 6}px`,
   );
   const keyboardActionBounds = await actionBar.boundingBox();
   assert(
@@ -1900,7 +1949,8 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     await page.getByRole("status").filter({ hasText: "Processing visit. Please wait." }).waitFor();
     assert(await notes.isDisabled());
     assert(await finishAction.isDisabled());
-    assert(await page.getByRole("button", { name: "Transfer", exact: true }).isDisabled());
+    assert(await page.locator('.visit-action-bar button[value="transfer"]').isDisabled());
+    assert(await page.locator(".visit-transfer-toggle").isDisabled());
     editedWhilePending = (await notes.inputValue()) !== invalidNote;
     console.log(
       `B07 held Finish response: late editing ${editedWhilePending ? "possible" : "blocked"}.`,
@@ -2071,6 +2121,8 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   const email = page.locator("#id_email");
   await email.fill("invalid-email");
   assert(await email.evaluate((field) => field.validity.typeMismatch));
+  const toggle = page.locator(".visit-transfer-toggle");
+  if (await toggle.isVisible()) await toggle.click();
   await page
     .getByLabel("Transfer to")
     .selectOption({ label: required("SHIFT_SMOKE_PEER_USERNAME") });

@@ -404,11 +404,62 @@ if (visitForm) {
   let checking = false;
   const finishStatus = visitForm.querySelector("[data-finish-status]");
   const agentFrame = visitForm.closest(".agent-frame");
+  const actionBar = visitForm.querySelector(".visit-action-bar");
+  const toggle = actionBar.querySelector(".visit-transfer-toggle");
+  if (toggle) {
+    const panel = visitForm.querySelector("#visit-transfer");
+    const mobile = matchMedia("(max-width: 61.99rem)");
+    let expanded = Boolean(
+      panel.querySelector(".errorlist") || visitForm.querySelector("[data-transfer-error]"),
+    );
+    const showTransfer = () => {
+      toggle.hidden = !mobile.matches;
+      toggle.setAttribute("aria-expanded", String(expanded));
+      panel.hidden = mobile.matches && !expanded;
+    };
+    toggle.addEventListener("click", () => {
+      expanded = !expanded;
+      showTransfer();
+    });
+    actionBar.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && mobile.matches && expanded) {
+        expanded = false;
+        showTransfer();
+        toggle.focus();
+      }
+    });
+    mobile.addEventListener("change", () => {
+      const transferFocus = document.activeElement === toggle;
+      if (panel.contains(document.activeElement)) expanded = true;
+      showTransfer();
+      if (transferFocus && toggle.hidden) panel.querySelector("select").focus();
+    });
+    showTransfer();
+  }
+
+  // Native focus scrolling can run before the fixed bar or navigation changes size.
+  const keepFocusVisible = () => {
+    const field = document.activeElement;
+    if (!visitForm.contains(field) || actionBar.contains(field)) return;
+    const rect = field.getBoundingClientRect();
+    const limit = Math.min(innerHeight, actionBar.getBoundingClientRect().top);
+    if (rect.top < 6 || rect.bottom > limit - 6) {
+      field.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+  };
+  const measureActions = () => {
+    const height = Math.ceil(actionBar.getBoundingClientRect().height);
+    document.documentElement.style.setProperty("--visit-action-space", `${height + 6}px`);
+    keepFocusVisible();
+  };
+  new ResizeObserver(measureActions).observe(actionBar);
+  window.addEventListener("resize", keepFocusVisible);
   visitForm.addEventListener("focusin", (event) => {
     // Keep the action bar stationary when a pointer first focuses a submit button.
     if (event.target.matches("input, select, textarea")) {
       agentFrame?.setAttribute("data-visit-focused", "");
     }
+    requestAnimationFrame(keepFocusVisible);
   });
   visitForm.addEventListener("focusout", (event) => {
     if (!visitForm.contains(event.relatedTarget)) {
