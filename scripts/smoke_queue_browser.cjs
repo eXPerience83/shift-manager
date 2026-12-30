@@ -1166,8 +1166,26 @@ async function verifyAdminAcceptance(browser, origin) {
           await rolePage.locator("#language").selectOption("es");
           await rolePage.locator('.user-menu form[action="/language/"] button').click();
           await rolePage.locator("html[lang=es]").waitFor();
-          await rolePage.setViewportSize({ width: 390, height: 844 });
-          assert(await rolePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          for (const width of [320, 390]) {
+            await rolePage.setViewportSize({ width, height: 844 });
+            const selector = await rolePage.evaluate(() => {
+              const bounds = (element) => element.getBoundingClientRect();
+              const navigation = document.querySelector(".sidebar nav a");
+              const about = document.createRange();
+              about.selectNodeContents(document.querySelector(".about summary"));
+              const controls = document.querySelectorAll(
+                ".brand, .sidebar nav a, .active-store, .user-menu summary, .about summary",
+              );
+              return {
+                fits: document.documentElement.scrollWidth <= innerWidth,
+                targets: [...controls].every((control) => bounds(control).height >= 44),
+                compact: bounds(navigation).top < bounds(document.querySelector(".brand")).bottom,
+                about: about.getClientRects().length === 1,
+              };
+            });
+            assert(selector.fits && selector.targets && selector.about);
+            if (width === 390) assert(selector.compact);
+          }
           await capture(rolePage, "selector", "es", "system", { width: 390, height: 844 });
           assert(
             [403, 404].includes(
