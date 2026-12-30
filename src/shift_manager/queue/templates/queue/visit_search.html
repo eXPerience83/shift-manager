@@ -1,9 +1,11 @@
 {% load i18n %}
 {% if search %}
 <section class="panel">
-  <form id="visit-search" method="post" action="{{ list_url }}" class="stack">
+  <form id="visit-search" method="post" action="{{ list_url }}" class="visit-search">
     {% csrf_token %}
-    {{ search.as_p }}
+    {{ search.customer.label_tag }}
+    {{ search.customer.errors }}
+    {{ search.customer }}
     <button class="button" type="submit">{% translate "Search visits" %}</button>
     {% if searching %}
       <a href="{{ list_url }}">{% translate "Clear search" %}</a>
