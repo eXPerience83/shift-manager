@@ -11,7 +11,7 @@
     {% if pending %}
       {% if show_next_contact %}
         <a href="{% url 'my-follow-up-agenda' store.pk %}">{% translate "My follow-up agenda" %}</a>
-        {% include 'queue/pending_filters.html' %}
+        {% if not searching %}{% include 'queue/pending_filters.html' %}{% endif %}
       {% endif %}
     {% else %}
       <a href="?pending=1">{% translate "Follow-up pending" %}</a>
@@ -19,6 +19,7 @@
   {% endif %}
 </header>
 {% include 'queue/visit_search.html' %}
+{% if pending and show_next_contact and searching %}{% include 'queue/pending_filters.html' %}{% endif %}
 {% if export_form %}
 <section class="panel stack" aria-labelledby="export-heading">
   <h2 id="export-heading">{% translate "Export my closed visits" %}</h2>

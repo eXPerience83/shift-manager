@@ -9,17 +9,22 @@
 </header>
 
 <div class="agenda-layout">
+{% if searching %}{% include 'queue/visit_search.html' %}{% endif %}
 <section class="panel stack agenda-week" aria-labelledby="week-heading">
   <h2 id="week-heading">{% blocktranslate with count=total %}Pending this week: {{ count }}{% endblocktranslate %}</h2>
   <p>{{ days.0.0|date:"j M Y" }} – {{ days|last|first|date:"j M Y" }}</p>
   <nav class="actions week-navigation" aria-label="{% translate 'Week navigation' %}">
-    {% if previous %}<a class="button" href="{{ previous }}" aria-label="{% translate 'Previous week' %}">←</a>{% endif %}
-    <a class="button" href="{{ today }}">{% translate "Today" %}</a>
-    {% if next %}<a class="button" href="{{ next }}" aria-label="{% translate 'Next week' %}">→</a>{% endif %}
+    {% translate "Previous week" as previous_label %}
+    {% translate "Today" as today_label %}
+    {% translate "Next week" as next_label %}
+    {% if previous %}{% include 'queue/filter_control.html' with target=previous label="←" accessible_label=previous_label %}{% endif %}
+    {% include 'queue/filter_control.html' with target=today label=today_label %}
+    {% if next %}{% include 'queue/filter_control.html' with target=next label="→" accessible_label=next_label %}{% endif %}
   </nav>
-  <form method="get" action="{{ base_url }}" class="actions agenda-date">
+  {% if searching %}<div class="actions agenda-date">
+  {% else %}<form method="get" action="{{ base_url }}" class="actions agenda-date">{% endif %}
     <label class="sr" for="agenda-day-input">{% translate "Go to date" %}</label>
-    <input type="date" id="agenda-day-input" name="day" value="{{ day|date:'Y-m-d' }}" required>
+    <input type="date" id="agenda-day-input" name="day"{% if searching %} form="visit-search"{% endif %} value="{{ day|date:'Y-m-d' }}" required>
     {% if team %}
       <label class="sr" for="agenda-agent">{% translate "Agent" %}</label>
       <select id="agenda-agent" name="agent">
@@ -29,14 +34,16 @@
         {% endfor %}
       </select>
     {% endif %}
-    <button type="submit">{% translate "Apply" %}</button>
-  </form>
+    <button type="submit"{% if searching %} form="visit-search" formaction="{{ base_url }}"{% endif %}>{% translate "Apply" %}</button>
+  {% if searching %}</div>{% else %}</form>{% endif %}
   <nav class="agenda-days" aria-label="{% translate 'Days of the week' %}">
     {% for item, count, url in days %}
-      <a class="button{% if item == day %} primary{% endif %}" href="{{ url }}"{% if item == day %} aria-current="date"{% endif %}>
+      {% if searching %}<button type="submit" form="visit-search" formaction="{{ url }}"
+      {% else %}<a href="{{ url }}"{% endif %}
+        class="button{% if item == day %} primary{% endif %}"{% if item == day %} aria-current="date"{% endif %}>
         <time datetime="{{ item|date:'Y-m-d' }}">{{ item|date:"D" }} <strong>{{ item|date:"j" }}</strong></time>
         <span>{{ count }}</span>
-      </a>
+      {% if searching %}</button>{% else %}</a>{% endif %}
     {% endfor %}
   </nav>
 </section>
@@ -53,7 +60,7 @@
       {% endfor %}
     </ul>
   {% else %}
-    {% include 'queue/visit_search.html' %}
+    {% if not searching %}{% include 'queue/visit_search.html' %}{% endif %}
     <ul class="location-list">
       {% for intervention_id, number in contacts %}
         <li><a class="button agenda-contact" href="{% url 'my-visit' store.pk intervention_id %}?origin=agenda&amp;day={{ day|date:'Y-m-d' }}{% if not searching %}&amp;page={{ contacts.number|unlocalize }}{% endif %}">{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</a></li>
