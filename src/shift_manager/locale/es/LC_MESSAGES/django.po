@@ -520,6 +520,18 @@ msgstr "Tipo de documento"
 msgid "Document number"
 msgstr "Número de documento"
 
+msgid "Telephone carrier"
+msgstr "Compañía telefónica"
+
+msgid "Unknown carrier"
+msgstr "Compañía desconocida"
+
+msgid "Other carrier"
+msgstr "Otra compañía"
+
+msgid "Choose an available carrier."
+msgstr "Selecciona una compañía disponible."
+
 msgid "Phone"
 msgstr "Teléfono"
 

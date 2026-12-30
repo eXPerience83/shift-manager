@@ -320,3 +320,36 @@ def test_carrier_upgrade_keeps_existing_categories_and_guards_catalog_downgrade(
         if created is not None:
             created.delete()
         MigrationExecutor(connection).migrate(leaf_targets)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_carrier_snapshot_upgrade_keeps_legacy_details_and_blocks_loss():
+    from shift_manager.accounts.models import Location, Organization, User
+    from shift_manager.queue.models import QueueEntry, VisitDetails
+
+    previous = ("queue", "0012_carrier")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    created = None
+    try:
+        executor.migrate([previous])
+        old = executor.loader.project_state([previous]).apps.get_model("queue", "VisitDetails")
+        store = Location.objects.create(
+            organization=Organization.objects.create(name="Synthetic"), name="North"
+        )
+        actor = User.objects.create(username="synthetic-operation")
+        entry = QueueEntry.objects.create(location=store, number=1, created_by=actor)
+        old.objects.create(entry_id=entry.pk, notes="Legacy")
+        MigrationExecutor(connection).migrate(leaf_targets)
+        created = VisitDetails.objects.get(entry=entry)
+        assert created.carrier == "" and created.notes == "Legacy"
+        created.carrier = "unknown"
+        created.save(update_fields=["carrier"])
+        with pytest.raises(RuntimeError, match="carrier snapshots"):
+            MigrationExecutor(connection).migrate([previous])
+        created.refresh_from_db()
+        assert created.carrier == "unknown"
+    finally:
+        if created is not None:
+            created.delete()
+        MigrationExecutor(connection).migrate(leaf_targets)

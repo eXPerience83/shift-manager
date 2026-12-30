@@ -189,6 +189,8 @@ def export_my_visits(request, location_id):
     csv_response["Content-Disposition"] = f'attachment; filename="my-visits-{day.isoformat()}.csv"'
     writer = csv.writer(csv_response, quoting=csv.QUOTE_ALL)
     hidden = effective_hidden_fields(organization)
+    if "carrier" not in hidden and not organization.carrier_set.exists():
+        hidden.add("carrier")
     fields = [name for name in FIELD_LABELS if name not in hidden]
     writer.writerow([_("Ticket"), _("Ended"), *(FIELD_LABELS[name] for name in fields)])
     for intervention in visits.iterator():
@@ -196,6 +198,8 @@ def export_my_visits(request, location_id):
         details = getattr(entry, "details", None) if include_details else None
         row_hidden = effective_hidden_fields(organization, details)
         values = {name: getattr(details, name, "") for name in fields if name not in row_hidden}
+        if details and "carrier" not in row_hidden:
+            values["carrier"] = details.carrier_label()
         values["category"] = entry.category_label
         writer.writerow(
             [

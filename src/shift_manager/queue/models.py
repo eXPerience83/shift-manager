@@ -1,6 +1,7 @@
 """A visit enters the queue once and may have successive service interactions."""
 
 from django.conf import settings
+from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models.functions import Length
 from django.db.models.lookups import LessThanOrEqual
@@ -167,12 +168,15 @@ class Interaction(models.Model):
         return f"Service interaction for entry {self.entry_id}"
 
 
+CARRIER_OPTIONS = (("unknown", _("Unknown carrier")), ("other", _("Other carrier")))
+
 VISIT_PERSONAL_FIELDS = (
     "customer_type",
     "customer_name",
     "document_type",
     "document_number",
     "phone",
+    "carrier",
     "email",
     "notes",
     "follow_up",
@@ -209,6 +213,12 @@ class VisitDetails(models.Model):
     document_type = models.CharField(max_length=10, choices=DocumentType.choices, blank=True)
     document_number = models.CharField(max_length=40, blank=True)
     phone = models.CharField(max_length=40, blank=True)
+    # Store a label snapshot, not a live reference that changes on catalog edits.
+    carrier = models.CharField(
+        max_length=125,
+        blank=True,
+        validators=[RegexValidator(r"\A(?:unknown|other|name:.{1,120})\Z")],
+    )
     email = models.EmailField(blank=True)
     notes = models.TextField(max_length=VISIT_NOTES_MAX_LENGTH, blank=True)
     follow_up = models.BooleanField(default=False)
@@ -232,6 +242,9 @@ class VisitDetails(models.Model):
 
     def __str__(self):
         return f"Details for ticket {self.entry_id}"
+
+    def carrier_label(self):
+        return dict(CARRIER_OPTIONS).get(self.carrier, self.carrier.removeprefix("name:"))
 
 
 class VisitPrivacyAudit(models.Model):
