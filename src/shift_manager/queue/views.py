@@ -18,6 +18,7 @@ from django.utils.translation import gettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
+from shift_manager.accounts.models import MAX_AGENT_ABSOLUTE_MINUTES
 from shift_manager.accounts.permissions import grants_for, locations_for
 from shift_manager.queue.follow_up import reminder
 from shift_manager.queue.models import QueueEntry, QueueEvent, ServiceCategory
@@ -203,8 +204,10 @@ def _run_command(request, location_id, command):
     action = command["action"]
     if action in ("enqueue", "immediate"):
         try:
+            # A live session can outlast one cookie as other tabs renew activity.
+            # The normal session and grant checks still apply to every submission.
             value = _creation_signer(request, location_id).unsign(
-                command["operation"], max_age=settings.SESSION_COOKIE_AGE
+                command["operation"], max_age=MAX_AGENT_ABSOLUTE_MINUTES * 60
             )
             operation_id = UUID(value)
         except (signing.BadSignature, ValueError) as error:

@@ -1266,6 +1266,25 @@ async function verifyNavigationRefresh(page, queueUrl) {
       "An unchanged navigation scope must not reload the queue",
     );
 
+    // A pre-upgrade tab must reload before accepting the new creation form.
+    const marker = page.locator("[data-queue-snapshot]");
+    const expected = await marker.getAttribute("data-queue-snapshot");
+    assert.match(expected, /:9$/);
+    await marker.evaluate((snapshot) => {
+      snapshot.dataset.queueSnapshot = snapshot.dataset.queueSnapshot.replace(/:9$/, ":8");
+      snapshot.querySelector('input[name="operation"]').remove();
+    });
+    const upgrade = page.waitForEvent("framenavigated", {
+      predicate: (frame) => frame === page.mainFrame(),
+      timeout: 10000,
+    });
+    await refreshQueue(page);
+    await upgrade;
+    await page.waitForLoadState("load", { timeout: 10000 });
+    assert.equal(page.url(), queueUrl);
+    assert.equal(await marker.getAttribute("data-queue-snapshot"), expected);
+    assert(await page.locator('input[name="operation"]').inputValue());
+
     await page.route(`**${snapshotPath}*`, async (route) => {
       const response = await route.fetch();
       const originalBody = await response.text();

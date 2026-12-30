@@ -309,7 +309,7 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:8"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:9"' in response.text
     assert 'data-shell-agent="yes"' in response.text
     assert 'data-shell-agenda="yes"' in response.text
     assert 'data-shell-pending="yes"' in response.text
@@ -785,6 +785,34 @@ def test_creation_operation_requires_current_scope_and_valid_form(signed_agent, 
         expired.setattr(signing.TimestampSigner, "timestamp", lambda self: "0")
         stale = creation_command(client, path, command["category"])
     assert client.post(path, stale, secure=True).status_code == 400
+    assert QueueEntry.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_same_live_session_can_retry_beyond_one_cookie_lifetime(signed_agent, monkeypatch):
+    client, actor = signed_agent
+    parent = Organization.objects.create(name="Synthetic", agent_absolute_minutes=24 * 60)
+    store = Location.objects.create(organization=parent, name="North")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = reverse("location-queue", args=[store.pk])
+    session = client.session
+    started = session_time() - 9 * 3600
+    session[VERIFIED] = {**session[VERIFIED], "start": started}
+    session.save()
+    with monkeypatch.context() as earlier:
+        earlier.setattr(
+            signing.TimestampSigner, "timestamp", lambda self: signing.b62_encode(started)
+        )
+        command = creation_command(client, path, queue_reason(store.pk))
+
+    assert client.post(path, command, secure=True).status_code == 302
+    assert client.post(path, command, secure=True).status_code == 302
+    assert QueueEntry.objects.count() == 1
+    # Shortening the live session policy still takes effect before a replay.
+    parent.agent_absolute_minutes = 8 * 60
+    parent.save(update_fields=["agent_absolute_minutes"])
+    response = client.post(path, command, secure=True)
+    assert response.status_code == 302 and response.url.startswith(reverse("sign-in"))
     assert QueueEntry.objects.count() == 1
 
 
