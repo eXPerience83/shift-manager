@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from traceback import print_tb
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import django
 import pyotp
@@ -42,7 +42,13 @@ from shift_manager.accounts.models import (  # noqa: E402
 from shift_manager.accounts.recovery import CUTOVER_PREFIX, _cutover  # noqa: E402
 from shift_manager.accounts.trusted_devices import new_device  # noqa: E402
 from shift_manager.queue import privacy_journal, retention  # noqa: E402
-from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails  # noqa: E402
+from shift_manager.queue.models import (  # noqa: E402
+    Interaction,
+    QueueEntry,
+    ServiceCategory,
+    VisitDetails,
+)
+from shift_manager.queue.service import enqueue  # noqa: E402
 
 PASSWORD = "Synthetic-login-only-for-restore-19"  # noqa: S105
 DIRECTORY = Path(os.environ.get("SHIFT_MANAGER_REHEARSAL_DIR", "/run/rehearsal"))
@@ -189,6 +195,18 @@ def prepare():
         )
         state["store"], state["other"] = store.pk, other.pk
         state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
+        category = ServiceCategory.objects.create(
+            organization=organization, name="Synthetic reason"
+        )
+        operation_id = uuid4()
+        waiting = enqueue(
+            current_agent, store.pk, category=str(category.pk), operation_id=operation_id
+        )
+        state["creation"] = {
+            "id": operation_id.hex,
+            "ticket": waiting.pk,
+            "category": str(category.pk),
+        }
         VisitExportRestriction.objects.create(
             organization=organization, location=other, imposed_by=root
         )
@@ -607,6 +625,19 @@ def verify_restore(state):
         assert not VisitExportRestriction.denies(
             store.organization_id, state["other"], user("current").pk
         )
+        # Replay the stored service operation after authorization has been reconciled.
+        creation = state["creation"]
+        operation_id = UUID(creation["id"])
+        waiting = QueueEntry.objects.get(pk=creation["ticket"])
+        assert waiting.creation_id == operation_id
+        assert waiting.creation_request == f"enqueue:{creation['category']}"
+        assert waiting.location_id == store.pk and waiting.created_by_id == user("current").pk
+        assert not waiting.interactions.exists()
+        replay = enqueue(
+            user("current"), store.pk, category=creation["category"], operation_id=operation_id
+        )
+        assert replay == waiting
+        assert QueueEntry.objects.filter(location=store).count() == len(state["visits"]) + 1
         rectified, restricted, blocked, erased = state["visits"]
         assert VisitDetails.objects.get(entry_id=rectified).customer_name == "Fictitious corrected"
         assert (
@@ -623,6 +654,7 @@ def verify_restore(state):
         )
         apply_reference(REFERENCE, state["digest"])
         assert request(new_session, "location-queue", state["store"]).status_code == 200
+    print("Verified the restored creation operation and a single waiting ticket.")
     print(
         "Verified PostgreSQL restore, failed admissions, rights replay, authorization and safe retries."
     )
