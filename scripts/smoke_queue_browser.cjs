@@ -82,13 +82,17 @@ async function measureStores(browser, origin, rounds, concurrency) {
     assert.equal(initial.status(), 200);
     const initialHTML = await initial.text();
     assert.match(initialHTML, /No active tickets\./);
-    const reason = await page.evaluate((html) => {
+    const { reason, operation } = await page.evaluate((html) => {
       const doc = new DOMParser().parseFromString(html, "text/html");
-      return doc.querySelector('#category option[value]:not([value=""])')?.value;
+      return {
+        reason: doc.querySelector('#category option[value]:not([value=""])')?.value,
+        operation: doc.querySelector('input[name="operation"]')?.value,
+      };
     }, initialHTML);
     assert(reason, "The synthetic store needs an active category.");
     await initial.dispose();
-    const added = await request(session, { action: "enqueue", category: reason });
+    assert(operation);
+    const added = await request(session, { action: "enqueue", category: reason, operation });
     assert.equal(added.status(), 302);
     await added.dispose();
     const claims = await Promise.all(
@@ -1262,6 +1266,25 @@ async function verifyNavigationRefresh(page, queueUrl) {
       "An unchanged navigation scope must not reload the queue",
     );
 
+    // A pre-upgrade tab must reload before accepting the new creation form.
+    const marker = page.locator("[data-queue-snapshot]");
+    const expected = await marker.getAttribute("data-queue-snapshot");
+    assert.match(expected, /:9$/);
+    await marker.evaluate((snapshot) => {
+      snapshot.dataset.queueSnapshot = snapshot.dataset.queueSnapshot.replace(/:9$/, ":8");
+      snapshot.querySelector('input[name="operation"]').remove();
+    });
+    const upgrade = page.waitForEvent("framenavigated", {
+      predicate: (frame) => frame === page.mainFrame(),
+      timeout: 10000,
+    });
+    await refreshQueue(page);
+    await upgrade;
+    await page.waitForLoadState("load", { timeout: 10000 });
+    assert.equal(page.url(), queueUrl);
+    assert.equal(await marker.getAttribute("data-queue-snapshot"), expected);
+    assert(await page.locator('input[name="operation"]').inputValue());
+
     await page.route(`**${snapshotPath}*`, async (route) => {
       const response = await route.fetch();
       const originalBody = await response.text();
@@ -1381,6 +1404,9 @@ async function verifyQueuePriority(page, queueUrl) {
   await category.focus();
   const updated = page.locator(".board-head time");
   const originalDocument = await page.locator("body").elementHandle();
+  const operation = page.locator('input[name="operation"]');
+  const originalOperation = await operation.inputValue();
+  assert(originalOperation);
   for (let cycle = 0; cycle < 3; cycle += 1) {
     await page.waitForFunction(
       (previous) => document.querySelector(".board-head time").dateTime !== previous,
@@ -1388,6 +1414,7 @@ async function verifyQueuePriority(page, queueUrl) {
       { timeout: 25_000 },
     );
     assert.equal(await category.inputValue(), "collection");
+    assert.equal(await operation.inputValue(), originalOperation);
     assert(await category.evaluate((select) => select === document.activeElement));
     assert.equal(page.url(), queueUrl);
     assert(await originalDocument.evaluate((body) => body === document.body));
@@ -1577,6 +1604,8 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
   const context = page.context();
   const other = await context.newPage();
   try {
+    const operation = page.locator('input[name="operation"]');
+    const before = await operation.inputValue();
     const category = page.getByLabel("Category", { exact: true });
     await category.selectOption("collection");
     await category.focus();
@@ -1613,6 +1642,10 @@ async function verifySameUserReauthentication(page, queueUrl, credentials) {
     assert.equal(await category.inputValue(), "collection");
     assert(await category.evaluate((select) => select === document.activeElement));
 
+    assert(
+      before && (await operation.inputValue()) !== before,
+      "Session change must renew the operation",
+    );
     const post = page.waitForResponse(
       (response) => response.url() === queueUrl && response.request().method() === "POST",
     );
@@ -2515,6 +2548,8 @@ async function smoke() {
     if (regression === "focus") {
       smokeStage = "B02 queue priority, responsive layout and ordinary polling";
       await verifyQueuePriority(page, queueUrl);
+      smokeStage = "B02 queue form after same-user reauthentication";
+      await verifySameUserReauthentication(page, queueUrl, { username, password, seed });
       smokeStage = "absence, recovery and manual selection";
       await verifyQueueLifecycle(page, queueUrl);
       smokeStage = "B03 draft protection and transfer from the active visit form";

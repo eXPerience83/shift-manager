@@ -9,7 +9,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
-from queue_support import enqueue_synthetic, start_synthetic
+from queue_support import creation_command, enqueue_synthetic, start_synthetic
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
@@ -437,7 +437,7 @@ def test_only_platform_admin_configures_fields_and_capture_obeys_current_configu
     assert b'name="category"' in client.get(queue, secure=True).content
     category = ServiceCategory.objects.create(organization=store.organization, name="Synthetic")
     assert (
-        client.post(queue, {"action": "enqueue", "category": category.pk}, secure=True).status_code
+        client.post(queue, creation_command(client, queue, category.pk), secure=True).status_code
         == 302
     )
     ticket = store.queueentry_set.get(service_category=category)

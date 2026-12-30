@@ -1,6 +1,6 @@
 {% load i18n l10n tz %}
 {# Bump the version when snapshot changes need a new shell; older shells reload on mismatch. #}
-<div data-queue-snapshot="{{ user.pk|unlocalize }}:8"
+<div data-queue-snapshot="{{ user.pk|unlocalize }}:9"
      data-shell-agent="{{ shell_agent|yesno:'yes,no' }}"
      data-shell-agenda="{{ shell_agenda_visible|yesno:'yes,no' }}"
      data-shell-pending="{{ shell_pending_visible|yesno:'yes,no' }}"
@@ -72,6 +72,7 @@
       {% if can_create and categories %}
         <form class="add-ticket queue-create panel" method="post" data-queue-write>
           {% csrf_token %}
+          <input type="hidden" name="operation" value="{{ creation_operation }}" data-creation-scope="{{ creation_scope }}">
           <label for="category">{% translate "Category" %}</label>
           <select id="category" name="category" data-queue-focus="category" required>
             <option value="">{% translate "Choose a category" %}</option>

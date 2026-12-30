@@ -57,6 +57,9 @@ class QueueEntry(models.Model):
     service_category = models.ForeignKey(ServiceCategory, on_delete=models.PROTECT, null=True)
     category_label = models.CharField(max_length=120, blank=True, editable=False)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    # Legacy rows have no operation. Keep the original request even if completion changes the reason.
+    creation_id = models.UUIDField(unique=True, null=True, editable=False)
+    creation_request = models.CharField(max_length=29, blank=True, default="", editable=False)
     arrived_at = models.DateTimeField(default=timezone.now, editable=False)
     inactive_reason = models.CharField(max_length=9, choices=InactiveReason.choices, blank=True)
     rejoined_at = models.DateTimeField(null=True, editable=False)

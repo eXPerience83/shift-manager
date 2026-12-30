@@ -5,10 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 from cryptography.fernet import Fernet
+from django.core import signing
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
-from queue_support import enqueue_synthetic, queue_reason, start_synthetic
+from queue_support import creation_command, enqueue_synthetic, queue_reason, start_synthetic
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
@@ -72,7 +73,7 @@ def test_queue_reads_and_transitions_are_guarded(signed_agent):
 
     assert (
         client.post(
-            path, {"action": "enqueue", "category": queue_reason(store.pk)}, secure=True
+            path, creation_command(client, path, queue_reason(store.pk)), secure=True
         ).status_code
         == 302
     )
@@ -116,7 +117,7 @@ def test_claim_opens_existing_private_details_without_requiring_data(signed_agen
     )
     command = {"action": "immediate" if action == "immediate" else "start"}
     if action == "immediate":
-        command["category"] = reason.pk
+        command = creation_command(client, path, reason.pk, action="immediate")
     if action != "immediate":
         first = enqueue_synthetic(actor, store.pk, category=str(reason.pk))
         if action == "manual":
@@ -167,7 +168,9 @@ def test_unavailable_details_still_provide_return_to_queue(signed_agent, monkeyp
     LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
     path = reverse("location-queue", args=[store.pk])
     started = client.post(
-        path, {"action": "immediate", "category": queue_reason(store.pk)}, secure=True
+        path,
+        creation_command(client, path, queue_reason(store.pk), action="immediate"),
+        secure=True,
     )
     monkeypatch.setattr("shift_manager.queue.details.privacy_journal.current", lambda: False)
     response = client.get(started["Location"], secure=True)
@@ -204,10 +207,10 @@ def test_one_waiting_ticket_form_requires_an_explicit_category(signed_agent):
     assert page.content.count(b'name="action" value="enqueue"') == 1
     assert b'name="category" data-queue-focus="category" required' in page.content
     assert b'data-queue-focus="quick-enqueue"' not in page.content
-    assert client.post(path, {"action": "enqueue"}, secure=True).status_code == 400
+    assert client.post(path, creation_command(client, path, ""), secure=True).status_code == 400
     assert not store.queueentry_set.exists()
     assert (
-        client.post(path, {"action": "enqueue", "category": category.pk}, secure=True).status_code
+        client.post(path, creation_command(client, path, category.pk), secure=True).status_code
         == 302
     )
     ticket = store.queueentry_set.get()
@@ -306,7 +309,7 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:8"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:9"' in response.text
     assert 'data-shell-agent="yes"' in response.text
     assert 'data-shell-agenda="yes"' in response.text
     assert 'data-shell-pending="yes"' in response.text
@@ -648,12 +651,14 @@ def test_busy_agent_has_no_call_controls_and_direct_posts_are_rejected(signed_ag
     LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
     path = reverse("location-queue", args=[store.pk])
     started = client.post(
-        path, {"action": "immediate", "category": queue_reason(store.pk)}, secure=True
+        path,
+        creation_command(client, path, queue_reason(store.pk), action="immediate"),
+        secure=True,
     )
     assert started.status_code == 302
     assert (
         client.post(
-            path, {"action": "enqueue", "category": queue_reason(store.pk)}, secure=True
+            path, creation_command(client, path, queue_reason(store.pk)), secure=True
         ).status_code
         == 302
     )
@@ -667,7 +672,7 @@ def test_busy_agent_has_no_call_controls_and_direct_posts_are_rejected(signed_ag
     for command in (
         {"action": "start"},
         {"action": "start", "entry": waiting.pk},
-        {"action": "immediate"},
+        creation_command(client, path, queue_reason(store.pk), action="immediate"),
     ):
         assert client.post(path, command, secure=True).status_code == 409
     assert Interaction.objects.filter(agent=actor, ended_at__isnull=True).count() == 1
@@ -702,3 +707,148 @@ def test_rejoined_wait_and_service_clock_are_separate(signed_agent, monkeypatch)
     assert "Initial wait: 20" in serving.text
     assert "Wait after rejoining: 7" in serving.text
     assert "Current service: 3" in serving.text
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["enqueue", "immediate"])
+def test_creation_retries_keep_the_first_result_and_new_forms_allow_new_intentions(
+    signed_agent, action
+):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Synthetic"), name="North"
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = reverse("location-queue", args=[store.pk])
+    category = queue_reason(store.pk)
+    command = creation_command(client, path, category, action=action)
+    first = client.post(path, command, secure=True)
+    assert first.status_code == 302
+    ticket = QueueEntry.objects.get()
+    assert ticket.creation_id
+    assert command["operation"] not in first.url
+    other = ServiceCategory.objects.create(organization=store.organization, name="Other")
+    for change in (
+        {"category": other.pk},
+        {"action": "enqueue" if action == "immediate" else "immediate"},
+    ):
+        assert client.post(path, command | change, secure=True).status_code == 409
+    ServiceCategory.objects.filter(pk=category).update(active=False)
+    retry = client.post(path, command, secure=True)
+    assert retry.status_code == 302 and retry.url == first.url
+    assert QueueEntry.objects.count() == 1
+    assert Interaction.objects.count() == (action == "immediate")
+    if action == "immediate":
+        from shift_manager.queue.service import complete_service
+
+        complete_service(actor, store.pk, entry_id=ticket.pk, category_id=other.pk)
+        assert client.post(path, command, secure=True).status_code == 409
+    ServiceCategory.objects.filter(pk=category).update(active=True)
+    new = creation_command(client, path, category, action=action)
+    assert new["operation"] != command["operation"]
+    assert client.post(path, new, secure=True).status_code == 302
+    assert list(QueueEntry.objects.order_by("number").values_list("number", flat=True)) == [1, 2]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_creation_operation_requires_current_scope_and_valid_form(signed_agent, monkeypatch):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Synthetic"), name="North"
+    )
+    other = Location.objects.create(organization=store.organization, name="South")
+    grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = reverse("location-queue", args=[store.pk])
+    command = creation_command(client, path, queue_reason(store.pk))
+    with monkeypatch.context() as lost:
+
+        def drop_response(*args, **kwargs):
+            raise ConnectionError("Synthetic lost response after commit")
+
+        lost.setattr("shift_manager.queue.views.redirect", drop_response)
+        with pytest.raises(ConnectionError):
+            client.post(path, command, secure=True)
+    assert QueueEntry.objects.count() == 1
+    assert client.post(path, command, secure=True).status_code == 302
+    for invalid in ("", command["operation"] + "x"):
+        assert client.post(path, command | {"operation": invalid}, secure=True).status_code == 400
+    assert (
+        client.post(reverse("location-queue", args=[other.pk]), command, secure=True).status_code
+        == 403
+    )
+    grant.role = LocationGrant.Role.COORDINATOR
+    grant.save(update_fields=["role"])
+    assert client.post(path, command, secure=True).status_code == 403
+    grant.role = LocationGrant.Role.AGENT
+    grant.save(update_fields=["role"])
+    with monkeypatch.context() as expired:
+        expired.setattr(signing.TimestampSigner, "timestamp", lambda self: "0")
+        stale = creation_command(client, path, command["category"])
+    assert client.post(path, stale, secure=True).status_code == 400
+    assert QueueEntry.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_same_live_session_can_retry_beyond_one_cookie_lifetime(signed_agent, monkeypatch):
+    client, actor = signed_agent
+    parent = Organization.objects.create(name="Synthetic", agent_absolute_minutes=24 * 60)
+    store = Location.objects.create(organization=parent, name="North")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = reverse("location-queue", args=[store.pk])
+    session = client.session
+    started = session_time() - 9 * 3600
+    session[VERIFIED] = {**session[VERIFIED], "start": started}
+    session.save()
+    with monkeypatch.context() as earlier:
+        earlier.setattr(
+            signing.TimestampSigner, "timestamp", lambda self: signing.b62_encode(started)
+        )
+        command = creation_command(client, path, queue_reason(store.pk))
+
+    assert client.post(path, command, secure=True).status_code == 302
+    assert client.post(path, command, secure=True).status_code == 302
+    assert QueueEntry.objects.count() == 1
+    # Shortening the live session policy still takes effect before a replay.
+    parent.agent_absolute_minutes = 8 * 60
+    parent.save(update_fields=["agent_absolute_minutes"])
+    response = client.post(path, command, secure=True)
+    assert response.status_code == 302 and response.url.startswith(reverse("sign-in"))
+    assert QueueEntry.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_unused_creation_operation_is_bound_to_actor_store_and_session(signed_agent):
+    from test_visit_details import sign_in
+
+    client, actor = signed_agent
+    parent = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=parent, name="North")
+    other = Location.objects.create(organization=parent, name="South")
+    peer = User.objects.create_user(username="synthetic-peer")
+    for user, location in ((actor, store), (actor, other), (peer, store)):
+        LocationGrant.objects.create(
+            user=user, location=location, role=LocationGrant.Role.LOCATION_ADMIN
+        )
+    path = reverse("location-queue", args=[store.pk])
+    command = creation_command(client, path, queue_reason(store.pk))
+    original = client.get(path, secure=True)
+    fragment = client.get(reverse("queue-snapshot", args=[store.pk]), secure=True)
+    scope = original.context["creation_scope"]
+    assert scope and fragment.context["creation_scope"] == scope
+    assert client.session.session_key not in original.text
+    assert (
+        client.post(reverse("location-queue", args=[other.pk]), command, secure=True).status_code
+        == 400
+    )
+    assert sign_in(peer).post(path, command, secure=True).status_code == 400
+
+    renewed = sign_in(actor)
+    assert renewed.get(path, secure=True).context["creation_scope"] != scope
+    assert renewed.post(path, command, secure=True).status_code == 400
+    assert not QueueEntry.objects.exists()
+    assert (
+        renewed.post(
+            path, creation_command(renewed, path, command["category"]), secure=True
+        ).status_code
+        == 302
+    )

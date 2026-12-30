@@ -25,3 +25,12 @@ def start_synthetic(user, location_id, *, entry_id=None, immediate=False, catego
     return start_service(
         user, location_id, entry_id=entry_id, immediate=immediate, category=category or ""
     )
+
+
+def creation_command(client, path, category, *, action="enqueue"):
+    page = client.get(path, secure=True)
+    return {
+        "action": action,
+        "category": category,
+        "operation": page.context["creation_operation"],
+    }

@@ -295,6 +295,16 @@ if (connection) {
         }
       }
 
+      // Preserve the operation across polls, but rotate it after reauthentication.
+      const operation = snapshot.querySelector('input[name="operation"]');
+      const replacement = next.querySelector('input[name="operation"]');
+      if (
+        operation?.dataset.creationScope &&
+        operation.dataset.creationScope === replacement?.dataset.creationScope
+      ) {
+        replacement.value = operation.value;
+      }
+
       const focused = document.activeElement;
       const selection = new Map(
         Array.from(snapshot.querySelectorAll("select[data-queue-focus]"), (select) => [

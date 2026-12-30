@@ -1,10 +1,12 @@
 """Render authorized location queues and delegate transitions to the queue service."""
 
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from django import forms
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.core import signing
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import DatabaseError
@@ -16,6 +18,7 @@ from django.utils.translation import gettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
+from shift_manager.accounts.models import MAX_AGENT_ABSOLUTE_MINUTES
 from shift_manager.accounts.permissions import grants_for, locations_for
 from shift_manager.queue.follow_up import reminder
 from shift_manager.queue.models import QueueEntry, QueueEvent, ServiceCategory
@@ -53,6 +56,7 @@ class QueueCommand(forms.Form):
     entry = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     interaction = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     recipient = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
+    operation = forms.CharField(required=False, max_length=128)
     category = forms.CharField(required=False, max_length=19)
 
 
@@ -83,7 +87,7 @@ def location_queue(request, location_id):
     if request.method == "POST":
         if form.is_valid():
             try:
-                active_visit = _run_command(request.user, store.pk, form.cleaned_data)
+                active_visit = _run_command(request, store.pk, form.cleaned_data)
             except QueueConflict as error:
                 status, problem = 409, str(error)
             except ValidationError:
@@ -157,6 +161,8 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
             # A count timeout must leave the operational queue usable.
             pass
     captured_at = timezone.now()
+    can_create = not roles.isdisjoint(QUEUE_CREATE_ROLES)
+    signer = _creation_signer(request, store.pk) if can_create else None
     return {
         "store": store,
         "reminder": follow_up_reminder,
@@ -169,7 +175,10 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         "captured_at": captured_at,
         "updated_at": captured_at.astimezone(ZoneInfo(store.timezone_name)),
         "counts": counts,
-        "can_create": not roles.isdisjoint(QUEUE_CREATE_ROLES),
+        "creation_operation": signer.sign(uuid4().hex) if signer else "",
+        # Compare scopes across fragments without exposing the session key.
+        "creation_scope": signer.signature("form-scope") if signer else "",
+        "can_create": can_create,
         "can_manage_staff": Role.LOCATION_ADMIN in roles,
         "can_serve": can_serve,
         "can_start": can_serve and not agent_is_busy(user.pk),
@@ -178,23 +187,49 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
             ServiceCategory.objects.filter(
                 organization_id=store.organization_id, active=True
             ).order_by("name", "pk")
-            if not roles.isdisjoint(QUEUE_CREATE_ROLES)
+            if can_create
             else ()
         ),
     }
 
 
-def _run_command(user, location_id, command):
+def _creation_signer(request, location_id):
+    return signing.TimestampSigner(
+        salt=f"queue.create:{request.user.pk}:{location_id}:{request.session.session_key}"
+    )
+
+
+def _run_command(request, location_id, command):
+    user = request.user
+    action = command["action"]
+    if action in ("enqueue", "immediate"):
+        try:
+            # A live session can outlast one cookie as other tabs renew activity.
+            # The normal session and grant checks still apply to every submission.
+            value = _creation_signer(request, location_id).unsign(
+                command["operation"], max_age=MAX_AGENT_ABSOLUTE_MINUTES * 60
+            )
+            operation_id = UUID(value)
+        except (signing.BadSignature, ValueError) as error:
+            roles = QUEUE_CREATE_ROLES if action == "enqueue" else [Role.AGENT]
+            _location(user, location_id, roles=roles)
+            raise ValidationError("Invalid creation operation.") from error
+
     entry = command["entry"]
     category = command["category"]
-    match command["action"]:
+    match action:
         case "enqueue":
-            enqueue(user, location_id, category=category)
+            enqueue(user, location_id, category=category, operation_id=operation_id)
         case "start":
             return start_service(user, location_id, entry_id=entry)
         case "immediate":
             return start_service(
-                user, location_id, immediate=True, entry_id=entry, category=category
+                user,
+                location_id,
+                immediate=True,
+                entry_id=entry,
+                category=category,
+                operation_id=operation_id,
             )
         case "finish":
             if entry is None:
