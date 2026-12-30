@@ -121,6 +121,36 @@ else:
     docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
       --entrypoint /usr/bin/sha256sum "$image" /usr/local/bin/gosu > "$root/reports/db-gosu.sha256"
   fi
+  # Bind the installed bytes to this smoke-tested image. The inherited layers and
+  # the final filesystem can differ, even when their package inventories agree.
+  if [[ ${1:-} == --private-ci ]]; then
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /bin/sh "$image" -ec '
+        service=$1
+        set -- /usr/bin/sqv /usr/lib/x86_64-linux-gnu/libpq.so.5
+        if [ "$service" = app ]; then
+          # Bind the public asset inputs omitted by package scanners to this App.
+          set -- "$@" /app/src/shift_manager/pwa/icon-192.png /app/src/shift_manager/pwa/icon-512.png \
+            /app/src/shift_manager/pwa/manifest.webmanifest /app/src/shift_manager/pwa/worker.js \
+            /app/src/shift_manager/pwa/shell.css /app/src/shift_manager/pwa/shell.js
+          set -- "$@" /app/.venv/lib/python*/site-packages/cryptography/hazmat/bindings/_rust*.so \
+            /app/.venv/lib/python*/site-packages/cryptography-*.dist-info/sboms/sbom.json \
+            /app/.venv/lib/python*/site-packages/cryptography-*.dist-info/sboms/cryptography-rust.cyclonedx.json
+        else
+          set -- "$@" /usr/lib/postgresql/19/bin/postgres /usr/lib/postgresql/19/bin/psql
+        fi
+        exec /usr/bin/sha256sum "$@"
+      ' sh "$service" > "$root/reports/$service-binaries.sha256"
+  fi
+  # JIT is a separate PGDG package. Include its bitcode and shared object
+  # even when an upstream layer changes without a package version change.
+  if [[ $service == db && ${1:-} == --private-ci ]]; then
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /usr/bin/find "$image" /usr/lib/postgresql/19/lib -type f \
+      \( -name '*.bc' -o -name llvmjit.so \) -exec /usr/bin/sha256sum '{}' + \
+      | LC_ALL=C sort -k2 > "$root/reports/db-jit.sha256"
+    test -s "$root/reports/db-jit.sha256"
+  fi
   # Capture linked-source indicators in the same native package database read.
   # Preserve the five-column input used by the existing strict gate.
   printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\tbuilt_using\tstatic_built_using\n' \
