@@ -337,10 +337,11 @@ def test_snapshot_tracks_navigation_visibility_when_field_policy_changes(signed_
     def visible_links():
         response = client.get(path, secure=True)
         assert response.status_code == 200
-        return (
-            'data-shell-agenda="yes"' in response.text,
-            'data-shell-pending="yes"' in response.text,
-        )
+        agenda = 'data-shell-agenda="yes"' in response.text
+        pending = 'data-shell-pending="yes"' in response.text
+        assert ('data-queue-focus="personal-agenda"' in response.text) == agenda
+        assert ('data-queue-focus="pending"' in response.text) == pending
+        return agenda, pending
 
     assert visible_links() == (True, True)
     organization.hidden_visit_fields = ["next_contact"]

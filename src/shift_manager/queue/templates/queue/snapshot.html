@@ -160,12 +160,12 @@
     </div>
   </section>
   <div data-queue-region>
-{% if reminder or can_manage_staff %}
+{% if reminder or can_manage_staff and shell_agenda_visible %}
   <nav class="actions" aria-label="{% translate 'Follow-up navigation' %}">
     {% if reminder %}
     <a class="button" data-queue-focus="pending" href="{% url 'my-visits' store.pk %}?pending=1">{% blocktranslate with count=reminder.total %}Follow-ups pending: {{ count }}{% endblocktranslate %}</a>
     {% endif %}
-    {% if "follow_up" not in store.organization.hidden_visit_fields and "next_contact" not in store.organization.hidden_visit_fields %}
+    {% if shell_agenda_visible %}
       {% if reminder %}
         <a class="button" data-queue-focus="personal-agenda" href="{% url 'my-follow-up-agenda' store.pk %}">{% translate "My follow-up agenda" %}</a>
       {% endif %}
