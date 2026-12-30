@@ -8,7 +8,13 @@ B01–B05 were integrated through #219 and #225–#228. B06, implemented in #191
 
 B01 landed in `5385bafbfd192dae11279485fd4ec30aa4d80eaf` via [#219](https://github.com/eXPerience83/shift-manager/pull/219). The [authenticated candidate run](https://github.com/eXPerience83/shift-manager/actions/runs/49362658143) passed focus, transfer, landscape logout at 667 × 375, MFA, PWA recovery and HTTPS trust checks. The optional [INF-01 workflow](https://github.com/eXPerience83/shift-manager/issues/222) is available for later blocks. Record successful exact-SHA runs and retain the workflow as optional pending its promotion criteria. [#7](https://github.com/eXPerience83/shift-manager/issues/7) tracks B01 evidence and the remaining Block B work. Physical acceptance remains pending.
 
-## Current checkpoint — 2026-12-20 (owner-approved consolidated plan)
+## Current checkpoint — 2026-12-30 (U01a integrated)
+
+U01a #261 was integrated at `183ca8672089a3c393d3f45fb23b13435a6f38fe` after the six candidate workflows, CodeRabbit approval and exact-head manual U01 smoke. [U01a closeout in #140](https://github.com/eXPerience83/shift-manager/issues/140#issuecomment-8011462735) records head/base, digest, measured occlusion and remaining diagnostic follow-up. Next U01b under #140/#7; no visual product correction or physical/PWA/native-zoom acceptance is implied. Follow the post-merge exact-SHA checks and current open maintenance PRs. [D4 expired on 2026-12-30 at 00:00 UTC](https://github.com/eXPerience83/shift-manager/issues/171#issuecomment-8204132168). Private synthetic CI retains its content checks and HIGH/CRITICAL reporting. Strict release admission remains blocked.
+
+[owner review clarification in #1](https://github.com/eXPerience83/shift-manager/issues/1#issuecomment-8011466687) confirms ordinary independent review is CodeRabbit, or equivalent independent AI review if unavailable and no explicit CodeRabbit pass is required; no routine duplicate review, no skipped check treated as success, no change to technical/specialist/human gates or explicit merge authorization. Continue the owner-approved execution order below; refresh live issue and PR state at each handoff.
+
+## Previous checkpoint — 2026-12-20 (owner-approved consolidated plan)
 
 Reference main before documentary consolidation: [e8a692757b444f375fc0fcb36161560d39f8b173](https://github.com/eXPerience83/shift-manager/tree/e8a692757b444f375fc0fcb36161560d39f8b173). [#248 final evidence](https://github.com/eXPerience83/shift-manager/issues/248#issuecomment-7891204237) records all five push workflows green after #253. DEMO 1 functional acceptance remains complete; physical/native zoom/PWA acceptance and strict artifact admission remain open. #248 B06a/B06b CI optimization is separate from original B06 build identity: #252 and #253 integrated, full container security retained, measure actual Bootstrap-light savings in a natural eligible PR. #251 security maintenance integrated, strict release BLOCKED; exact private synthetic CI-only deferrals expire exclusively 2026-12-30 UTC (#171).
 
@@ -259,7 +265,7 @@ Use the latest owner authorization and the live dependency gates to select the n
 
 - ASTRA handles architecture, contracts, complex design and specialist audits.
 - SOL implements approved slices, prepares fixtures, runs tests and CI, performs the initial review, corrects verified findings and requests CodeRabbit when authorized and eligible.
-- ChatGPT coordinates delivery, independently reviews functional changes, verifies CI, branch protections and CodeRabbit, and performs guarded integration with owner authorization.
+- The designated coordinator verifies CI, branch protections and required reviews before owner-authorized guarded integration. Apply the independent review rule in AGENTS.md to each exact candidate.
 - LUNA handles routine maintenance, documentation and bounded assignments.
 
 Apply [AGENTS.md](../AGENTS.md) to review, CI and integration. The owner retains release and deployment authority.
