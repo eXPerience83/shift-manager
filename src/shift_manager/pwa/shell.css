@@ -975,6 +975,45 @@ main > :is(.panel, .location-list) + :is(.panel, .location-list) {
   container-type: inline-size;
 }
 
+.week-navigation .button {
+  min-inline-size: 44px;
+}
+.agenda-date input {
+  flex: 1 1 9rem;
+}
+.agenda-date select {
+  flex: 1 1 12rem;
+}
+.agenda-layout .agenda-contact {
+  width: 100%;
+}
+.period-selector summary {
+  font-weight: 650;
+  color: var(--accent);
+}
+.pending-filters {
+  gap: 0.3rem;
+}
+.pending-filters .button {
+  padding-inline: 0.45rem;
+  font-size: 0.875rem;
+  text-align: center;
+}
+.pending-filters [aria-current] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.visit-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem;
+}
+.visit-search :is(label, .errorlist, a) {
+  grid-column: 1 / -1;
+}
+
 .agenda-days {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
