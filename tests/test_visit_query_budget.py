@@ -37,6 +37,7 @@ def test_visit_queries_by_page_size(scenario, monkeypatch, hidden):
         ]
         if "next_contact" not in hidden:
             routes.append(("agenda", client.get, agenda, day))
+            routes.append(("agenda-search", client.post, agenda, {"customer": "delivery"}))
         for label, method, url, params in routes:
             count = 0
 
