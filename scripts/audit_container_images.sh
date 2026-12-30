@@ -138,6 +138,62 @@ else:
         exec /usr/bin/sha256sum "$@"
       ' sh "$service" > "$root/reports/$service-binaries.sha256"
   fi
+  # One-off synthetic substitution measurement. Leave the packaged driver untouched.
+  if [[ ${1:-} == --private-ci && $service == app ]]; then
+    docker compose exec -T app python - <<'PYTHON' > "$root/reports/app-psycopg-substitution.txt"
+from pathlib import Path
+import hashlib
+import importlib.metadata
+import shutil
+import subprocess
+import sys
+import tempfile
+
+package = importlib.metadata.distribution("psycopg")
+assert package.version == "3.3.10"
+original = Path(package.locate_file("psycopg"))
+def fingerprint():
+    files = sorted(original.rglob("*.py"))
+    assert len(files) == 83
+    return hashlib.sha256(b"".join(
+        str(path.relative_to(original)).encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest()
+        for path in files
+    )).hexdigest()
+
+expected = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+assert fingerprint() == expected
+check = """
+from pathlib import Path
+import sys
+import django
+import psycopg.pq
+from psycopg.pq import pq_ctypes
+from django.db import connection
+assert Path(pq_ctypes.__file__).resolve().is_relative_to(Path(sys.argv[1]).resolve())
+assert psycopg.pq.__impl__ == "python"
+assert psycopg.pq.version() == 170012
+assert getattr(pq_ctypes, "synthetic_replacement", False) == (sys.argv[2] == "modified")
+django.setup()
+with connection.cursor() as cursor:
+    cursor.execute("SELECT 1")
+    assert cursor.fetchone() == (1,)
+connection.close()
+print(sys.argv[2], "python", psycopg.pq.version(), "SELECT 1")
+"""
+subprocess.run([sys.executable, "-c", check, str(original), "original"], check=True)
+with tempfile.TemporaryDirectory() as temporary:
+    copy = Path(temporary) / "psycopg"
+    shutil.copytree(original, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    module = copy / "pq" / "pq_ctypes.py"
+    source = module.read_text()
+    marker = "    return impl.PQlibVersion()"
+    assert source.count(marker) == 1
+    module.write_text(source.replace(marker, "    globals()['synthetic_replacement'] = True\n" + marker))
+    subprocess.run([sys.executable, "-c", check, str(copy), "modified"], cwd=temporary, check=True)
+assert fingerprint() == expected
+print("Original Python files unchanged", expected)
+PYTHON
+  fi
   # Capture linked-source indicators in the same native package database read.
   # Preserve the five-column input used by the existing strict gate.
   printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\tbuilt_using\tstatic_built_using\n' \
