@@ -11,7 +11,7 @@
   "exposure_inputs": {
     ".github/workflows/containers.yml": "441e7f7fbd3d5e51d26538a04f4798291db71f4e3cfd402ad84deae7dcb28e45",
     "docker/init-app-role.sql": "fdd44f039252aad0258004a6112a75bbe8bfe129e7d87001baf8cad7542e4fe7",
-    "tests/test_restore_rehearsal.py": "a1c61d7c060806dde64de1784cd48bd4e8024364ceb05d18928d2d397f01dc96"
+    "tests/test_restore_rehearsal.py": "04c6831aa3b35564952d76e08f1a940aaeb1ae2dc7247de20d9909675923f023"
   },
   "entries": [
     {
