@@ -17,6 +17,7 @@ from django.views.decorators.http import require_POST
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.queue import privacy_journal
+from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.identifiers import FOREIGN_DOCUMENT_TYPES, visible_document_types
 from shift_manager.queue.models import Interaction, VisitDetails
 from shift_manager.queue.service import Role, _location
@@ -25,25 +26,6 @@ CONTACT_DATE = "entry__details__next_contact"
 DISMISSAL = "follow_up_dismissal"
 
 PENDING_PERIODS = ("today", "overdue", "upcoming", "unscheduled")
-
-
-def effective_hidden_fields(organization, details=None):
-    """Apply capture dependencies before reading, matching or exporting visit details."""
-    hidden = set(organization.hidden_visit_fields)
-    document = {"document_type", "document_number"}
-    # Rectification can clear the type while preserving a former company number.
-    # An empty document on a new form must remain available for capture.
-    hidden_identifier = (
-        "customer_type" in hidden
-        and details is not None
-        and (details.document_type or details.document_number)
-        and details.document_type not in visible_document_types(hidden)
-    )
-    if hidden_identifier or hidden.intersection(document):
-        hidden.update(document)
-    if "follow_up" in hidden:
-        hidden.add("next_contact")
-    return hidden
 
 
 def visit_return(store, hidden, params):
@@ -183,7 +165,7 @@ def ordinary_interventions(interventions, store, organization, now):
 
 def resolvable_interventions(interventions, store, organization, now):
     """Allow an authorized final agent to resolve even an incomplete old task."""
-    if "follow_up" in organization.hidden_visit_fields:
+    if "follow_up" in effective_hidden_fields(organization):
         return interventions.none()
     grant = LocationGrant.objects.filter(
         location=store, user_id=OuterRef("agent_id"), role=Role.AGENT
@@ -208,7 +190,8 @@ def pending_interventions(interventions, store, organization, now):
 def reminder(request, location_id):
     store = _location(request.user, location_id, roles=[Role.AGENT], lock=True)
     organization = store.organization
-    if "follow_up" in organization.hidden_visit_fields or not privacy_journal.current():
+    hidden = effective_hidden_fields(organization)
+    if "follow_up" in hidden or not privacy_journal.current():
         return None
     now = timezone.now()
     today = now.astimezone(ZoneInfo(store.timezone_name)).date()
@@ -216,7 +199,7 @@ def reminder(request, location_id):
         Interaction.objects.filter(agent=request.user), store, organization, now
     )
     metrics = {"total": Count("pk")}
-    show_dates = "next_contact" not in organization.hidden_visit_fields
+    show_dates = "next_contact" not in hidden
     if show_dates:
         metrics.update(
             due=Count("pk", filter=Q(**{CONTACT_DATE: today})),
