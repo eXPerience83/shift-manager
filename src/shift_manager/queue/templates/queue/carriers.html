@@ -1,0 +1,35 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{{ organization.name }} · {% translate "Carrier catalog" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  {% if carrier_id %}
+    <h1>{% translate "Edit carrier" %}</h1>
+    <a href="{% url 'organization-carriers' organization.pk %}">{% translate "Back to carrier catalog" %}</a>
+  {% else %}
+    <h1>{% translate "Carrier catalog" %}</h1>
+    <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
+  {% endif %}
+</header>
+{% if not carrier_id %}
+  <ul class="location-list">
+    {% for carrier in carriers %}
+      <li><a class="panel store-card" href="{% url 'edit-carrier' organization.pk carrier.pk %}">
+        <strong>{{ carrier.name }}</strong>
+        <span class="muted">{% if carrier.active %}{% translate "Active" %}{% else %}{% translate "Inactive" %}{% endif %}</span>
+      </a></li>
+    {% empty %}
+      <li class="panel">{% translate "There are no carriers." %}</li>
+    {% endfor %}
+  </ul>
+{% endif %}
+<section class="panel stack">
+  {% if not carrier_id %}<h2>{% translate "Add carrier" %}</h2>{% endif %}
+  <form method="post" class="stack admin-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Save carrier" %}</button>
+  </form>
+</section>
+{% endblock %}

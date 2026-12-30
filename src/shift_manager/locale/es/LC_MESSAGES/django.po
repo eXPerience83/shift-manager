@@ -381,6 +381,27 @@ msgstr "Añadir categoría"
 msgid "Save category"
 msgstr "Guardar categoría"
 
+msgid "Carrier catalog"
+msgstr "Catálogo de compañías"
+
+msgid "Edit carrier"
+msgstr "Editar compañía"
+
+msgid "Back to carrier catalog"
+msgstr "Volver al catálogo de compañías"
+
+msgid "There are no carriers."
+msgstr "No hay compañías."
+
+msgid "Add carrier"
+msgstr "Añadir compañía"
+
+msgid "Save carrier"
+msgstr "Guardar compañía"
+
+msgid "This organization already has a carrier with this name."
+msgstr "Esta organización ya tiene una compañía con este nombre."
+
 msgid "Name"
 msgstr "Nombre"
 
