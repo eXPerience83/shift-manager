@@ -215,6 +215,8 @@ def test_staff_roster_presents_existing_actions_before_optional_direct_creation(
     assert content.index(f'href="{path}invite/"') < roster
     assert content.index(agent.username) < creation
     assert outsider.username not in content
+    assert "data-list-filter" not in content
+    assert content.count("data-filter-name") == 1
     assert f'action="{path}{grant.pk}/revoke/"' in content
     assert f'<form method="post" action="{path}"' in content[creation:]
     assert '<details class="panel stack" id="new-agent">' in content

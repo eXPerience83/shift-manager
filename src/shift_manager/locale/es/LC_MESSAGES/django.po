@@ -892,6 +892,18 @@ msgstr "No hay dispositivos de confianza."
 msgid "Categorized ticket"
 msgstr "Turno con categoría"
 
+msgid "Search stores"
+msgstr "Buscar tiendas"
+
+msgid "No matching stores."
+msgstr "No hay tiendas que coincidan."
+
+msgid "Search assigned agents"
+msgstr "Buscar comerciales asignados"
+
+msgid "No matching agents."
+msgstr "No hay comerciales que coincidan."
+
 msgid "Search time zones"
 msgstr "Buscar zonas horarias"
 

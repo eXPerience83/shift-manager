@@ -737,6 +737,27 @@ if (restrictionForm) {
   showTarget();
 }
 
+// Filter only the rows already rendered by the authorized list.
+for (const filter of document.querySelectorAll("[data-list-filter]")) {
+  const search = filter.querySelector("input");
+  const list = document.getElementById(search.getAttribute("aria-controls"));
+  const rows = Array.from(list.querySelectorAll("[data-filter-name]"));
+  const noMatches = filter.querySelector('[role="status"]');
+  const update = () => {
+    const term = search.value.trim().toLowerCase();
+    let matches = 0;
+    for (const name of rows) {
+      const match = name.textContent.toLowerCase().includes(term);
+      name.closest("li").hidden = !match;
+      if (match) matches += 1;
+    }
+    noMatches.hidden = matches > 0;
+  };
+  search.addEventListener("input", update);
+  update();
+  filter.hidden = false;
+}
+
 const zonePicker = document.querySelector("[data-time-zone-picker]");
 if (zonePicker) {
   const search = zonePicker.querySelector('input[type="search"]');

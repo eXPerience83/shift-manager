@@ -566,6 +566,8 @@ def test_organization_stores_precede_grouped_settings(organizations, settings, l
     assert all(content.index(store.name) < add for store in stores)
     assert add < configuration
     assert "Outside organization" not in content
+    assert content.count("data-filter-name") == 34
+    assert 'aria-controls="organization-stores"' in content
     assert all(label in content[configuration:] for label in labels)
     for route in (
         f"/catalogs/{parent.pk}/",
