@@ -24,18 +24,7 @@
     {% endif %}
   {% endif %}
 </header>
-{% if search %}
-<section class="panel">
-  <form id="visit-search" method="post" action="{{ list_url }}" class="stack">
-    {% csrf_token %}
-    {{ search.as_p }}
-    <button class="button" type="submit">{% translate "Search visits" %}</button>
-    {% if searching %}
-      <a href="{{ list_url }}">{% translate "Clear search" %}</a>
-    {% endif %}
-  </form>
-</section>
-{% endif %}
+{% include 'queue/visit_search.html' %}
 {% if export_form %}
 <section class="panel stack" aria-labelledby="export-heading">
   <h2 id="export-heading">{% translate "Export my closed visits" %}</h2>

@@ -5,22 +5,25 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Count
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_safe
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.queue import privacy_journal
+from shift_manager.queue.details import PrivateVisitReporter
 from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import CONTACT_DATE, pending_interventions
 from shift_manager.queue.models import Interaction
+from shift_manager.queue.search import filter_visits
 from shift_manager.queue.service import Role, _location
 
 
@@ -36,15 +39,27 @@ def _selected_day(raw, today):
     return day
 
 
+@sensitive_post_parameters()
 @never_cache
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 @login_required
-@transaction.atomic
 def weekly_agenda(request, location_id, *, team=False):
+    if team and request.method == "POST":
+        return HttpResponseNotAllowed(["GET", "HEAD"])
+    request.exception_reporter_filter = PrivateVisitReporter()
+    try:
+        return _weekly_agenda(request, location_id, team)
+    except DatabaseError:
+        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+
+
+@transaction.atomic
+def _weekly_agenda(request, location_id, team):
     role = Role.LOCATION_ADMIN if team else Role.AGENT
     store = _location(request.user, location_id, roles=[role], lock=True)
     organization = store.organization
-    if {"follow_up", "next_contact"}.intersection(effective_hidden_fields(organization)):
+    hidden = effective_hidden_fields(organization)
+    if {"follow_up", "next_contact"}.intersection(hidden):
         raise Http404
     if not privacy_journal.current():
         return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
@@ -77,6 +92,10 @@ def weekly_agenda(request, location_id, *, team=False):
     if filter_agent is not None:
         interventions = interventions.filter(agent_id=filter_agent)
     pending = pending_interventions(interventions, store, organization, now)
+    searching = request.method == "POST"
+    search = None
+    if not team:
+        pending, search = filter_visits(request, pending, hidden)
     week = pending.filter(**{f"{CONTACT_DATE}__range": (days[0], days[-1])})
     counts = dict(week.values_list(CONTACT_DATE).annotate(total=Count("pk")))
     selected = week.filter(**{CONTACT_DATE: day})
@@ -116,5 +135,16 @@ def weekly_agenda(request, location_id, *, team=False):
         )
     else:
         results = selected.order_by("entry__number", "pk").values_list("pk", "entry__number")
-        context["contacts"] = Paginator(results, 25).get_page(request.GET.get("page"))
-    return render(request, "queue/agenda.html", context)
+        page = (request.POST if searching else request.GET).get("page")
+        context.update(
+            contacts=Paginator(results, 25).get_page(page),
+            list_url=day_url(day.toordinal()),
+            searching=searching,
+            search=search,
+        )
+    return render(
+        request,
+        "queue/agenda.html",
+        context,
+        status=400 if searching and not search.is_valid() else 200,
+    )
