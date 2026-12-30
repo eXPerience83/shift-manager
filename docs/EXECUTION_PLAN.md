@@ -30,8 +30,9 @@ Update affected guides with integrated behavior. Follow [review rules](../AGENTS
 | B05 | #7 | B02–B04 | M | Run UI matrix for ES/EN, six palettes and three modes; system default, compact accessible density and local icons with text for primary actions. Include MFA, empty states, errors, PWA, CSV, privacy and missing optional selectors. |
 | B06 | #142/#7 | W01 | M | Integrated in #191: packaged version, actual revision and channel in minimal About. Regression only in Block B; verify against build provenance and explicitly identify unverifiable local builds. Do not reimplement. |
 | B07 | #14/#7 | A01–A06, B01–B06 | M | Record DEMO 1 criteria below by SHA and artifact. Distinguish emulation, automation and physical acceptance. |
-| U01a / U01b | #7/#140 | B03, B07; U01a before U01b | M | U01a integrated in #261; U01b: compact mobile active-service actions, preserve one Finish, transfer eligibility, draft and focus protections. Compare agreed measurements and correct the nonblocking stage diagnostic from [U01a closeout in #140](https://github.com/eXPerience83/shift-manager/issues/140#issuecomment-8011462735). Presentation only, no field-policy change. |
-| C01 | #13 | A03 | L | Centralize effective field policy then apply across query and presentation. Test hidden-field inference and exports. Preserve installed defaults and migrate only persisted changes. |
+| U01a / U01b | #7/#140 | B03, B07 | M | Integrated in #261 and #288. [Synthetic comparison](https://github.com/eXPerience83/shift-manager/issues/140#issuecomment-8222120639) covers compact service actions and focus. Physical keyboard, insets, native zoom and installed PWA acceptance remain separate. |
+| N01 | #117 | A06 | M | Bind retries to one creation operation for queued and immediate visits. Preserve new intentions with identical data. Recheck scope, serialize concurrent requests, reject changed payloads and protect historical records during upgrade and rollback. |
+| C01 | #13 | A03 | L | Apply effective field policy across queries and presentation. Check dependent fields, company identifier inference, agenda counts, recognition of authorized records and exports. Preserve installed defaults and migrate only persisted changes. |
 | C02 | #140 | C01 | M | Migrate optional organization company catalog and historical labels. Test deactivation, blank vs unknown and reason independence. Start with manual selection. |
 | C03 | #108 | C01, A04, A06; E01-MFA design before implementation and acceptance before report acceptance | L | Reconcile personal history and transfer metrics then apply policy to ranges, translations and CSV under revocation. Only company dimension depends on C02. |
 | C04 | #111 | C01, B04 | M | Extend bounded paginated search across Agenda, Pending and history. Compact week/date/period controls; verify note-only matches, permitted identifiers, selected filters and safe return context. Measure before indexing. |
@@ -104,6 +105,11 @@ Pass the A contracts and B matrix on an identified synthetic candidate. Record f
 
 - Reproduce at 390 × 844 before input focus, with two eligible synthetic agents, keyboard open, scroll to the final field, validation errors and interrupted Finish. Existing focus-mode navigation hiding is a baseline, not a substitute for checking unfocused space.
 - Keep Finish reachable, minimize stacked bars, preserve 44–48 px touch targets, safe-area/zoom, draft and error focus. A compact secondary transfer affordance must keep explicit recipient and confirmation; no hidden second Finish, lost data or new entitlement. Measure useful visible form area before/after rather than impose an arbitrary height.
+
+### N01 · creation retries
+
+- Test lost responses after commit, concurrent submissions and distinct forms with identical input. Check expiry, scope changes, inactive categories and completed or transferred visits. Preserve one active service, FIFO and existing authorization. Keep operation identifiers out of URLs and public evidence.
+- Verify old installations and schema compatibility. Require independent security and migration review. Extend this contract before adding any new creation fields under C05.
 
 ### C · product regression
 

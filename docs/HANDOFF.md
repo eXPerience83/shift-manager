@@ -12,7 +12,9 @@ B01 landed in `5385bafbfd192dae11279485fd4ec30aa4d80eaf` via [#219](https://gith
 
 [#288](https://github.com/eXPerience83/shift-manager/pull/288) landed at `e3ceca18a30194b157439880b1eacff1472f4de9`. The [synthetic comparison](https://github.com/eXPerience83/shift-manager/issues/140#issuecomment-8222120639) records an additional 80.77 CSS px without focus and 123.77 CSS px with name focus at 390 × 844. The keyboard check preserved focus and selection across the desktop breakpoint. Physical acceptance, virtual keyboard, insets, native zoom and installed PWA updates remain open in #7 and #14.
 
-Next C01 under #13. [#290](https://github.com/eXPerience83/shift-manager/pull/290) covers dependent field visibility. Check live PR state before continuing. C09 retains P09–P11. The [distribution matrix](https://github.com/eXPerience83/shift-manager/issues/9#issuecomment-8219447675) and [security findings](https://github.com/eXPerience83/shift-manager/issues/171#issuecomment-8219360140) remain separate from synthetic product acceptance.
+[C01a](https://github.com/eXPerience83/shift-manager/pull/290) covers dependent field visibility. [C01b](https://github.com/eXPerience83/shift-manager/issues/13#issuecomment-8223540093) tests the common policy across history, agenda and counts. [N01](https://github.com/eXPerience83/shift-manager/issues/117#issuecomment-8223391637) has a synthetic candidate for creation retries. Revalidate each PR and dependent slice against current main. C09 retains P09–P11.
+
+The [licensing assessment](https://github.com/eXPerience83/shift-manager/issues/9#issuecomment-8219447675) and [installed binary measurements](https://github.com/eXPerience83/shift-manager/issues/9#issuecomment-8223507632) cover private CI. The [PostgreSQL candidate](https://github.com/eXPerience83/shift-manager/pull/283#issuecomment-8223611353) has a separate measurement. Distribution remains blocked by [security findings](https://github.com/eXPerience83/shift-manager/issues/171#issuecomment-8223379496), source coverage and unresolved rights, replacement and relinking decisions.
 
 ## Previous checkpoint — 2026-12-30 (U01a integrated)
 
