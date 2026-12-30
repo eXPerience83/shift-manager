@@ -23,7 +23,7 @@ This sequence supersedes the December 12 and 16 scheduling checkpoints, without 
 | Priority | Preferred order | Outcome and owners |
 |---|---|---|
 | Completed functional baseline | P00, S01, W01, A01–A06, B01–B06, B07 functional acceptance | DEMO 1 integrated; physical/PWA and external admission still open #7 #14 |
-| Current P1 | C01 (C07.1 accepted; U01a and U01b integrated) | Effective field visibility #13; physical acceptance remains open #7 #14 |
+| Current P1 | C01 (C07.1 accepted; U01a and U01b integrated) | C01a integrated in #290. Continue C01b under #13. Physical acceptance remains open #7 #14 |
 | Parallel P1 | N01 after A06 | Protect creation retries by operation #117, including immediate service. Preserve deliberate repeat visits. |
 | P1 product | C01 → C09 → C02 → C04 → C07.2 → E01-MFA (P1 policy slice) → C03 → C05 → C06 → C08 → C10 → C11 | DEMO 2 #13 #110 #140 #111 #109 #8 #108 #117 #9 #14 |
 | Conditional design | C07.3 after C07.2; only before territory-dependent C08 if separately approved | Territory feasibility and authorization design #109 #7 #13 |
