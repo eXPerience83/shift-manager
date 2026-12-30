@@ -27,6 +27,17 @@ DISMISSAL = "follow_up_dismissal"
 PENDING_PERIODS = ("today", "overdue", "upcoming", "unscheduled")
 
 
+def effective_hidden_fields(organization):
+    """Apply capture dependencies before reading, matching or exporting visit details."""
+    hidden = set(organization.hidden_visit_fields)
+    document = {"document_type", "document_number"}
+    if hidden.intersection(document):
+        hidden.update(document)
+    if "follow_up" in hidden:
+        hidden.add("next_contact")
+    return hidden
+
+
 def visit_return(store, hidden, params):
     """Build a same-store destination from presentation state only."""
     origin = params.get("origin")
@@ -180,7 +191,7 @@ def resolvable_interventions(interventions, store, organization, now):
 
 
 def pending_interventions(interventions, store, organization, now):
-    hidden = organization.hidden_visit_fields
+    hidden = effective_hidden_fields(organization)
     pending = resolvable_interventions(interventions, store, organization, now)
     if "notes" in hidden:
         return pending.none()

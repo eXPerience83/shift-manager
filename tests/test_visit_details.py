@@ -619,6 +619,58 @@ def test_search_uses_only_visible_customer_details_on_own_closures(scenario):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("hidden", "blocked"),
+    [
+        ("document_type", {"document_type", "document_number"}),
+        ("document_number", {"document_type", "document_number"}),
+        ("follow_up", {"follow_up", "next_contact"}),
+        ("next_contact", {"next_contact"}),
+    ],
+)
+def test_dependent_fields_are_hidden_before_lookup_detail_and_export(scenario, hidden, blocked):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    ticket = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    data = {
+        "document_type": "passport",
+        "document_number": "SYNTH-42",
+        "phone": "+12025550123",
+        "follow_up": "on",
+        "notes": "Synthetic action",
+        "next_contact": "2028-02-29",
+    }
+    assert post_completion(client, store, close, data, secure=True).status_code == 302
+    detail = reverse("my-visit", args=[store.pk, intervention.pk])
+    history = reverse("my-visits", args=[store.pk])
+    export = reverse("export-my-visits", args=[store.pk])
+    organization = store.organization
+    organization.hidden_visit_fields = [hidden]
+    organization.save(update_fields=["hidden_visit_fields"])
+
+    lookup = client.post(history, {"customer": "SYNTH-42"}, secure=True)
+    assert lookup.status_code == 200
+    assert (detail.encode() in lookup.content) == ("document_number" not in blocked)
+    page = client.get(detail, secure=True)
+    report = client.post(export, {"day": timezone.localdate().isoformat()}, secure=True)
+    assert page.status_code == report.status_code == 200
+    for response in (page, report):
+        assert b"Synthetic action" in response.content
+        for field in blocked:
+            assert str(FIELD_LABELS[field]).encode() not in response.content
+        if "document_number" in blocked:
+            assert b"SYNTH-42" not in response.content
+        if "next_contact" in blocked:
+            assert b"2028" not in response.content
+
+    ticket.details.refresh_from_db()
+    assert ticket.details.document_number == "SYNTH-42"
+    assert ticket.details.next_contact.isoformat() == "2028-02-29"
+
+
+@pytest.mark.django_db
 def test_contact_date_validation_and_store_local_shortcuts(scenario):
     store, _, actor, _ = scenario
     store.timezone_name = "America/Los_Angeles"

@@ -27,6 +27,7 @@ from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
     PENDING_PERIODS,
+    effective_hidden_fields,
     has_action_note,
     ordinary_interventions,
     pending_interventions,
@@ -112,16 +113,13 @@ class VisitForm(forms.ModelForm):
             categories = categories.select_for_update(no_key=True)
         self.fields["category"].queryset = categories.order_by("name")
         self.hidden_visit_fields = (
-            VISIT_PERSONAL_FIELDS if reason_only else organization.hidden_visit_fields
+            VISIT_PERSONAL_FIELDS if reason_only else effective_hidden_fields(organization)
         )
         self.reason_only = reason_only
         for name in self.hidden_visit_fields:
             if name != "category":
                 self.fields.pop(name, None)
-        if not {"document_type", "document_number"}.issubset(self.fields):
-            self.fields.pop("document_type", None)
-            self.fields.pop("document_number", None)
-        elif "customer_type" not in self.fields:
+        if "document_type" in self.fields and "customer_type" not in self.fields:
             document_type = self.fields["document_type"]
             document_type.choices = [
                 (value, label)
@@ -464,7 +462,7 @@ def _my_visits(request, location_id, interaction_id):
         if writing
         else store.organization
     )
-    hidden = organization.hidden_visit_fields
+    hidden = effective_hidden_fields(organization)
     interventions = Interaction.objects.filter(
         entry__location=store, agent=request.user, ended_at__isnull=False
     ).select_related("entry__service_category")
