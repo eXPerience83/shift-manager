@@ -750,7 +750,7 @@ def test_creation_retries_keep_the_first_result_and_new_forms_allow_new_intentio
     assert list(QueueEntry.objects.order_by("number").values_list("number", flat=True)) == [1, 2]
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_creation_operation_requires_current_scope_and_valid_form(signed_agent, monkeypatch):
     client, actor = signed_agent
     store = Location.objects.create(
@@ -760,6 +760,15 @@ def test_creation_operation_requires_current_scope_and_valid_form(signed_agent, 
     grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
     path = reverse("location-queue", args=[store.pk])
     command = creation_command(client, path, queue_reason(store.pk))
+    with monkeypatch.context() as lost:
+
+        def drop_response(*args, **kwargs):
+            raise ConnectionError("Synthetic lost response after commit")
+
+        lost.setattr("shift_manager.queue.views.redirect", drop_response)
+        with pytest.raises(ConnectionError):
+            client.post(path, command, secure=True)
+    assert QueueEntry.objects.count() == 1
     assert client.post(path, command, secure=True).status_code == 302
     for invalid in ("", command["operation"] + "x"):
         assert client.post(path, command | {"operation": invalid}, secure=True).status_code == 400
