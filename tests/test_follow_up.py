@@ -272,6 +272,57 @@ def test_search_notes_only_in_authorized_visits_before_counts(scenario, monkeypa
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("kind", "number"),
+    [
+        ("dni", "00000000T"),
+        ("nie", "Z0000000M"),
+        ("cif", "B00000000"),
+        ("passport", "AB-00.01"),
+        ("foreign_id", "識別 ０１"),
+        ("other", "A/01"),
+    ],
+)
+def test_document_search_respects_effective_visibility_on_all_personal_lists(
+    scenario, monkeypatch, kind, number
+):
+    store, _, actor, colleague = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    organization = store.organization
+    organization.visit_retention_months = 1
+    organization.save(update_fields=["visit_retention_months"])
+    data = {
+        "document_type": kind,
+        "document_number": number,
+        "customer_type": "business" if kind == "cif" else "residential",
+        "notes": "Synthetic follow-up",
+        "follow_up": True,
+        "next_contact": now.date(),
+    }
+    _, final = saved_visit(store, actor, now, **data)
+    saved_visit(store, colleague, now, **data)
+    saved_visit(store, actor, now - timedelta(days=40), **data)
+    saved_visit(store, actor, now, privacy=VisitDetails.Privacy.RESTRICTED, **data)
+    history = reverse("my-visits", args=[store.pk])
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    detail = reverse("my-visit", args=[store.pk, final.pk]).encode()
+    for hidden in ([], ["customer_type"], ["document_number"], ["document_type"]):
+        organization.hidden_visit_fields = hidden
+        organization.save(update_fields=["hidden_visit_fields"])
+        visible = not hidden or (hidden == ["customer_type"] and kind != "cif")
+        for url in (history, history + "?pending=1&period=today", agenda):
+            result = client.post(url, {"customer": number}, secure=True)
+            assert result.status_code == 200 and (detail in result.content) == visible
+            assert "no-store" in result["Cache-Control"]
+            if url == agenda:
+                assert result.context["total"] == result.context["day_total"] == int(visible)
+            else:
+                assert result.context["page"].paginator.count == int(visible)
+
+
+@pytest.mark.django_db
 def test_personal_agenda_search_pages_use_post_and_keep_safe_day(scenario, monkeypatch):
     store, _, actor, _ = scenario
     now = datetime(2028, 2, 29, 11, tzinfo=UTC)
