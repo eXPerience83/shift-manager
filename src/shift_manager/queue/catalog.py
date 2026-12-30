@@ -1,4 +1,4 @@
-"""Manage the shared organization category catalog with platform-only access."""
+"""Manage organization catalogs with platform-only access."""
 
 from django import forms
 from django.contrib.auth.decorators import login_required
@@ -11,13 +11,30 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.models import Organization
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
-from shift_manager.queue.models import ServiceCategory
+from shift_manager.queue.models import Carrier, ServiceCategory
 
 
 class CategoryForm(forms.ModelForm):
     class Meta:
         model = ServiceCategory
         fields = ["name", "active"]
+
+
+class CarrierForm(forms.ModelForm):
+    class Meta:
+        model = Carrier
+        fields = ["name", "active"]
+
+
+def _catalog_organization(request, organization_id, editing):
+    require_platform_admin(request, writing=editing)
+    organizations = Organization.objects.all()
+    if editing:
+        organizations = organizations.select_for_update(no_key=True)
+    organization = get_object_or_404(organizations, pk=organization_id)
+    if editing:
+        require_recent_platform_factor(request)
+    return organization
 
 
 @never_cache
@@ -34,13 +51,7 @@ def catalog_index(request):
 @transaction.atomic
 def catalog(request, organization_id, category_id=None):
     editing = request.method == "POST"
-    require_platform_admin(request, writing=editing)
-    organizations = Organization.objects.all()
-    if editing:
-        organizations = organizations.select_for_update(no_key=True)
-    organization = get_object_or_404(organizations, pk=organization_id)
-    if editing:
-        require_recent_platform_factor(request)
+    organization = _catalog_organization(request, organization_id, editing)
     categories = ServiceCategory.objects.filter(organization=organization)
     category = (
         get_object_or_404(categories, pk=category_id)
@@ -74,6 +85,44 @@ def catalog(request, organization_id, category_id=None):
                 reverse("edit-category", args=[organization_id, category_id])
                 if category_id is not None
                 else reverse("organization-catalog", args=[organization_id])
+            ),
+        },
+        status=400 if editing else 200,
+    )
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def carrier_catalog(request, organization_id, carrier_id=None):
+    editing = request.method == "POST"
+    organization = _catalog_organization(request, organization_id, editing)
+    carriers = Carrier.objects.filter(organization=organization)
+    carrier = (
+        get_object_or_404(carriers, pk=carrier_id)
+        if carrier_id is not None
+        else Carrier(organization=organization)
+    )
+    form = CarrierForm(request.POST if editing else None, instance=carrier)
+    if editing and form.is_valid():
+        if carriers.filter(name=form.cleaned_data["name"]).exclude(pk=carrier_id).exists():
+            form.add_error("name", _("This organization already has a carrier with this name."))
+        else:
+            form.save()
+            return redirect("organization-carriers", organization_id=organization_id)
+    return render(
+        request,
+        "queue/carriers.html",
+        {
+            "organization": organization,
+            "carrier_id": carrier_id,
+            "carriers": carriers.order_by("name") if carrier_id is None else (),
+            "form": form,
+            "language_return_url": (
+                reverse("edit-carrier", args=[organization_id, carrier_id])
+                if carrier_id is not None
+                else reverse("organization-carriers", args=[organization_id])
             ),
         },
         status=400 if editing else 200,
