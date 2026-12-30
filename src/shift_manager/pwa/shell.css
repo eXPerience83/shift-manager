@@ -1043,4 +1043,7 @@ main > :is(.panel, .location-list) + :is(.panel, .location-list) {
   .agenda-layout {
     grid-template-columns: minmax(22rem, 1fr) minmax(0, 2fr);
   }
+  .agenda-layout > .panel:has(.visit-search) {
+    grid-column: 1 / -1;
+  }
 }

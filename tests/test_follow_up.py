@@ -340,6 +340,24 @@ def test_personal_agenda_search_pages_use_post_and_keep_safe_day(scenario, monke
     assert b'origin=agenda&amp;day=2028-02-29"' in second.content
     assert second.context["list_url"] == url
     assert client.post(url, {"customer": "missing"}, secure=True).context["day_total"] == 0
+    # The date control submits a POST without adding customer data to the URL.
+    selected = client.post(
+        reverse("my-follow-up-agenda", args=[store.pk]),
+        {**payload, "day": "2028-02-29"},
+        secure=True,
+    )
+    assert selected.context["day_total"] == 26 and selected.context["list_url"] == url
+    assert b'form="visit-search" formaction=' in selected.content
+    assert not any(
+        b"delivery" in value
+        for value in re.findall(rb'(?:href|action)="([^"]+)"', selected.content)
+    )
+    next_week = client.post(selected.context["next"], payload, secure=True)
+    assert next_week.context["day_total"] == 0
+    assert next_week.context["day"] == date(2028, 3, 7)
+    assert (
+        client.post(url, {**payload, "day": "2028-02-28"}, secure=True).context["day_total"] == 26
+    )
 
 
 @pytest.mark.django_db
