@@ -121,6 +121,14 @@ else:
     docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
       --entrypoint /usr/bin/sha256sum "$image" /usr/local/bin/gosu > "$root/reports/db-gosu.sha256"
   fi
+  # One-off private measurement of the JIT package in the tested DB filesystem.
+  if [[ $service == db && ${1:-} == --private-ci ]]; then
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /usr/bin/find "$image" /usr/lib/postgresql/19/lib -type f \
+      \( -name '*.bc' -o -name llvmjit.so \) -exec /usr/bin/sha256sum '{}' + \
+      | LC_ALL=C sort -k2 > "$root/reports/db-jit.sha256"
+    test -s "$root/reports/db-jit.sha256"
+  fi
   # Capture linked-source indicators in the same native package database read.
   # Preserve the five-column input used by the existing strict gate.
   printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\tbuilt_using\tstatic_built_using\n' \
