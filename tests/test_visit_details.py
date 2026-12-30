@@ -464,7 +464,7 @@ def test_carrier_is_manual_scoped_and_keeps_the_label_after_catalog_changes(scen
     intervention = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     page = client.get(close, secure=True)
-    assert page.context["form"]["carrier"].value() == ""
+    assert not page.context["form"]["carrier"].value()
     assert b"Synthetic network" in page.content and b"Outside network" not in page.content
     for invalid in ("name:Outside network", "name:Invented network"):
         assert (
@@ -528,8 +528,17 @@ def test_optional_carrier_distinguishes_empty_other_and_unknown_and_rejects_stal
     }
     assert client.post(close, data, secure=True).status_code == 400
     assert not VisitDetails.objects.filter(entry=ticket).exists()
+    carrier.active = True
+    carrier.save(update_fields=["active"])
+    store.organization.hidden_visit_fields = ["carrier"]
+    store.organization.save(update_fields=["hidden_visit_fields"])
     assert b'name="carrier"' not in client.get(close, secure=True).content
-    assert post_completion(client, store, close, {}, secure=True).status_code == 302
+    assert (
+        post_completion(
+            client, store, close, {"carrier": "name:Synthetic carrier"}, secure=True
+        ).status_code
+        == 302
+    )
     assert not VisitDetails.objects.filter(entry=ticket).exists()
 
 
