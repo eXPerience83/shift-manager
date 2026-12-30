@@ -8,7 +8,13 @@ B01–B05 were integrated through #219 and #225–#228. B06, implemented in #191
 
 B01 landed in `5385bafbfd192dae11279485fd4ec30aa4d80eaf` via [#219](https://github.com/eXPerience83/shift-manager/pull/219). The [authenticated candidate run](https://github.com/eXPerience83/shift-manager/actions/runs/49362658143) passed focus, transfer, landscape logout at 667 × 375, MFA, PWA recovery and HTTPS trust checks. The optional [INF-01 workflow](https://github.com/eXPerience83/shift-manager/issues/222) is available for later blocks. Record successful exact-SHA runs and retain the workflow as optional pending its promotion criteria. [#7](https://github.com/eXPerience83/shift-manager/issues/7) tracks B01 evidence and the remaining Block B work. Physical acceptance remains pending.
 
-## Current checkpoint — 2026-12-30 (U01a integrated)
+## Current checkpoint — 2026-12-30 (U01b integrated)
+
+[#288](https://github.com/eXPerience83/shift-manager/pull/288) landed at `e3ceca18a30194b157439880b1eacff1472f4de9`. The [synthetic comparison](https://github.com/eXPerience83/shift-manager/issues/140#issuecomment-8222120639) records an additional 80.77 CSS px without focus and 123.77 CSS px with name focus at 390 × 844. The keyboard check preserved focus and selection across the desktop breakpoint. Physical acceptance, virtual keyboard, insets, native zoom and installed PWA updates remain open in #7 and #14.
+
+Next C01 under #13. [#290](https://github.com/eXPerience83/shift-manager/pull/290) covers dependent field visibility. Check live PR state before continuing. C09 retains P09–P11. The [distribution matrix](https://github.com/eXPerience83/shift-manager/issues/9#issuecomment-8219447675) and [security findings](https://github.com/eXPerience83/shift-manager/issues/171#issuecomment-8219360140) remain separate from synthetic product acceptance.
+
+## Previous checkpoint — 2026-12-30 (U01a integrated)
 
 U01a #261 was integrated at `183ca8672089a3c393d3f45fb23b13435a6f38fe` after the six candidate workflows, CodeRabbit approval and exact-head manual U01 smoke. [U01a closeout in #140](https://github.com/eXPerience83/shift-manager/issues/140#issuecomment-8011462735) records head/base, digest, measured occlusion and remaining diagnostic follow-up. Next U01b under #140/#7; no visual product correction or physical/PWA/native-zoom acceptance is implied. Follow the post-merge exact-SHA checks and current open maintenance PRs. [D4 expired on 2026-12-30 at 00:00 UTC](https://github.com/eXPerience83/shift-manager/issues/171#issuecomment-8204132168). Private synthetic CI retains its content checks and HIGH/CRITICAL reporting. Strict release admission remains blocked.
 
