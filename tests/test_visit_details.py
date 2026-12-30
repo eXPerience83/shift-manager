@@ -15,7 +15,7 @@ from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.details import FIELD_LABELS, VisitForm
-from shift_manager.queue.models import ServiceCategory, VisitDetails
+from shift_manager.queue.models import Carrier, ServiceCategory, VisitDetails
 from shift_manager.queue.service import QueueConflict, transfer_service
 
 
@@ -452,6 +452,85 @@ def test_only_platform_admin_configures_fields_and_capture_obeys_current_configu
         == 302
     )
     assert not VisitDetails.objects.exists()
+
+
+@pytest.mark.django_db
+def test_carrier_is_manual_scoped_and_keeps_the_label_after_catalog_changes(scenario):
+    store, other, actor, _ = scenario
+    client = sign_in(actor)
+    carrier = Carrier.objects.create(organization=store.organization, name="Synthetic network")
+    Carrier.objects.create(organization=other.organization, name="Outside network")
+    ticket = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    page = client.get(close, secure=True)
+    assert page.context["form"]["carrier"].value() == ""
+    assert b"Synthetic network" in page.content and b"Outside network" not in page.content
+    for invalid in ("name:Outside network", "name:Invented network"):
+        assert (
+            post_completion(client, store, close, {"carrier": invalid}, secure=True).status_code
+            == 400
+        )
+        assert not VisitDetails.objects.exists()
+    assert (
+        post_completion(
+            client, store, close, {"carrier": "name:Synthetic network"}, secure=True
+        ).status_code
+        == 302
+    )
+    assert ticket.details.carrier_label() == "Synthetic network"
+    carrier.name = "Renamed network"
+    carrier.active = False
+    carrier.save(update_fields=["name", "active"])
+
+    detail = reverse("my-visit", args=[store.pk, intervention.pk])
+    export = reverse("export-my-visits", args=[store.pk])
+    day = {"day": timezone.localdate().isoformat()}
+    for hidden in ([], ["carrier"]):
+        store.organization.hidden_visit_fields = hidden
+        store.organization.save(update_fields=["hidden_visit_fields"])
+        for response in (client.get(detail, secure=True), client.post(export, day, secure=True)):
+            assert response.status_code == 200
+            assert (b"Synthetic network" in response.content) == (not hidden)
+            assert b"Renamed network" not in response.content
+            assert b"name:Synthetic network" not in response.content
+    assert ticket.details.carrier_label() == "Synthetic network"
+
+
+@pytest.mark.django_db
+def test_optional_carrier_distinguishes_empty_other_and_unknown_and_rejects_stale_choices(scenario):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    carrier = Carrier.objects.create(organization=store.organization, name="Synthetic carrier")
+    for choice, label in (("", ""), ("other", "Other carrier"), ("unknown", "Unknown carrier")):
+        ticket = enqueue_synthetic(actor, store.pk)
+        intervention = start_synthetic(actor, store.pk)
+        close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+        assert (
+            post_completion(
+                client, store, close, {"carrier": choice, "phone": "+12025550123"}, secure=True
+            ).status_code
+            == 302
+        )
+        assert ticket.details.carrier == choice
+        assert ticket.details.carrier_label() == label
+
+    ticket = enqueue_synthetic(actor, store.pk)
+    intervention = start_synthetic(actor, store.pk)
+    close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+    initial = client.get(close, secure=True)
+    carrier.active = False
+    carrier.save(update_fields=["active"])
+    data = {
+        "category": visit_reason(store).pk,
+        "revision": initial.context["revision"],
+        "carrier": "name:Synthetic carrier",
+    }
+    assert client.post(close, data, secure=True).status_code == 400
+    assert not VisitDetails.objects.filter(entry=ticket).exists()
+    assert b'name="carrier"' not in client.get(close, secure=True).content
+    assert post_completion(client, store, close, {}, secure=True).status_code == 302
+    assert not VisitDetails.objects.filter(entry=ticket).exists()
 
 
 @pytest.mark.django_db
