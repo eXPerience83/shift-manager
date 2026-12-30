@@ -10,7 +10,7 @@ def preserve_catalog(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("accounts", "0016_exclusive_commercial_grant"),
+        ("accounts", "0005_location_timezone"),
         ("queue", "0011_creation_operation"),
     ]
 
