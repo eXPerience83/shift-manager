@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pyotp
 import pytest
 from cryptography.fernet import Fernet
+from django.contrib.auth import SESSION_KEY
 from django.db import close_old_connections, connection, connections
 from django.test import Client
 from django.urls import reverse
@@ -77,23 +78,48 @@ def test_invitation_activates_once_with_effective_mfa_policy(store_and_issuer, r
     credential = secrets.token_urlsafe(24)
     payload = {"new_password1": credential, "new_password2": credential}
     fixed_now = timezone.now()
-    if seed:
-        invalid = client.post(reverse("activate-staff-setup"), payload, secure=True)
-        assert invalid.status_code == 400
-        payload["code"] = pyotp.TOTP(seed).at(fixed_now)
+    setup = reverse("activate-staff-setup")
     with patch("shift_manager.accounts.invitations.timezone.now", return_value=fixed_now):
-        response = client.post(reverse("activate-staff-setup"), payload, secure=True)
+        if seed:
+            assert client.post(setup, payload, secure=True).status_code == 400
+            code = pyotp.TOTP(seed).at(fixed_now)
+            invalid_code = "000000" if code != "000000" else "000001"
+            invalid = client.post(setup, {**payload, "code": invalid_code}, secure=True)
+            assert invalid.status_code == 400
+            invitation.refresh_from_db()
+            assert not invitation.used_at and not invitation.user.is_active
+            assert not Factor.objects.filter(user=invitation.user).exists()
+            payload["code"] = code
+        response = client.post(setup, payload, secure=True)
     assert response.status_code == 200
     assert response.context["activated"]
     invitation.refresh_from_db()
     assert invitation.used_at and invitation.user.is_active
     assert invitation.user.check_password(credential)
     assert Factor.objects.filter(user=invitation.user).exists() == required
-    assert len(response.context["recovery_codes"]) == (8 if required else 0)
+    assert "no-store" in response.headers["Cache-Control"]
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    codes = response.context["recovery_codes"]
+    assert len(codes) == (8 if required else 0)
+    if seed:
+        assert seed.encode() not in response.content
     assert start(Client(), token).status_code == 400
+    for replay in (client.get(setup, secure=True), client.post(setup, payload, secure=True)):
+        assert replay.url == reverse("activate-staff")
+        assert "no-store" in replay.headers["Cache-Control"]
+        assert not any(code.encode() in replay.content for code in codes)
     assert sign_in(client, invitation.user, credential).url == reverse(
         "factor" if required else "home"
     )
+    if seed:
+        # The step used for enrollment must not authenticate a second request.
+        with patch("shift_manager.accounts.factors.timezone.now", return_value=fixed_now):
+            replay = client.post(reverse("factor"), {"code": payload["code"]}, secure=True)
+        assert replay.status_code == 200
+        assert SESSION_KEY not in client.session
+        recovery = {"code": codes[0], "recovery": "on"}
+        assert client.post(reverse("factor"), recovery, secure=True).url == reverse("home")
+        assert SESSION_KEY in client.session
 
 
 @pytest.mark.parametrize("revoked", ["expired", "grant", "issuer"])
