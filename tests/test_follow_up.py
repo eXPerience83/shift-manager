@@ -428,15 +428,21 @@ def test_hidden_fields_cannot_restore_pending_matches_or_date_filters(
         follow_up=True,
         customer_name="Synthetic contact",
     )
+    history = reverse("my-visits", args=[store.pk])
+    payload = {"customer": "Synthetic contact"}
+    today = history + "?pending=1&period=today"
+    visible = client.post(today, payload, secure=True)
+    assert visible.context["page"].paginator.count == 1
+
     store.organization.hidden_visit_fields = [hidden]
     store.organization.save(update_fields=["hidden_visit_fields"])
     queue = client.get(reverse("location-queue", args=[store.pk]), secure=True)
     reminder = queue.context["reminder"]
-    history = reverse("my-visits", args=[store.pk])
     agenda = client.get(reverse("my-follow-up-agenda", args=[store.pk]), secure=True)
-    pending = client.post(
-        history + "?pending=1&period=overdue", {"customer": "Synthetic contact"}, secure=True
-    )
+    # A hidden date must ignore the filter. With visible dates, the filter must
+    # include the fixture so a policy bypass cannot hide behind an empty period.
+    target = history + "?pending=1&period=overdue" if hidden == "next_contact" else today
+    pending = client.post(target, payload, secure=True)
     if hidden in {"follow_up", "next_contact"}:
         assert agenda.status_code == 404
         assert not queue.context["shell_agenda_visible"]
@@ -449,6 +455,7 @@ def test_hidden_fields_cannot_restore_pending_matches_or_date_filters(
             assert not pending.context["period"] and not pending.context["show_next_contact"]
     else:
         assert reminder["total"] == agenda.context["day_total"] == 0
+        assert pending.context["period"] == "today"
         assert pending.context["page"].paginator.count == 0
     detail = reverse("my-visit", args=[store.pk, final.pk])
     assert client.post(
