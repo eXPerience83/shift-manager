@@ -1071,6 +1071,10 @@ async function verifyAdminAcceptance(browser, origin) {
         .getByRole("link", { name: /Administrative roles/ })
         .click();
       await admin.getByRole("heading", { name: "Administrative roles" }).waitFor();
+      const longAgent = `synthetic-${"longname".repeat(12)}`;
+      const reassignment = admin.getByRole("link", { name: `Reassign agent ${longAgent}` });
+      assert.equal(await reassignment.count(), 1);
+      assert.equal((await reassignment.textContent()).trim(), "Reassign agent");
       await capture(admin, "roles", "en", "system", { width: 1440, height: 900 });
       smokeStage = "admin: Spanish mobile presentation";
       await admin.locator(".user-menu summary").click();
@@ -1082,7 +1086,29 @@ async function verifyAdminAcceptance(browser, origin) {
       await admin.locator("#theme").selectOption("dark");
       await admin.locator(".user-menu summary").click();
       assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const action = admin.getByRole("link", { name: `Reasignar comercial ${longAgent}` });
+      await action.focus();
+      await admin.keyboard.press("Shift+Tab");
+      await admin.keyboard.press("Tab");
+      assert(
+        await action.evaluate((link) => {
+          const name = link.previousElementSibling;
+          const left = name.getBoundingClientRect();
+          const right = link.getBoundingClientRect();
+          return (
+            link === document.activeElement &&
+            link.matches(":focus-visible") &&
+            name.scrollWidth <= name.clientWidth &&
+            (left.right <= right.left || left.bottom <= right.top) &&
+            right.height >= 44
+          );
+        }),
+      );
       await capture(admin, "roles", "es", "dark", { width: 390, height: 844 });
+      await action.click();
+      await admin.getByRole("heading", { name: "Reasignar comercial" }).waitFor();
+      assert(await admin.getByText(longAgent, { exact: true }).isVisible());
+      assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await admin.goto(storesUrl);
       assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await capture(admin, "stores", "es", "dark", { width: 390, height: 844 });

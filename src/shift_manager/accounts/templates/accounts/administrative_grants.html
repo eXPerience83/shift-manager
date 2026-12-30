@@ -1,5 +1,5 @@
 {% extends "shell.html" %}
-{% load i18n %}
+{% load i18n l10n %}
 {% block title %}{{ managed_store.name }} · {% translate "Administrative roles" %}{% endblock %}
 {% block content %}
 <header class="pagehead">
@@ -31,11 +31,16 @@
 {% if agents %}
 <section class="panel stack">
   <h2>{% translate "Commercial assignments" %}</h2>
-  <ul class="location-list">
+  <ul class="ticket-list staff-roster">
     {% for grant in agents %}
-      <li><a class="button number" href="{% url 'reassign-agent' managed_store.organization_id managed_store.pk grant.pk %}">
-        {% blocktranslate with username=grant.user.get_username %}Reassign {{ username }}{% endblocktranslate %}
-      </a></li>
+      <li>
+        <span id="agent-{{ grant.pk|unlocalize }}">{{ grant.user.get_username }}</span>
+        <a class="button" id="reassign-{{ grant.pk|unlocalize }}"
+           aria-labelledby="reassign-{{ grant.pk|unlocalize }} agent-{{ grant.pk|unlocalize }}"
+           href="{% url 'reassign-agent' managed_store.organization_id managed_store.pk grant.pk %}">
+          {% translate "Reassign agent" %}
+        </a>
+      </li>
     {% endfor %}
   </ul>
 </section>
