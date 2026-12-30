@@ -182,16 +182,17 @@ def test_international_document_upgrade_preserves_history_and_guards_downgrade()
         organization = Organization.objects.create(name="Synthetic")
         store = Location.objects.create(organization=organization, name="Synthetic North")
         agent = User.objects.create(username="synthetic-document-migration")
-        old_entry = executor.loader.project_state([previous]).apps.get_model("queue", "QueueEntry")
+        old_apps = executor.loader.project_state([previous]).apps
+        old_entry = old_apps.get_model("queue", "QueueEntry")
+        old_details = old_apps.get_model("queue", "VisitDetails")
         old_visit = old_entry.objects.create(location_id=store.pk, number=1, created_by_id=agent.pk)
         new_visit = old_entry.objects.create(location_id=store.pk, number=2, created_by_id=agent.pk)
-        historical = VisitDetails.objects.create(
+        historical = old_details.objects.create(
             entry_id=old_visit.pk, document_type="dni", document_number="00000000A"
         )
 
         MigrationExecutor(connection).migrate(leaf_targets)
-        historical.refresh_from_db()
-        assert historical.document_number == "00000000A"
+        assert VisitDetails.objects.get(pk=historical.pk).document_number == "00000000A"
         created = VisitDetails.objects.create(
             entry_id=new_visit.pk, document_type="foreign_id", document_number="識別 ０１"
         )
