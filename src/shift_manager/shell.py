@@ -17,6 +17,7 @@ from django.views.decorators.http import require_safe
 from shift_manager.accounts.models import LocationGrant, Palette
 from shift_manager.accounts.permissions import grants_for
 from shift_manager.build_identity import installed_identity
+from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import visit_return
 from shift_manager.queue.service import QUEUE_READ_ROLES
 
@@ -102,7 +103,7 @@ def navigation(request):
         )
 
     if operational:
-        hidden = store.organization.hidden_visit_fields
+        hidden = effective_hidden_fields(store.organization)
         pending = request.GET.get("pending") == "1"
         origin = visit_return(store, hidden, request.GET)[0] if route == "my-visit" else None
         add(

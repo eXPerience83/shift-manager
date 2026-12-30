@@ -24,10 +24,10 @@ from django.views.decorators.http import require_http_methods
 from shift_manager.accounts.models import LocationGrant, Organization, User, VisitExportRestriction
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
+from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
     PENDING_PERIODS,
-    effective_hidden_fields,
     has_action_note,
     ordinary_interventions,
     pending_interventions,
