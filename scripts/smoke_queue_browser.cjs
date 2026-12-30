@@ -998,7 +998,7 @@ async function verifyAdminAcceptance(browser, origin) {
       smokeStage = "C02: optional carrier catalog";
       await admin.getByRole("link", { name: "Carrier catalog" }).click();
       await admin.getByRole("heading", { name: "Carrier catalog" }).waitFor();
-      await admin.getByLabel("Name", { exact: true }).fill("Synthetic carrier");
+      await admin.getByLabel(/^Name:?$/).fill("Synthetic carrier");
       await admin.getByRole("button", { name: "Save carrier" }).click();
       await admin.getByRole("link", { name: /Synthetic carrier/ }).click();
       await admin.getByLabel("Active").uncheck();
