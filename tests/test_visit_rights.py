@@ -174,6 +174,7 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
         proposed={
             "document_type": VisitDetails.DocumentType.OTHER,
             "document_number": "FICTIONAL-NEW",
+            "carrier": "unknown",
             "next_contact": "2027-01-02",
         },
     )
@@ -203,6 +204,7 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
         document_number="FICTIONAL-OLD",
         privacy=VisitDetails.Privacy.ORDINARY,
         next_contact=None,
+        carrier="",
     )
     VisitDetails.objects.create(entry=erased, customer_name="Fictional original")
     assert client.get(reverse("ready")).status_code == 503
@@ -219,6 +221,7 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
     updated = VisitDetails.objects.get(entry=retained)
     assert updated.document_type == VisitDetails.DocumentType.OTHER
     assert updated.document_number == "FICTIONAL-NEW" and updated.next_contact == date(2027, 1, 2)
+    assert updated.carrier == "unknown"
     assert updated.privacy == VisitDetails.Privacy.RESTRICTED
     assert not VisitDetails.objects.filter(entry=erased).exists()
     assert VisitDetails.objects.get(entry=released).privacy == VisitDetails.Privacy.ORDINARY
