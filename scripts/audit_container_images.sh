@@ -129,6 +129,10 @@ else:
         service=$1
         set -- /usr/bin/sqv /usr/lib/x86_64-linux-gnu/libpq.so.5
         if [ "$service" = app ]; then
+          # Bind the public asset inputs omitted by package scanners to this App.
+          set -- "$@" /app/src/shift_manager/pwa/icon-192.png /app/src/shift_manager/pwa/icon-512.png \
+            /app/src/shift_manager/pwa/manifest.webmanifest /app/src/shift_manager/pwa/worker.js \
+            /app/src/shift_manager/pwa/shell.css /app/src/shift_manager/pwa/shell.js
           set -- "$@" /app/.venv/lib/python*/site-packages/cryptography/hazmat/bindings/_rust*.so \
             /app/.venv/lib/python*/site-packages/cryptography-*.dist-info/sboms/sbom.json \
             /app/.venv/lib/python*/site-packages/cryptography-*.dist-info/sboms/cryptography-rust.cyclonedx.json
