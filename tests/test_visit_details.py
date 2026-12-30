@@ -319,6 +319,7 @@ def test_active_visit_form_offers_one_finish_and_transfer_keeps_unsaved_details_
     page = client.get(path, secure=True)
     assert page.status_code == 200
     assert page.content.count(b">Finish</button>") == 1
+    assert b'aria-controls="visit-transfer" aria-expanded="false"' in page.content
     assert b'name="recipient"' in page.content
     assert b'name="action" value="transfer"' in page.content
     assert b'name="action" value="finish"' in page.content
@@ -413,6 +414,7 @@ def test_transfer_errors_remain_visible_without_recipients(
     assert not response.context["transfer_available"]
     assert response.context["transfer_form"].errors["recipient"][0] in response.content.decode()
     assert b'value="transfer"' not in response.content
+    assert b'aria-controls="visit-transfer"' not in response.content
     assert response.context["form"]["notes"].value() == data["notes"]
     assert not VisitDetails.objects.filter(entry=ticket).exists()
 

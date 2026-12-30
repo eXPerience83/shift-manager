@@ -668,6 +668,9 @@ main {
   }
 }
 
+html:has(.visit-action-bar) {
+  scroll-padding-block-end: var(--visit-action-space, 0px);
+}
 @media (max-width: 61.99rem) {
   .frame {
     grid-template-columns: minmax(0, 1fr);
@@ -690,7 +693,7 @@ main {
       --measured-mobile-nav-space,
       calc(5.5rem + env(safe-area-inset-bottom, 0px))
     );
-    scroll-padding-block-end: var(--mobile-nav-space);
+    scroll-padding-block-end: calc(var(--mobile-nav-space) + var(--visit-action-space, 0px));
   }
   .agent-frame .menu-panel {
     z-index: 4;
@@ -742,8 +745,29 @@ main {
     flex: 1 1 auto;
     min-width: 0;
   }
-  .agent-frame .visit-finish {
-    flex: 1 1 100%;
+  .agent-frame .visit-finish,
+  .agent-frame .visit-transfer-toggle {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .agent-frame .visit-transfer-toggle {
+    gap: 0.5rem;
+  }
+  .agent-frame .visit-transfer-toggle::after {
+    content: "";
+    flex: none;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .agent-frame .visit-transfer-toggle[aria-expanded="true"]::after {
+    transform: rotate(225deg);
+  }
+  .agent-frame .visit-transfer select {
+    min-block-size: 48px;
   }
   html:has(.agent-frame[data-visit-focused]) {
     --mobile-nav-space: 0px;
@@ -839,6 +863,10 @@ main {
   border-radius: 0 0 var(--radius) var(--radius);
   background: var(--surface);
   box-shadow: 0 -0.35rem 0.8rem #14271a14;
+}
+.visit-transfer-toggle[hidden],
+.visit-transfer[hidden] {
+  display: none;
 }
 .visit-transfer {
   display: flex;
