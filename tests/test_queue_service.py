@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from cryptography.fernet import Fernet
@@ -991,3 +992,51 @@ def test_postgresql_serializes_two_operations_for_one_agent(stores, settings, op
                 assert updated.transferred and updated.ended_at == winner.started_at
             else:
                 assert not updated.transferred and updated.ended_at is None
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("immediate", [False, True])
+def test_postgresql_serializes_creation_retries(stores, immediate):
+    store, _, _ = stores
+    actor = staff("synthetic-retry", store)
+    category = str(ServiceCategory.objects.get(organization=store.organization).pk)
+    operation_id = uuid4()
+    gate = Barrier(2, timeout=10)
+
+    def create():
+        close_old_connections()
+        try:
+            gate.wait()
+            if immediate:
+                return start_service(
+                    actor, store.pk, immediate=True, category=category, operation_id=operation_id
+                )
+            return enqueue(actor, store.pk, category=category, operation_id=operation_id)
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(create) for _ in range(2)]
+        first, retry = [attempt.result() for attempt in attempts]
+    assert first.pk == retry.pk
+    assert QueueEntry.objects.get().creation_id == operation_id
+    assert Interaction.objects.count() == immediate
+
+
+@pytest.mark.django_db
+def test_replay_does_not_cross_actor_or_location_or_survive_grant_withdrawal(stores):
+    store, sibling, outside = stores
+    actor = staff("synthetic-original", store)
+    peer = staff("synthetic-peer", store)
+    LocationGrant.objects.create(user=peer, location=sibling, role=LocationGrant.Role.AGENT)
+    operation_id = uuid4()
+    category = str(ServiceCategory.objects.get(organization=store.organization).pk)
+    entry = enqueue(actor, store.pk, category=category, operation_id=operation_id)
+    for location in (store, sibling):
+        with pytest.raises(QueueConflict):
+            enqueue(peer, location.pk, category=category, operation_id=operation_id)
+    LocationGrant.objects.filter(user=actor).delete()
+    for location in (store, outside):
+        with pytest.raises(PermissionDenied):
+            enqueue(actor, location.pk, category=category, operation_id=operation_id)
+    assert QueueEntry.objects.get() == entry

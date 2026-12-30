@@ -295,6 +295,11 @@ if (connection) {
         }
       }
 
+      // Polling must preserve the operation of the displayed form, including after a lost response.
+      const operation = snapshot.querySelector('input[name="operation"]');
+      const replacement = next.querySelector('input[name="operation"]');
+      if (operation && replacement) replacement.value = operation.value;
+
       const focused = document.activeElement;
       const selection = new Map(
         Array.from(snapshot.querySelectorAll("select[data-queue-focus]"), (select) => [
