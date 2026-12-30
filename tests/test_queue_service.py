@@ -1027,8 +1027,10 @@ def test_postgresql_serializes_creation_retries(stores, immediate):
 def test_replay_does_not_cross_actor_or_location_or_survive_grant_withdrawal(stores):
     store, sibling, outside = stores
     actor = staff("synthetic-original", store)
-    peer = staff("synthetic-peer", store)
-    LocationGrant.objects.create(user=peer, location=sibling, role=LocationGrant.Role.AGENT)
+    peer = staff("synthetic-peer", store, LocationGrant.Role.LOCATION_ADMIN)
+    LocationGrant.objects.create(
+        user=peer, location=sibling, role=LocationGrant.Role.LOCATION_ADMIN
+    )
     operation_id = uuid4()
     category = str(ServiceCategory.objects.get(organization=store.organization).pk)
     entry = enqueue(actor, store.pk, category=category, operation_id=operation_id)
