@@ -11,8 +11,9 @@ Esta guía se usa en la validación del MVP con datos ficticios.
 ## Atender en la cola
 
 - En **Turnos**, elige una **Categoría** y pulsa **Crear turno**. Puedes añadir un turno mientras atiendes a otra persona. Si estás libre, **Llamar siguiente** toma el primer turno disponible. También puedes pulsar **Llamar** en un turno concreto. Para atender sin pasar por la cola, elige una categoría y pulsa **Atender sin turno**. Los turnos en espera mantienen su orden y tiempos.
+- Si pierdes la conexión al crear un turno, comprueba la cola al recuperarla. Si el navegador reenvía el mismo formulario, la aplicación reconoce la operación. Cada formulario nuevo permite crear otro turno, incluso con la misma categoría.
 - Si un turno en espera no responde, puedes marcarlo como ausente y recuperarlo al final de la cola con el mismo número. Usa la cancelación definitiva para un turno en espera que ya no se atenderá.
-- Si hay un comercial disponible en tu tienda, la ficha muestra **Traspasar a**. Ábrelo, elige el destinatario y pulsa **Traspasar** y confirma. Al completarse el traspaso se descartan los cambios sin guardar. Si el destinatario deja de estar disponible, la atención sigue con el comercial original. Se aplica la misma política MFA que al iniciar sesión. El turno conserva su número y cada comercial tiene su propia intervención.
+- Si hay un comercial disponible en tu tienda, la ficha muestra **Traspasar a**. Ábrelo, elige el destinatario y pulsa **Traspasar**. Confirma la operación para enviar la atención. Al completarse el traspaso se descartan los cambios sin guardar. Si el destinatario deja de estar disponible, la atención sigue con el comercial original. Se aplica la misma política MFA que al iniciar sesión. El turno conserva su número y cada comercial tiene su propia intervención.
 - La ficha se abre al llamar. Usa **Continuar atención** para volver a abrirla desde la cola. Selecciona o corrige el **Motivo de atención** y pulsa **Finalizar**. Puedes cerrar sin datos personales. Si se pierde la conexión, espera a que se actualice la cola antes de volver a operar.
 
 ## Seguimientos e historial
