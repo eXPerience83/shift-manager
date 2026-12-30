@@ -17,6 +17,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.permissions import grants_for, locations_for
+from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import reminder
 from shift_manager.queue.models import QueueEntry, QueueEvent, ServiceCategory
 from shift_manager.queue.service import (
@@ -173,7 +174,7 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         "can_manage_staff": Role.LOCATION_ADMIN in roles,
         "can_serve": can_serve,
         "can_start": can_serve and not agent_is_busy(user.pk),
-        "show_category": "category" not in store.organization.hidden_visit_fields,
+        "show_category": "category" not in effective_hidden_fields(store.organization),
         "categories": (
             ServiceCategory.objects.filter(
                 organization_id=store.organization_id, active=True

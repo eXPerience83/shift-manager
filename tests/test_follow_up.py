@@ -310,6 +310,53 @@ def test_hidden_company_identifier_cannot_reappear_through_follow_up_counts(scen
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("hidden", ["phone", "notes", "follow_up", "next_contact"])
+def test_hidden_fields_cannot_restore_pending_matches_or_date_filters(
+    scenario, monkeypatch, hidden
+):
+    store, _, actor, _ = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    ticket, final = saved_follow_up(
+        store,
+        actor,
+        now,
+        next_contact=now.date(),
+        follow_up=True,
+        customer_name="Synthetic contact",
+    )
+    store.organization.hidden_visit_fields = [hidden]
+    store.organization.save(update_fields=["hidden_visit_fields"])
+    queue = client.get(reverse("location-queue", args=[store.pk]), secure=True)
+    reminder = queue.context["reminder"]
+    history = reverse("my-visits", args=[store.pk])
+    agenda = client.get(reverse("my-follow-up-agenda", args=[store.pk]), secure=True)
+    pending = client.post(
+        history + "?pending=1&period=overdue", {"customer": "Synthetic contact"}, secure=True
+    )
+    if hidden in {"follow_up", "next_contact"}:
+        assert agenda.status_code == 404
+        assert not queue.context["shell_agenda_visible"]
+        if hidden == "follow_up":
+            assert reminder is None and pending.status_code == 404
+            assert not queue.context["shell_pending_visible"]
+        else:
+            assert reminder == {"total": 1, "show_notice": False}
+            assert pending.context["page"].paginator.count == 1
+            assert not pending.context["period"] and not pending.context["show_next_contact"]
+    else:
+        assert reminder["total"] == agenda.context["day_total"] == 0
+        assert pending.context["page"].paginator.count == 0
+    detail = reverse("my-visit", args=[store.pk, final.pk])
+    assert client.post(
+        detail, {"action": "reschedule", "next_contact": "2028-03-01"}, secure=True
+    ).status_code == (404 if hidden == "follow_up" else 400)
+    ticket.details.refresh_from_db()
+    assert ticket.details.next_contact == now.date() and ticket.details.follow_up
+
+
+@pytest.mark.django_db
 def test_incomplete_follow_ups_are_not_counted_but_can_be_resolved(scenario, monkeypatch):
     store, _, actor, colleague = scenario
     now = datetime(2028, 2, 29, 11, tzinfo=UTC)

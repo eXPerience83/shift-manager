@@ -18,6 +18,7 @@ from django.views.decorators.http import require_safe
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.queue import privacy_journal
+from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import CONTACT_DATE, pending_interventions
 from shift_manager.queue.models import Interaction
 from shift_manager.queue.service import Role, _location
@@ -43,7 +44,7 @@ def weekly_agenda(request, location_id, *, team=False):
     role = Role.LOCATION_ADMIN if team else Role.AGENT
     store = _location(request.user, location_id, roles=[role], lock=True)
     organization = store.organization
-    if {"follow_up", "next_contact"}.intersection(organization.hidden_visit_fields):
+    if {"follow_up", "next_contact"}.intersection(effective_hidden_fields(organization)):
         raise Http404
     if not privacy_journal.current():
         return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
