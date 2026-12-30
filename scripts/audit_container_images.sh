@@ -138,6 +138,15 @@ else:
         exec /usr/bin/sha256sum "$@"
       ' sh "$service" > "$root/reports/$service-binaries.sha256"
   fi
+  # JIT is a separate PGDG package. Include its bitcode and shared object
+  # even when an upstream layer changes without a package version change.
+  if [[ $service == db && ${1:-} == --private-ci ]]; then
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /usr/bin/find "$image" /usr/lib/postgresql/19/lib -type f \
+      \( -name '*.bc' -o -name llvmjit.so \) -exec /usr/bin/sha256sum '{}' + \
+      | LC_ALL=C sort -k2 > "$root/reports/db-jit.sha256"
+    test -s "$root/reports/db-jit.sha256"
+  fi
   # Capture linked-source indicators in the same native package database read.
   # Preserve the five-column input used by the existing strict gate.
   printf 'binary_package\tbinary_version\tarchitecture\tsource_package\tsource_version\tbuilt_using\tstatic_built_using\n' \
