@@ -41,6 +41,26 @@ def signed_agent(settings):
     return client, actor
 
 
+@pytest.mark.django_db(transaction=True)
+def test_ambiguous_retry_diagnostic(signed_agent):
+    client, actor = signed_agent
+    parent = Organization.objects.create(name="Synthetic retry")
+    store = Location.objects.create(organization=parent, name="Synthetic North")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    path = reverse("location-queue", args=[store.pk])
+    payload = {"action": "enqueue", "category": queue_reason(store.pk)}
+
+    def lose_response():
+        assert client.post(path, payload, secure=True).status_code == 302
+        raise ConnectionError("Synthetic lost response after commit")
+
+    with pytest.raises(ConnectionError):
+        lose_response()
+    assert store.queueentry_set.count() == 1
+    assert client.post(path, payload, secure=True).status_code == 302
+    assert list(store.queueentry_set.order_by("number").values_list("number", flat=True)) == [1, 2]
+
+
 @pytest.mark.django_db
 def test_queue_reads_and_transitions_are_guarded(signed_agent):
     client, actor = signed_agent
