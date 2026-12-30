@@ -429,8 +429,10 @@ if (visitForm) {
       }
     });
     mobile.addEventListener("change", () => {
+      const transferFocus = document.activeElement === toggle;
       if (panel.contains(document.activeElement)) expanded = true;
       showTransfer();
+      if (transferFocus && toggle.hidden) panel.querySelector("select").focus();
     });
     showTransfer();
   }

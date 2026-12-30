@@ -700,6 +700,21 @@ async function verifyU01Evidence(browser, origin) {
         await toggle.click();
         assert.equal(await recipient.inputValue(), selected);
         await toggle.click();
+        smokeStage = "u01 transfer focus across the desktop breakpoint";
+        await finish.press("Tab");
+        assert(await toggle.evaluate((button) => button.matches(":focus-visible")));
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.waitForFunction(() => document.activeElement.id === "id_recipient");
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForFunction(
+          () =>
+            document.querySelector(".visit-transfer-toggle").getAttribute("aria-expanded") ===
+            "true",
+        );
+        assert(await recipient.evaluate((field) => field.matches(":focus-visible")));
+        assert.equal(await recipient.inputValue(), selected);
+        await recipient.press("Escape");
+        assert(await recipient.isHidden());
       }
     }
     smokeStage = "u01 validation";
