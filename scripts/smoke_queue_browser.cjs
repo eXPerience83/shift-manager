@@ -930,6 +930,16 @@ async function verifyAdminAcceptance(browser, origin) {
           element.scrollHeight <= element.clientHeight,
       ),
     );
+    smokeStage = "admin: filter the already authorized roster";
+    const rosterFilter = page.getByRole("searchbox", { name: "Search assigned agents" });
+    await rosterFilter.fill("LONGNAME");
+    assert(await longName.isVisible());
+    assert(await page.locator(".staff-roster").getByText("synthetic-main").isHidden());
+    await rosterFilter.fill("no-match-98765");
+    await page.getByText("No matching agents.").waitFor();
+    await rosterFilter.fill("");
+    assert(await page.locator(".staff-roster").getByText("synthetic-main").isVisible());
+    assert(await page.getByText("No matching agents.").isHidden());
     await capture(page, "roster", "en", "system", { width: 390, height: 844 });
     await page.setViewportSize({ width: 1440, height: 900 });
     await capture(page, "roster", "en", "system", { width: 1440, height: 900 });
@@ -992,6 +1002,14 @@ async function verifyAdminAcceptance(browser, origin) {
       await capture(admin, "organizations", "en", "system", { width: 1440, height: 900 });
       await admin.locator(".store-card").filter({ hasText: "Fictional Stores A" }).click();
       assert.equal(await admin.locator("main ul.location-list > li").count(), 34);
+      smokeStage = "admin: filter authorized stores without new requests";
+      const storesFilter = admin.getByRole("searchbox", { name: "Search stores" });
+      await storesFilter.fill("store 01");
+      assert.equal(await admin.locator("#organization-stores li:visible").count(), 1);
+      await storesFilter.fill("no-match-98765");
+      await admin.getByText("No matching stores.").waitFor();
+      await storesFilter.fill("");
+      assert.equal(await admin.locator("#organization-stores li:visible").count(), 34);
       const storesUrl = admin.url();
       passed("Organization with 34 synthetic stores");
       await capture(admin, "stores", "en", "system", { width: 1440, height: 900 });
@@ -1056,6 +1074,8 @@ async function verifyAdminAcceptance(browser, origin) {
       try {
         const noJs = await plain.newPage();
         await noJs.goto(storesUrl);
+        assert(await noJs.locator("[data-list-filter]").isHidden());
+        assert.equal(await noJs.locator("#organization-stores li:visible").count(), 35);
         assert(await noJs.locator("[data-time-zone-picker] select").isVisible());
         assert(await noJs.locator("[data-time-zone-tools]").isHidden());
       } finally {
