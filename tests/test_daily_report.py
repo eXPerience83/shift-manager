@@ -74,7 +74,12 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
         "initial_wait": timedelta(minutes=5),
         "rejoin_wait": timedelta(minutes=3),
     }
-    assert response.context["timings"] == {"count": 1, "duration": timedelta(minutes=7)}
+    assert response.context["timings"] == {
+        "count": 1,
+        "duration": timedelta(minutes=7),
+        "closures": 1,
+        "transfers": 0,
+    }
     assert b"Synthetic PII sentinel" not in response.content
     assert b"synthetic-receiver" not in response.content
     assert decoded.get(f"/queue/{outside.pk}/reports/", secure=True).status_code == 403
@@ -103,7 +108,12 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
 
     own = sign_in(actor)
     first_day = own.get(url, {"day": "2026-12-03"}, secure=True)
-    assert first_day.context["timings"] == {"count": 1, "duration": timedelta(minutes=4)}
+    assert first_day.context["timings"] == {
+        "count": 1,
+        "duration": timedelta(minutes=4),
+        "closures": 0,
+        "transfers": 1,
+    }
     assert first_day.context["visits"] is None
     assert (
         own.get(url, {"day": "2026-12-04", "own": "0"}, secure=True).context["timings"]["count"]
@@ -111,9 +121,62 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
     )
     own_period = own.get(url, {"day": "2026-12-03", "end_day": "2026-12-05"}, secure=True)
     assert [row["interventions"] for _, row in own_period.context["daily"]] == [1, 0, 0]
-    assert b"Completed visits" not in own_period.content
+    assert b"Completed visits" in own_period.content
+    assert b"Outgoing transfers" in own_period.content
+    assert b"Average initial wait" not in own_period.content
+    assert [(row["transfers"], row["visits"]) for _, row in own_period.context["daily"]] == [
+        (1, 0),
+        (0, 0),
+        (0, 0),
+    ]
+    assert period.context["timings"]["closures"] == period.context["visits"]["completed"] == 1
+    assert period.context["timings"]["transfers"] == 1
+    received = sign_in(receiver).get(url, {"day": "2026-12-04"}, secure=True)
+    assert received.context["timings"]["closures"] == 1
+    assert received.context["timings"]["transfers"] == 0
+    assert received.context["visits"] is None
+    assert b"Synthetic PII sentinel" not in received.content
     LocationGrant.objects.filter(user=coordinator, location=store).delete()
     assert decoded.get(url, secure=True).status_code == 403
+
+
+@pytest.mark.django_db
+def test_queue_wait_excludes_both_walk_in_origins_and_keeps_legacy_duration():
+    from shift_manager.queue.reports import store_report
+
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    agent = User.objects.create_user(username="synthetic-commercial")
+    started = datetime(2026, 12, 4, 10, tzinfo=UTC)
+    for number, (origin, minutes) in enumerate(
+        [
+            (Interaction.Origin.FIFO, 10),
+            ("", 6),
+            (Interaction.Origin.WALK_IN_WAITING, 0),
+            (Interaction.Origin.WALK_IN_EMPTY, 0),
+        ],
+        start=1,
+    ):
+        entry = QueueEntry.objects.create(
+            location=store,
+            number=number,
+            created_by=agent,
+            arrived_at=started - timedelta(minutes=minutes),
+        )
+        Interaction.objects.create(
+            entry=entry,
+            agent=agent,
+            origin=origin,
+            started_at=started,
+            ended_at=started + timedelta(minutes=2),
+        )
+    totals = store_report(Interaction.objects.all())
+    assert totals["completed"] == 4 and totals["walk_ins_with_wait"] == 1
+    assert totals["initial_wait"] == timedelta(minutes=8)
+    only_walk_ins = Interaction.objects.filter(
+        origin__in=[Interaction.Origin.WALK_IN_WAITING, Interaction.Origin.WALK_IN_EMPTY]
+    )
+    assert store_report(only_walk_ins)["initial_wait"] is None
 
 
 @pytest.mark.django_db(transaction=True)

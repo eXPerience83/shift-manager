@@ -599,6 +599,9 @@ msgstr "Mis intervenciones"
 msgid "Store activity"
 msgstr "Actividad de la tienda"
 
+msgid "Outgoing transfers"
+msgstr "Traspasos realizados"
+
 msgid "Completed visits"
 msgstr "Visitas finalizadas"
 

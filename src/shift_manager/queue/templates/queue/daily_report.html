@@ -17,8 +17,9 @@
     <h2>{% if own %}{% translate "My interventions" %}{% else %}{% translate "Store activity" %}{% endif %}</h2>
     <p>{{ day }}{% if end_day != day %} – {{ end_day }}{% endif %} · {{ store.timezone_name }}</p>
     <dl class="report-cards">
+      <div><dt>{% translate "Completed visits" %}</dt><dd>{{ timings.closures }}</dd></div>
+      <div><dt>{% translate "Outgoing transfers" %}</dt><dd>{{ timings.transfers }}</dd></div>
       {% if visits %}
-        <div><dt>{% translate "Completed visits" %}</dt><dd>{{ visits.completed }}</dd></div>
         <div><dt>{% translate "Average initial wait" %}</dt><dd>{{ visits.initial_wait|elapsed_time }}</dd></div>
         <div><dt>{% translate "Average wait after rejoining" %}</dt><dd>{{ visits.rejoin_wait|elapsed_time }}</dd></div>
         <div><dt>{% translate "Completed walk-ins started with tickets waiting" %}</dt><dd>{{ visits.walk_ins_with_wait }}</dd></div>
@@ -27,13 +28,14 @@
       <div><dt>{% translate "Average intervention time" %}</dt><dd>{{ timings.duration|elapsed_time }}</dd></div>
     </dl>
     {% if daily %}
-      <table>
+      <table class="report-daily">
         <caption>{% translate "Daily totals" %}</caption>
         <thead>
           <tr>
             <th scope="col">{% translate "Date" %}</th>
             <th scope="col">{% translate "Completed interventions" %}</th>
-            {% if not own %}<th scope="col">{% translate "Completed visits" %}</th>{% endif %}
+            <th scope="col">{% translate "Outgoing transfers" %}</th>
+            <th scope="col">{% translate "Completed visits" %}</th>
           </tr>
         </thead>
         <tbody>
@@ -41,7 +43,8 @@
             <tr>
               <th scope="row">{{ date }}</th>
               <td>{{ totals.interventions }}</td>
-              {% if not own %}<td>{{ totals.visits }}</td>{% endif %}
+              <td>{{ totals.transfers }}</td>
+              <td>{{ totals.visits }}</td>
             </tr>
           {% endfor %}
         </tbody>

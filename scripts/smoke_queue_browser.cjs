@@ -2244,6 +2244,16 @@ async function verifyFollowUpNavigation(page, queueUrl) {
 
   smokeStage = "B04 Reports to History with personal export";
   await navigation.getByRole("link", { name: "Reports" }).click();
+  smokeStage = "C03 reports: transfer and closure totals on a narrow viewport";
+  const report = new URL(page.url());
+  report.searchParams.set("day", "2028-02-28");
+  report.searchParams.set("end_day", "2028-02-29");
+  await page.goto(report.href);
+  await page.getByRole("columnheader", { name: "Outgoing transfers" }).waitFor();
+  await page.getByRole("columnheader", { name: "Completed visits" }).waitFor();
+  await page.setViewportSize({ width: 320, height: 844 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize(viewport);
   await page.getByRole("link", { name: "History" }).click();
   await page.getByRole("heading", { name: "Export my closed visits" }).waitFor();
   await page.goto(queueUrl);
