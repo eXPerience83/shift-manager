@@ -27,11 +27,17 @@ DISMISSAL = "follow_up_dismissal"
 PENDING_PERIODS = ("today", "overdue", "upcoming", "unscheduled")
 
 
-def effective_hidden_fields(organization):
+def effective_hidden_fields(organization, details=None):
     """Apply capture dependencies before reading, matching or exporting visit details."""
     hidden = set(organization.hidden_visit_fields)
     document = {"document_type", "document_number"}
-    if hidden.intersection(document):
+    # A company identifier would also disclose the hidden customer type.
+    hidden_company = (
+        "customer_type" in hidden
+        and details is not None
+        and details.document_type == VisitDetails.DocumentType.CIF
+    )
+    if hidden_company or hidden.intersection(document):
         hidden.update(document)
     if "follow_up" in hidden:
         hidden.add("next_contact")

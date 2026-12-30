@@ -194,15 +194,14 @@ def export_my_visits(request, location_id):
     for intervention in visits.iterator():
         entry = intervention.entry
         details = getattr(entry, "details", None) if include_details else None
-        values = (
-            entry.category_label if name == "category" else getattr(details, name, "")
-            for name in fields
-        )
+        row_hidden = effective_hidden_fields(organization, details)
+        values = {name: getattr(details, name, "") for name in fields if name not in row_hidden}
+        values["category"] = entry.category_label
         writer.writerow(
             [
                 entry.number,
                 intervention.ended_at.astimezone(zone).isoformat(),
-                *(_spreadsheet_text(value) for value in values),
+                *(_spreadsheet_text(values.get(name)) for name in fields),
             ]
         )
     return csv_response

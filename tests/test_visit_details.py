@@ -671,6 +671,39 @@ def test_dependent_fields_are_hidden_before_lookup_detail_and_export(scenario, h
 
 
 @pytest.mark.django_db
+def test_hidden_customer_type_cannot_be_inferred_from_company_document(scenario):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    paths = {}
+    for kind, number in (("cif", "A00000000"), ("passport", "SYNTH-42")):
+        ticket = enqueue_synthetic(actor, store.pk)
+        intervention = start_synthetic(actor, store.pk)
+        close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
+        data = {"document_type": kind, "document_number": number}
+        if kind == "cif":
+            data["customer_type"] = "business"
+        assert post_completion(client, store, close, data, secure=True).status_code == 302
+        paths[kind] = reverse("my-visit", args=[store.pk, intervention.pk])
+
+    organization = store.organization
+    organization.hidden_visit_fields = ["customer_type"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    history = reverse("my-visits", args=[store.pk])
+    export = reverse("export-my-visits", args=[store.pk])
+    report = client.post(export, {"day": timezone.localdate().isoformat()}, secure=True)
+    assert report.status_code == 200
+    for kind, number in (("cif", "A00000000"), ("passport", "SYNTH-42")):
+        detail = client.get(paths[kind], secure=True)
+        result = client.post(history, {"customer": number}, secure=True)
+        assert detail.status_code == result.status_code == 200
+        assert (paths[kind].encode() in result.content) == (kind == "passport")
+        for response in (detail, report):
+            assert (number.encode() in response.content) == (kind == "passport")
+            assert b"CIF" not in response.content
+    assert VisitDetails.objects.filter(document_number="A00000000").exists()
+
+
+@pytest.mark.django_db
 def test_contact_date_validation_and_store_local_shortcuts(scenario):
     store, _, actor, _ = scenario
     store.timezone_name = "America/Los_Angeles"
