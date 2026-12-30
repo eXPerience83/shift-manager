@@ -106,6 +106,10 @@ Pass the A contracts and B matrix on an identified synthetic candidate. Record f
 - Reproduce at 390 × 844 before input focus, with two eligible synthetic agents, keyboard open, scroll to the final field, validation errors and interrupted Finish. Existing focus-mode navigation hiding is a baseline, not a substitute for checking unfocused space.
 - Keep Finish reachable, minimize stacked bars, preserve 44–48 px touch targets, safe-area/zoom, draft and error focus. A compact secondary transfer affordance must keep explicit recipient and confirmation; no hidden second Finish, lost data or new entitlement. Measure useful visible form area before/after rather than impose an arbitrary height.
 
+### Quality checks
+
+N04 in #289 compares current Spanish singular messages and contexts with the compiled catalog. Extend the test when introducing plural or multiline entries. The [N03 profile](https://github.com/eXPerience83/shift-manager/issues/148#issuecomment-8224306246) measures query growth at one and 25 visits under two policies. Reuse it for C04 and C03. The [storage sample](https://github.com/eXPerience83/shift-manager/issues/141#issuecomment-8223948921) is a synthetic E06 baseline.
+
 ### N01 · creation retries
 
 - Test lost responses after commit, concurrent submissions and distinct forms with identical input. Check expiry, scope changes, inactive categories and completed or transferred visits. Preserve one active service, FIFO and existing authorization. Keep operation identifiers out of URLs and public evidence.
