@@ -632,12 +632,17 @@ def verify_restore(state):
         assert waiting.creation_id == operation_id
         assert waiting.creation_request == f"enqueue:{creation['category']}"
         assert waiting.location_id == store.pk and waiting.created_by_id == user("current").pk
+        assert waiting.inactive_reason == ""
         assert not waiting.interactions.exists()
         replay = enqueue(
             user("current"), store.pk, category=creation["category"], operation_id=operation_id
         )
         assert replay == waiting
         assert QueueEntry.objects.filter(location=store).count() == len(state["visits"]) + 1
+        snapshot = request(client, "queue-snapshot", store.pk)
+        assert (
+            snapshot.status_code == 200 and b"<strong data-waiting>1</strong>" in snapshot.content
+        )
         rectified, restricted, blocked, erased = state["visits"]
         assert VisitDetails.objects.get(entry_id=rectified).customer_name == "Fictitious corrected"
         assert (
