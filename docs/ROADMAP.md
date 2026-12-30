@@ -23,12 +23,13 @@ This sequence supersedes the December 12 and 16 scheduling checkpoints, without 
 | Priority | Preferred order | Outcome and owners |
 |---|---|---|
 | Completed functional baseline | P00, S01, W01, A01–A06, B01–B06, B07 functional acceptance | DEMO 1 integrated; physical/PWA and external admission still open #7 #14 |
-| Current P1 | U01b (C07.1 accepted; U01a evidence integrated) | Mobile service layout correction and synthetic before/after acceptance #7 #140; physical acceptance separate |
+| Current P1 | C01 (C07.1 accepted; U01a and U01b integrated) | C01a integrated in #290. Continue C01b and direct access regression C01c under #13. Physical acceptance remains open #7 #14 |
+| Integrated P1 | N01 after A06 | [Creation retries](https://github.com/eXPerience83/shift-manager/pull/291) in #117 cover queued and immediate service. A new form allows a deliberate repeat visit. |
 | P1 product | C01 → C09 → C02 → C04 → C07.2 → E01-MFA (P1 policy slice) → C03 → C05 → C06 → C08 → C10 → C11 | DEMO 2 #13 #110 #140 #111 #109 #8 #108 #117 #9 #14 |
 | Conditional design | C07.3 after C07.2; only before territory-dependent C08 if separately approved | Territory feasibility and authorization design #109 #7 #13 |
 | P1 architecture after DEMO 2 | D01–D03 → D04; D05 when approved and eligible | Capability policy and optional transport #111 #142 #144 #108 |
 | Release readiness | E01–E04 → E05–E09 → E10–E11 | Security, quality, admission, operations and exact Stable decision #8 #13 #9 #107 #142 |
-| Transversal | Urgent security/admission; T01/T02 and #3 maintenance; #248 evidence; #142/#107 study | Do not delay urgent P0 work or change scope of existing gates |
+| Transversal | Shift licensing and distribution readiness [#9](https://github.com/eXPerience83/shift-manager/issues/9#issuecomment-8219447675); urgent security/admission; T01/T02 and #3 maintenance; #248 evidence; #142/#107 study | Do not delay urgent P0 work or change scope of existing gates |
 | Conditional evolution | F01–F10 | Separately approved needs and feasibility |
 
 C09 is expedited when W01/B06 and P09–P11 clear; skip it until gates clear rather than block C02/C04. C01 remains the visibility dependency for those slices. C05/P07 and C06/P08 retain their own privacy/design gates; do not make C02 or C03 depend on arrival name. Design E01-MFA before C03 implementation, complete its separately authorized policy acceptance before report acceptance, and preserve the existing mandatory privileged-role baseline. Optional capabilities need not all be implemented to accept Stable; record any explicitly deferred scope. F02 regional catalogs can advance for an approved need without changing the generic language policy.
@@ -60,17 +61,17 @@ Use the existing test infrastructure for narrow, risk-based regressions; defer a
 
 ## Current acceptance and infrastructure policy — 2026-12-20
 
-C07.1 is accepted. U01a evidence is integrated in #261; U01b is next, using the [U01a closeout in #140](https://github.com/eXPerience83/shift-manager/issues/140#issuecomment-8011462735) and agreed acceptance criteria in #140. #239 only closed date-shortcut spacing. Use the existing authenticated HTTPS functional browser smoke (PostgreSQL and Chromium), with a separately approved bounded extension for relevant admin/mobile journeys and synthetic screenshots at 390 × 844 and 1440 × 900. Store exact tested SHA, profile, viewport, ES/EN and results; retain sanitized synthetic-only artifacts without credentials, private data or traces containing secrets. Use targeted assertions, record keyboard/focus/zoom limitations, and reserve representative integrated four-role acceptance for C11. Emulation is not physical-device acceptance. No new test infrastructure or workflow changes are implemented by this record.
+C07.1 is accepted. U01a evidence landed in #261 and U01b in #288. N04 catalog consistency landed in #289. The [comparison in #140](https://github.com/eXPerience83/shift-manager/issues/140#issuecomment-8222120639) records the synthetic mobile result. #239 only closed date-shortcut spacing. Continue with C01 under #13. Use the existing authenticated HTTPS functional browser smoke (PostgreSQL and Chromium), with a separately approved bounded extension for relevant admin/mobile journeys and synthetic screenshots at 390 × 844 and 1440 × 900. Store exact tested SHA, profile, viewport, ES/EN and results; retain sanitized synthetic-only artifacts without credentials, private data or traces containing secrets. Use targeted assertions, record keyboard/focus/zoom limitations, and reserve representative integrated four-role acceptance for C11. Emulation is not physical-device acceptance. No new test infrastructure or workflow changes are implemented by this record.
 
 Evaluate immutable, build-once-by-digest images and an isolated persistent interactive test/staging environment separately under #142/#107. Existing CI-only deferrals do not authorize any off-CI startup, package/registry publication, real-data use or deployment. Exact candidate admission and explicit maintainer approval remain prerequisites. Keep strict release BLOCKED until admission is independently demonstrated.
 
-#248 CI/CD optimization: #252 and #253 integrated; the five push workflows passed on e8a692757b444f375fc0fcb36161560d39f8b173. Bootstrap-only light selection for five reviewed documentation files, full container build/scan/restore unchanged. Measure the natural eligible documentation path and actual savings; this planning change does not justify expanding the allowlist or skipping checks. #171: check signed stable fixes and exact CI-only deferrals before the existing exclusive 2026-12-30 UTC expiry; no extension implied. #221 remains a draft pending owner policy decision.
+#248 CI/CD optimization: #252 and #253 integrated; the five push workflows passed on e8a692757b444f375fc0fcb36161560d39f8b173. Bootstrap-only light selection for five reviewed documentation files, full container build/scan/restore unchanged. Measure the natural eligible documentation path and actual savings; this planning change does not justify expanding the allowlist or skipping checks. #171: D4 expired at 00:00 UTC on 2026-12-30. See the [current findings](https://github.com/eXPerience83/shift-manager/issues/171#issuecomment-8223615174) and [signed Debian index check](https://github.com/eXPerience83/shift-manager/issues/171#issuecomment-8219360140). #221 remains a draft pending owner policy decision.
 
 ## Owner-approved operational contract
 
 Agents may have at most one active service globally and one operational agent location assignment. Coordinators retain authorized multi-location scope. Administrative grants remain explicit and independent.
 
-Create ticket is the single waiting-ticket creation action. Every newly created ticket requires an explicitly selected active service category belonging to the authorized organization. No default category may be submitted implicitly. Personal information remains optional.
+Create ticket is the single waiting-ticket creation action. Every newly created ticket requires an explicitly selected active service category belonging to the authorized organization. No default category may be submitted implicitly. Personal information remains optional. One creation operation covers retries of the same intent. A deliberate new submission may use identical data.
 
 Authorized free agents may serve a customer without a ticket even while other customers are waiting. Creation and service start must be atomic, preserve existing waiting ticket order, numbers and timestamps, record immediate service with waiting customers explicitly, and open the same editable service form used by FIFO and manual claims.
 
@@ -106,7 +107,7 @@ Preserve [project controls](../AGENTS.md), privileged MFA, least privilege and p
 
 ## Licensing adoption track
 
-#9 and E09 retain strict artifact gates, PolyForm Noncommercial, historical grants, notices and corresponding-source duties. Reuse shared evidence by exact identity, with separate Debian validation. Defer general automation pending shared acceptance. See [dated status](HANDOFF.md).
+#9 and E09 retain strict artifact gates, PolyForm Noncommercial, historical grants, notices and corresponding-source duties. Reuse shared evidence by exact identity, with separate Debian validation. The [technical assessment](https://github.com/eXPerience83/shift-manager/issues/9#issuecomment-8219447675) records gaps and reservations. Revalidate final binary identity, replacement and relinking materials by artifact. General automation awaits shared acceptance. See [dated status](HANDOFF.md).
 
 ## Technical pilot acceptance
 
