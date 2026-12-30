@@ -65,7 +65,22 @@ def entries_for(user, location_id):
     )
 
 
-def _new_entry(user, location, category):
+def _replay(user, location, operation_id, request):
+    if operation_id is None:
+        return None
+    # The caller already holds the location lock. Read the committed result before
+    # validating mutable categories or testing availability for a new walk-in.
+    existing = QueueEntry.objects.filter(creation_id=operation_id).first()
+    if existing is not None and (
+        existing.location_id != location.pk
+        or existing.created_by_id != user.pk
+        or existing.creation_request != request
+    ):
+        raise QueueConflict(_("Check the form and try again."))
+    return existing
+
+
+def _new_entry(user, location, category, operation_id, request):
     if not category:
         raise ValidationError(_("Select a valid category."))
     Organization.objects.select_for_update(no_key=True).get(pk=location.organization_id)
@@ -95,13 +110,19 @@ def _new_entry(user, location, category):
         service_category=selected,
         category_label=selected.name,
         created_by=user,
+        creation_id=operation_id,
+        creation_request=request if operation_id is not None else "",
     )
 
 
 @transaction.atomic
-def enqueue(user, location_id, *, category=""):
+def enqueue(user, location_id, *, category="", operation_id=None):
     location = _location(user, location_id, roles=QUEUE_CREATE_ROLES, lock=True)
-    return _new_entry(user, location, category)
+    request = f"enqueue:{category}"
+    existing = _replay(user, location, operation_id, request)
+    if existing is not None:
+        return existing
+    return _new_entry(user, location, category, operation_id, request)
 
 
 @transaction.atomic
@@ -146,8 +167,21 @@ def _create_interaction(**fields):
 
 
 @transaction.atomic
-def start_service(user, location_id, *, entry_id=None, immediate=False, category=""):
+def start_service(
+    user, location_id, *, entry_id=None, immediate=False, category="", operation_id=None
+):
     location = _location(user, location_id, roles=[Role.AGENT], lock=True)
+    if immediate:
+        if entry_id is not None:
+            raise ValidationError(_("Select a valid category."))
+        request = f"immediate:{category}"
+        existing = _replay(user, location, operation_id, request)
+        if existing is not None:
+            # Only the original walk-in, never a later intervention after a transfer.
+            original = Interaction.objects.filter(entry=existing).order_by("pk").first()
+            if original is None:
+                raise QueueConflict(_("That ticket has no active service assigned to you."))
+            return _owned_interaction(user, location, existing.pk, original.pk)
     if agent_is_busy(user.pk):
         raise QueueConflict(_("The agent already has an active visit."))
     waiting = QueueEntry.objects.filter(
@@ -156,9 +190,7 @@ def start_service(user, location_id, *, entry_id=None, immediate=False, category
     first = waiting.first()
     origin = Interaction.Origin
     if immediate:
-        if entry_id is not None:
-            raise ValidationError(_("Select a valid category."))
-        entry = _new_entry(user, location, category)
+        entry = _new_entry(user, location, category, operation_id, request)
         source = origin.WALK_IN_WAITING if first else origin.WALK_IN_EMPTY
     elif entry_id is not None:
         entry = waiting.filter(pk=entry_id).first()

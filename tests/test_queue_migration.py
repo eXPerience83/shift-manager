@@ -171,7 +171,7 @@ def test_single_active_agent_migration_preserves_conflicting_visits():
 @pytest.mark.django_db(transaction=True)
 def test_international_document_upgrade_preserves_history_and_guards_downgrade():
     from shift_manager.accounts.models import Location, Organization, User
-    from shift_manager.queue.models import QueueEntry, VisitDetails
+    from shift_manager.queue.models import VisitDetails
 
     previous = ("queue", "0008_single_active_agent")
     executor = MigrationExecutor(connection)
@@ -182,17 +182,18 @@ def test_international_document_upgrade_preserves_history_and_guards_downgrade()
         organization = Organization.objects.create(name="Synthetic")
         store = Location.objects.create(organization=organization, name="Synthetic North")
         agent = User.objects.create(username="synthetic-document-migration")
-        old_visit = QueueEntry.objects.create(location=store, number=1, created_by=agent)
-        new_visit = QueueEntry.objects.create(location=store, number=2, created_by=agent)
+        old_entry = executor.loader.project_state([previous]).apps.get_model("queue", "QueueEntry")
+        old_visit = old_entry.objects.create(location_id=store.pk, number=1, created_by_id=agent.pk)
+        new_visit = old_entry.objects.create(location_id=store.pk, number=2, created_by_id=agent.pk)
         historical = VisitDetails.objects.create(
-            entry=old_visit, document_type="dni", document_number="00000000A"
+            entry_id=old_visit.pk, document_type="dni", document_number="00000000A"
         )
 
         MigrationExecutor(connection).migrate(leaf_targets)
         historical.refresh_from_db()
         assert historical.document_number == "00000000A"
         created = VisitDetails.objects.create(
-            entry=new_visit, document_type="foreign_id", document_number="識別 ０１"
+            entry_id=new_visit.pk, document_type="foreign_id", document_number="識別 ０１"
         )
         with pytest.raises(RuntimeError, match="visits use international document types"):
             MigrationExecutor(connection).migrate([previous])
@@ -228,7 +229,8 @@ def test_origin_migration_keeps_unknown_history_and_guards_recorded_provenance()
         organization = Organization.objects.create(name="Synthetic")
         store = Location.objects.create(organization=organization, name="Synthetic store")
         agent = User.objects.create(username="synthetic-origin")
-        entry = QueueEntry.objects.create(location=store, number=1, created_by=agent)
+        old_entry = executor.loader.project_state([previous]).apps.get_model("queue", "QueueEntry")
+        entry = old_entry.objects.create(location_id=store.pk, number=1, created_by_id=agent.pk)
         historical = old_interaction.objects.create(entry_id=entry.pk, agent_id=agent.pk)
         MigrationExecutor(connection).migrate(leaf_targets)
         assert Interaction.objects.get(pk=historical.pk).origin == ""
@@ -246,6 +248,45 @@ def test_origin_migration_keeps_unknown_history_and_guards_recorded_provenance()
             MigrationExecutor(connection).migrate([previous])
         created.refresh_from_db()
         assert created.origin == Interaction.Origin.WALK_IN_WAITING
+    finally:
+        if created is not None:
+            created.delete()
+        MigrationExecutor(connection).migrate(leaf_targets)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_creation_upgrade_preserves_legacy_tickets_and_blocks_loss_of_operations():
+    from uuid import uuid4
+
+    from shift_manager.accounts.models import Location, Organization, User
+    from shift_manager.queue.models import QueueEntry
+
+    previous = ("queue", "0010_interaction_origin")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    created = None
+    try:
+        executor.migrate([previous])
+        old_entry = executor.loader.project_state([previous]).apps.get_model("queue", "QueueEntry")
+        store = Location.objects.create(
+            organization=Organization.objects.create(name="Synthetic"), name="North"
+        )
+        actor = User.objects.create(username="synthetic-operation")
+        for number in (1, 2):
+            old_entry.objects.create(location_id=store.pk, number=number, created_by_id=actor.pk)
+        MigrationExecutor(connection).migrate(leaf_targets)
+        assert QueueEntry.objects.filter(creation_id=None, creation_request="").count() == 2
+        created = QueueEntry.objects.create(
+            location=store,
+            number=3,
+            created_by=actor,
+            creation_id=uuid4(),
+            creation_request="enqueue:1",
+        )
+        with pytest.raises(RuntimeError, match="recorded creation operations"):
+            MigrationExecutor(connection).migrate([previous])
+        created.refresh_from_db()
+        assert created.creation_request == "enqueue:1"
     finally:
         if created is not None:
             created.delete()

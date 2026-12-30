@@ -72,6 +72,7 @@
       {% if can_create and categories %}
         <form class="add-ticket queue-create panel" method="post" data-queue-write>
           {% csrf_token %}
+          <input type="hidden" name="operation" value="{{ creation_operation }}">
           <label for="category">{% translate "Category" %}</label>
           <select id="category" name="category" data-queue-focus="category" required>
             <option value="">{% translate "Choose a category" %}</option>

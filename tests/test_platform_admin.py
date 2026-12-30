@@ -10,7 +10,7 @@ from django.db import close_old_connections, connection, connections
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, RequestFactory
-from queue_support import enqueue_synthetic, start_synthetic
+from queue_support import creation_command, enqueue_synthetic, start_synthetic
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.grants import manage
@@ -103,13 +103,13 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
         assert b"Other" not in agent_client.get(url, secure=True).content
         assert (
             agent_client.post(
-                url, {"action": "enqueue", "category": outside.pk}, secure=True
+                url, creation_command(agent_client, url, outside.pk), secure=True
             ).status_code
             == 400
         )
         assert (
             agent_client.post(
-                url, {"action": "enqueue", "category": category.pk}, secure=True
+                url, creation_command(agent_client, url, category.pk), secure=True
             ).status_code
             == 302
         )
@@ -125,7 +125,7 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
     assert b"Repairs" in page and b"Maintenance" not in page
     assert (
         agent_client.post(
-            queue, {"action": "enqueue", "category": category.pk}, secure=True
+            queue, creation_command(agent_client, queue, category.pk), secure=True
         ).status_code
         == 400
     )
@@ -136,7 +136,7 @@ def test_active_categories_are_shared_and_old_tickets_keep_id_and_label(organiza
     )
     assert (
         agent_client.post(
-            queue, {"action": "enqueue", "category": category.pk}, secure=True
+            queue, creation_command(agent_client, queue, category.pk), secure=True
         ).status_code
         == 302
     )

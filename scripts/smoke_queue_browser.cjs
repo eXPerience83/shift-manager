@@ -82,13 +82,17 @@ async function measureStores(browser, origin, rounds, concurrency) {
     assert.equal(initial.status(), 200);
     const initialHTML = await initial.text();
     assert.match(initialHTML, /No active tickets\./);
-    const reason = await page.evaluate((html) => {
+    const { reason, operation } = await page.evaluate((html) => {
       const doc = new DOMParser().parseFromString(html, "text/html");
-      return doc.querySelector('#category option[value]:not([value=""])')?.value;
+      return {
+        reason: doc.querySelector('#category option[value]:not([value=""])')?.value,
+        operation: doc.querySelector('input[name="operation"]')?.value,
+      };
     }, initialHTML);
     assert(reason, "The synthetic store needs an active category.");
     await initial.dispose();
-    const added = await request(session, { action: "enqueue", category: reason });
+    assert(operation);
+    const added = await request(session, { action: "enqueue", category: reason, operation });
     assert.equal(added.status(), 302);
     await added.dispose();
     const claims = await Promise.all(
@@ -1381,6 +1385,9 @@ async function verifyQueuePriority(page, queueUrl) {
   await category.focus();
   const updated = page.locator(".board-head time");
   const originalDocument = await page.locator("body").elementHandle();
+  const operation = page.locator('input[name="operation"]');
+  const originalOperation = await operation.inputValue();
+  assert(originalOperation);
   for (let cycle = 0; cycle < 3; cycle += 1) {
     await page.waitForFunction(
       (previous) => document.querySelector(".board-head time").dateTime !== previous,
@@ -1388,6 +1395,7 @@ async function verifyQueuePriority(page, queueUrl) {
       { timeout: 25_000 },
     );
     assert.equal(await category.inputValue(), "collection");
+    assert.equal(await operation.inputValue(), originalOperation);
     assert(await category.evaluate((select) => select === document.activeElement));
     assert.equal(page.url(), queueUrl);
     assert(await originalDocument.evaluate((body) => body === document.body));
