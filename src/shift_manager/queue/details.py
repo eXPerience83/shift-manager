@@ -113,7 +113,9 @@ class VisitForm(forms.ModelForm):
             categories = categories.select_for_update(no_key=True)
         self.fields["category"].queryset = categories.order_by("name")
         self.hidden_visit_fields = (
-            VISIT_PERSONAL_FIELDS if reason_only else effective_hidden_fields(organization)
+            VISIT_PERSONAL_FIELDS
+            if reason_only
+            else effective_hidden_fields(organization, self.instance)
         )
         self.reason_only = reason_only
         for name in self.hidden_visit_fields:
@@ -505,7 +507,10 @@ def _my_visits(request, location_id, interaction_id):
             term = search.cleaned_data["customer"]
             matches = Q()
             for field in fields:
-                matches |= Q(**{f"entry__details__{field}__icontains": term})
+                match = Q(**{f"entry__details__{field}__icontains": term})
+                if field == "document_number" and "customer_type" in hidden:
+                    match &= ~Q(entry__details__document_type=VisitDetails.DocumentType.CIF)
+                matches |= match
             if "phone" in fields:
                 for fragment in phone_search_fragments(term):
                     matches |= Q(entry__details__phone__contains=fragment)
@@ -591,6 +596,7 @@ def _my_visits(request, location_id, interaction_id):
         raise Http404
 
     if details:
+        hidden = effective_hidden_fields(organization, details)
         fields = {
             "customer_type": details.get_customer_type_display(),
             "customer_name": details.customer_name,
