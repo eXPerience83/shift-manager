@@ -701,6 +701,19 @@ def test_hidden_customer_type_cannot_be_inferred_from_company_document(scenario)
             assert (number.encode() in response.content) == (kind == "passport")
             assert b"CIF" not in response.content
     assert VisitDetails.objects.filter(document_number="A00000000").exists()
+    new = enqueue_synthetic(actor, store.pk)
+    current = start_synthetic(actor, store.pk)
+    form = client.get(
+        reverse("close-visit-details", args=[store.pk, new.pk, current.pk]), secure=True
+    ).context["form"]
+    assert {value for value, _ in form.fields["document_type"].choices} == {
+        "",
+        "dni",
+        "nie",
+        "passport",
+        "foreign_id",
+        "other",
+    }
 
 
 @pytest.mark.django_db

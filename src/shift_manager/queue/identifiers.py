@@ -16,6 +16,15 @@ PHONE_TEXT = re.compile(r"\+?[0-9 ().-]+")
 DOCUMENT_SEPARATOR_CHARACTERS = " ./’'-"
 
 
+def visible_document_types(hidden):
+    if {"document_type", "document_number"}.intersection(hidden):
+        return set()
+    allowed = set(DocumentType.values)
+    if "customer_type" in hidden:
+        allowed.remove(DocumentType.CIF)
+    return allowed
+
+
 def normalize_phone(value):
     """Preserve national numbers and normalize international + and 00 prefixes."""
     if not value:

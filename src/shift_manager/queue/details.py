@@ -38,6 +38,7 @@ from shift_manager.queue.identifiers import (
     normalize_document,
     normalize_phone,
     phone_search_fragments,
+    visible_document_types,
 )
 from shift_manager.queue.models import (
     VISIT_NOTES_MAX_LENGTH,
@@ -122,11 +123,12 @@ class VisitForm(forms.ModelForm):
             if name != "category":
                 self.fields.pop(name, None)
         if "document_type" in self.fields and "customer_type" not in self.fields:
+            allowed = visible_document_types(self.hidden_visit_fields)
             document_type = self.fields["document_type"]
             document_type.choices = [
                 (value, label)
                 for value, label in document_type.choices
-                if value != VisitDetails.DocumentType.CIF
+                if not value or value in allowed
             ]
         self.follow_up_unavailable = "follow_up" in self.fields and (
             "notes" not in self.fields or not {"phone", "document_number"}.intersection(self.fields)
@@ -509,7 +511,7 @@ def _my_visits(request, location_id, interaction_id):
             for field in fields:
                 match = Q(**{f"entry__details__{field}__icontains": term})
                 if field == "document_number" and "customer_type" in hidden:
-                    match &= ~Q(entry__details__document_type=VisitDetails.DocumentType.CIF)
+                    match &= Q(entry__details__document_type__in=visible_document_types(hidden))
                 matches |= match
             if "phone" in fields:
                 for fragment in phone_search_fragments(term):
