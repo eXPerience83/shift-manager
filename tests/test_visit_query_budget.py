@@ -11,7 +11,7 @@ from test_visit_details import scenario as scenario
 from test_visit_details import sign_in
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_visit_queries_by_page_size(scenario, monkeypatch):
     store, _, actor, _ = scenario
     now = datetime(2028, 2, 29, 11, tzinfo=UTC)
