@@ -47,6 +47,22 @@ class ServiceCategory(models.Model):
         return self.legacy_code or self.pk
 
 
+class Carrier(models.Model):
+    """Optional telephone providers configured independently of service reasons."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    name = models.CharField(max_length=120, verbose_name=_("Name"))
+    active = models.BooleanField(default=True, verbose_name=_("Active"))
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "name"], name="unique_carrier_name"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class QueueEntry(models.Model):
     class InactiveReason(models.TextChoices):
         ABSENT = "absent", _("Absent")
