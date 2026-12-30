@@ -17,10 +17,10 @@
     {% endif %}
   </summary>
   <nav class="actions pending-filters" aria-label="{% translate 'Follow-up filters' %}">
-    <a class="button" href="{{ pending_url }}?pending=1"{% if pending and not period %} aria-current="page"{% endif %}>{{ all_label }}</a>
-    <a class="button" href="{{ pending_url }}?pending=1&amp;period=today"{% if period == 'today' %} aria-current="page"{% endif %}>{{ today_label }}</a>
-    <a class="button" href="{{ pending_url }}?pending=1&amp;period=overdue"{% if period == 'overdue' %} aria-current="page"{% endif %}>{{ overdue_label }}</a>
-    <a class="button" href="{{ pending_url }}?pending=1&amp;period=upcoming"{% if period == 'upcoming' %} aria-current="page"{% endif %}>{{ upcoming_label }}</a>
-    <a class="button" href="{{ pending_url }}?pending=1&amp;period=unscheduled"{% if period == 'unscheduled' %} aria-current="page"{% endif %}>{{ unscheduled_label }}</a>
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1" label=all_label selected="all" %}
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1&period=today" label=today_label selected="today" %}
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1&period=overdue" label=overdue_label selected="overdue" %}
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1&period=upcoming" label=upcoming_label selected="upcoming" %}
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1&period=unscheduled" label=unscheduled_label selected="unscheduled" %}
   </nav>
 </details>

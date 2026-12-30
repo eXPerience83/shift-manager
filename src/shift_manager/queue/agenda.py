@@ -66,7 +66,8 @@ def _weekly_agenda(request, location_id, team):
 
     now = timezone.now()
     today = now.astimezone(ZoneInfo(store.timezone_name)).date()
-    day = _selected_day(request.GET.get("day"), today)
+    # A date picker on filtered results submits the date with the search term.
+    day = _selected_day(request.GET.get("day", request.POST.get("day")), today)
     monday = day.toordinal() - day.weekday()
     last = min(monday + 6, date.max.toordinal())
     days = [date.fromordinal(ordinal) for ordinal in range(monday, last + 1)]
