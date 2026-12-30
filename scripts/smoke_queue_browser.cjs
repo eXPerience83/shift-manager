@@ -661,10 +661,12 @@ async function verifyU01Evidence(browser, origin) {
     const recipient = page.locator("#id_recipient");
     const finish = page.locator(".visit-finish");
     const peerName = required("SHIFT_SMOKE_PEER_USERNAME");
+    smokeStage = "u01 collapsed mobile actions";
+    await page.setViewportSize({ width: 390, height: 844 });
+    await toggle.waitFor();
     assert.equal(await page.locator(".visit-action-bar .primary").count(), 1);
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
     assert(await recipient.isHidden());
-    await toggle.waitFor();
     const [main, secondary] = await Promise.all([finish.boundingBox(), toggle.boundingBox()]);
     assert(main.height >= 48 && secondary.height >= 48);
     assert.equal(main.y, secondary.y);
