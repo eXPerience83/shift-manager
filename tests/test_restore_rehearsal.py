@@ -51,9 +51,12 @@ from shift_manager.queue.models import (  # noqa: E402
     Interaction,
     QueueEntry,
     ServiceCategory,
+    StandaloneTask,
+    StandaloneTaskDetails,
     VisitDetails,
 )
 from shift_manager.queue.service import enqueue  # noqa: E402
+from shift_manager.queue.standalone import create_task  # noqa: E402
 
 PASSWORD = "Synthetic-login-only-for-restore-19"  # noqa: S105
 DIRECTORY = Path(os.environ.get("SHIFT_MANAGER_REHEARSAL_DIR", "/run/rehearsal"))
@@ -151,6 +154,7 @@ def prepare():
         organization = Organization.objects.create(
             name="Fictitious organization",
             agent_mfa_required=False,
+            visit_retention_months=1,
             agent_idle_minutes=30,
             agent_absolute_minutes=720,
             agent_trusted_device_days=7,
@@ -208,6 +212,11 @@ def prepare():
             expires_at=timezone.now() + timedelta(hours=1),
         )
         state["store"], state["other"] = store.pk, other.pk
+        contact = {"notes": "Synthetic independent action", "phone": "+12025550123"}
+        # Isolate the follow-up move from the independent task holder's obligations.
+        task_owner = user("changed-password")
+        state["tasks"] = [create_task(task_owner, store.pk, contact)[0] for _ in range(3)]
+        assert all(state["tasks"])
         territory = Territory.objects.create(organization=organization, name="Synthetic territory")
         store.territory = territory
         store.territory_revision = 1
@@ -228,7 +237,7 @@ def prepare():
             action="grant",
         )
         state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
-        state["tasks"] = {}
+        state["follow_ups"] = {}
         for number, label in enumerate(("current", "revoked", "factor"), start=5):
             agent = user(label)
             entry_id = closed_visit(store, agent, number)
@@ -238,7 +247,7 @@ def prepare():
             VisitDetails.objects.filter(entry_id=entry_id).update(
                 follow_up=True, follow_up_grant=grant, phone="+12025550123", notes="Synthetic task"
             )
-            state["tasks"][label] = entry_id
+            state["follow_ups"][label] = entry_id
         carrier = Carrier.objects.create(organization=organization, name="Synthetic network")
         VisitDetails.objects.filter(entry_id__in=state["visits"]).update(
             carrier=f"name:{carrier.name}"
@@ -325,6 +334,18 @@ def advance(state):
         )
         for entry, action in ((restricted, "restrict"), (blocked, "block"), (erased, "erase")):
             assert retention.protect(organization, entry, action) == "applied"
+        corrected_task, restricted_task, erased_task = state["tasks"]
+        assert (
+            retention.protect_task(
+                organization,
+                corrected_task,
+                "rectify",
+                proposed={"notes": "Synthetic corrected action"},
+            )
+            == "applied"
+        )
+        assert retention.protect_task(organization, restricted_task, "restrict") == "applied"
+        assert retention.protect_task(organization, erased_task, "erase") == "applied"
         with privacy_journal.journal() as db:
             _, state["revision"] = privacy_journal.head(db)
         call_command("recover_access", "capture", recovery_id=state["recovery"], output=REFERENCE)
@@ -542,7 +563,7 @@ def verify_restore(state):
             apply_reference(moved_path, sha256(moved_data).hexdigest())
             assigned = LocationGrant.objects.get(user_id=current_id, role=LocationGrant.Role.AGENT)
             assert assigned.location_id == state["other"]
-            previous = VisitDetails.objects.get(entry_id=state["tasks"]["current"])
+            previous = VisitDetails.objects.get(entry_id=state["follow_ups"]["current"])
             assert previous.entry.location_id == state["store"]
             assert previous.follow_up and previous.follow_up_unverified
             assert previous.follow_up_grant_id is None
@@ -580,6 +601,16 @@ def verify_restore(state):
         assert TerritoryEvent.objects.count() == 2
         grant = TerritoryGrant.objects.get(user=user("inviter"))
         assert grant.territory_id == Location.objects.get(pk=state["store"]).territory_id
+        corrected_task, restricted_task, erased_task = state["tasks"]
+        details = StandaloneTaskDetails.objects.get(task_id=corrected_task)
+        assert details.notes == "Synthetic corrected action"
+        assert details.task.assignee.user == user("changed-password")
+        assert (
+            StandaloneTaskDetails.objects.get(task_id=restricted_task).privacy
+            == VisitDetails.Privacy.RESTRICTED
+        )
+        assert not StandaloneTaskDetails.objects.filter(task_id=erased_task).exists()
+        assert StandaloneTask.objects.get(pk=erased_task).status == StandaloneTask.Status.ERASED
         assert restored_organization.agent_idle_minutes == 1
         assert restored_organization.agent_absolute_minutes == 60
         for label, limits in (("archive", (2, 90)), ("defaults", (15, 480))):
@@ -735,9 +766,9 @@ def verify_restore(state):
         )
         assert replay == waiting
         assert QueueEntry.objects.filter(location=store).count() == (
-            len(state["visits"]) + len(state["tasks"]) + 1
+            len(state["visits"]) + len(state["follow_ups"]) + 1
         )
-        for label, entry_id in state["tasks"].items():
+        for label, entry_id in state["follow_ups"].items():
             task = VisitDetails.objects.select_related("follow_up_grant").get(entry_id=entry_id)
             assert task.follow_up and task.entry.location_id == store.pk
             assert task.entry.interactions.get().agent_id == user(label).pk
