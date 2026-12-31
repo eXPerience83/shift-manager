@@ -124,7 +124,17 @@ def test_move_checks_the_current_assignee_and_keeps_origin_history(assignments, 
     task = reverse("my-follow-up", args=[source.pk, interaction.pk])
     assert sign_in(recipient).get(task, secure=True).status_code == 200
     updated = User.objects.get(pk=grant.user_id)
-    client = sign_in(updated)
+    password = secrets.token_urlsafe(24)
+    updated.set_password(password)
+    updated.save(update_fields=["password"])
+    _, codes = enroll(updated)
+    client = Client()
+    assert client.post(
+        reverse("sign-in"), {"username": updated.username, "password": password}, secure=True
+    ).url == reverse("factor")
+    assert client.post(
+        reverse("factor"), {"code": codes[0], "recovery": "on"}, secure=True
+    ).url == reverse("home")
     assert client.get(task, secure=True).status_code == 403
     assert (
         client.get(
