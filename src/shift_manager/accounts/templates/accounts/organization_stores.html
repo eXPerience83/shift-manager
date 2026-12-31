@@ -8,6 +8,7 @@
   <div class="actions">
     <a href="{% url 'platform-organizations' %}">{% translate "Organizations" %}</a>
     <a class="button primary" href="#add-store">{% translate "Add store" %}</a>
+    <a class="button" href="{% url 'platform-territories' organization.pk %}">{% translate "Territories" %}</a>
     <a class="button" href="#organization-settings">{% translate "Organization settings" %}</a>
   </div>
   {% if form.errors %}

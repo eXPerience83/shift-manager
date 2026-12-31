@@ -262,3 +262,85 @@ def test_territory_changes_require_recent_superadmin_and_same_organization(scena
     assert not TerritoryEvent.objects.exists()
     store.refresh_from_db()
     assert store.territory_id is None and store.territory_revision == 0
+
+
+@pytest.mark.django_db
+def test_territory_management_is_scoped_and_checks_stale_actions(scenario):
+    user, _, organization, store, direct, territory = scenario
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    client = verified_client(root)
+    page = reverse("platform-territories", args=[organization.pk])
+    other = Organization.objects.create(name="Outside")
+    external = Territory.objects.create(organization=other, name="Not shown")
+    other_store = Location.objects.create(organization=other, name="Outside store")
+    assert (
+        page
+        in client.get(
+            reverse("platform-stores", args=[organization.pk]), secure=True
+        ).content.decode()
+    )
+    response = client.get(page, secure=True)
+    assert response.status_code == 200 and "no-store" in response.headers["Cache-Control"]
+    assert (
+        store.name in response.content.decode() and external.name not in response.content.decode()
+    )
+    assert other_store.name not in response.content.decode()
+    assert user.username not in response.content.decode()
+
+    def submit(action, **data):
+        return client.post(page, {"action": action, **data}, secure=True).status_code
+
+    assert submit("create", name=territory.name) == 400
+    assert submit("create", name="Second territory") == 302
+    assert submit("rename", territory=territory.pk, revision=0, name="Changed") == 302
+    assert submit("rename", territory=territory.pk, revision=0, name="Stale") == 409
+    assert submit("move", store=store.pk, revision=0, territory=external.pk) == 404
+    assert submit("move", store=other_store.pk, revision=0, territory=territory.pk) == 404
+    assert submit("move", store=store.pk, revision=0, territory=territory.pk) == 302
+    assert submit("move", store=store.pk, revision=1) == 400
+    assert submit("move", store=store.pk, revision=0, territory=0) == 409
+    store.refresh_from_db()
+    assert store.territory_id == territory.pk
+    assert submit("move", store=store.pk, revision=1, territory=0) == 302
+    enroll(user)
+    assert submit("grant", territory=external.pk, revision=0, username=user.username) == 404
+    assert submit("grant", territory=territory.pk, revision=3, username=user.username) == 302
+    assert user.username in client.get(page, secure=True).content.decode()
+    assert submit("revoke", territory=territory.pk, revision=3, member=user.pk) == 409
+    assert submit("revoke", territory=territory.pk, revision=4, member=user.pk) == 302
+    assert LocationGrant.objects.filter(pk=direct.pk).exists()
+    assert not TerritoryGrant.objects.exists()
+    assert TerritoryEvent.objects.filter(actor=root).count() == 6
+
+
+@pytest.mark.django_db
+def test_territory_page_denies_direct_access_and_expired_verification(scenario):
+    user, _, organization, _, _, territory = scenario
+    page = reverse("platform-territories", args=[organization.pk])
+    client = verified_client(user)
+    data = {"action": "rename", "territory": territory.pk, "revision": 0, "name": "Modified"}
+    assert client.get(page, secure=True).status_code == 404
+    assert client.post(page, data, secure=True).status_code == 404
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    client = verified_client(root, age=301)
+    assert client.post(page, data, secure=True).status_code == 403
+    assert (
+        client.post(
+            page,
+            {
+                "action": "grant",
+                "territory": territory.pk,
+                "revision": 0,
+                "username": user.username,
+            },
+            secure=True,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            page, {"action": "move", "store": "x", "territory": 0, "revision": 0}, secure=True
+        ).status_code
+        == 400
+    )
+    assert not TerritoryEvent.objects.exists()
