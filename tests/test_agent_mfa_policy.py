@@ -23,6 +23,7 @@ from shift_manager.accounts import sessions
 from shift_manager.accounts.factors import enroll, enroll_report_factor
 from shift_manager.accounts.management.commands import enroll_factor
 from shift_manager.accounts.models import (
+    AgentLoginPolicyEvent,
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
     Factor,
@@ -886,3 +887,72 @@ def test_report_only_terminal_requires_confirmation_and_fresh_factor(agent, monk
     assert len(output.getvalue().splitlines()) == 10
     assert FactorEvent.objects.get(user=user).action == "reports"
     assert not User.objects.get(pk=user.pk).login_mfa_required
+
+
+@pytest.mark.django_db(transaction=True)
+def test_individual_login_change_requires_fresh_totp_and_audits_revocation(agent, monkeypatch):
+    user, credential, store = agent
+    org = store.organization
+    org.agent_mfa_required = False
+    org.agent_trusted_device_days = 7
+    org.save(update_fields=["agent_mfa_required", "agent_trusted_device_days"])
+    root = User.objects.create_user(
+        username="synthetic-root", is_superuser=True, password=credential
+    )
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    actor_seed, recovery = enroll(root)
+    seed, _ = enroll(user)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert verify_totp(client, seed, remember=True).url == reverse("home")
+    request = client.get(reverse("location-queue", args=[store.pk]), secure=True).wsgi_request
+    now += timedelta(seconds=30)
+    assert issue_report_proof(request, store.pk, pyotp.TOTP(seed).at(now))
+    assert TrustedDevice.objects.filter(user=user).exists()
+    assert ReportProof.objects.filter(user=user).exists()
+    url = reverse("agent-login-policy", args=[org.pk])
+    data = {"username": user.username, "confirm": "on", "code": pyotp.TOTP(actor_seed).at(now)}
+    assert client.post(url, data, secure=True).status_code == 404
+    operator = Client()
+    assert sign_in(operator, root, credential).url == reverse("factor")
+    assert (
+        operator.post(
+            reverse("factor"), {"code": recovery[0], "recovery": "on"}, secure=True
+        ).status_code
+        == 302
+    )
+    assert operator.post(url, data, secure=True).status_code == 403
+    operator = Client()
+    assert sign_in(operator, root, credential).url == reverse("factor")
+    assert verify_totp(operator, actor_seed).url == reverse("home")
+    assert operator.post(url, data, secure=True).status_code == 400
+    now += timedelta(seconds=30)
+    data["code"] = pyotp.TOTP(actor_seed).at(now)
+    assert operator.post(url, {**data, "confirm": ""}, secure=True).status_code == 400
+    outside = Organization.objects.create(name="Outside", agent_mfa_required=False)
+    assert (
+        operator.post(
+            reverse("agent-login-policy", args=[outside.pk]), data, secure=True
+        ).status_code
+        == 404
+    )
+    role = LocationGrant.objects.create(
+        user=user, location=store, role=LocationGrant.Role.COORDINATOR
+    )
+    assert operator.post(url, data, secure=True).status_code == 404
+    role.delete()
+    assert operator.post(url, data, secure=True).status_code == 302
+    assert not TrustedDevice.objects.filter(user=user).exists()
+    assert not ReportProof.objects.filter(user=user).exists()
+    user.refresh_from_db()
+    assert not user.login_mfa_required
+    assert (
+        AgentLoginPolicyEvent.objects.get(actor=root, subject=user).assignment_revision
+        == user.assignment_revision
+    )
+    assert client.get(reverse("location-queue", args=[store.pk]), secure=True).url.startswith(
+        reverse("sign-in")
+    )
+    assert sign_in(client, user, credential).url == reverse("home")
+    assert client.get(reverse("daily-report", args=[store.pk]), secure=True).status_code == 403

@@ -2,7 +2,13 @@
 
 from django.db.models import Exists, OuterRef, Q
 
-from shift_manager.accounts.models import Location, LocationGrant, Organization, TerritoryGrant, User
+from shift_manager.accounts.models import (
+    Location,
+    LocationGrant,
+    Organization,
+    TerritoryGrant,
+    User,
+)
 
 
 def grants_for(user):
@@ -38,8 +44,8 @@ def locations_for(user, *, roles):
     return Location.objects.filter(pk__in=grants.values("location_id"))
 
 
-def password_only_accounts():
-    """Eligible commercial identities with no mandatory login factor."""
+def ordinary_login_candidates():
+    """Commercial identities without a role or organization requiring login MFA."""
     grants = LocationGrant.objects.filter(user_id=OuterRef("pk"))
     requiring_mfa = grants.filter(
         ~Q(role=LocationGrant.Role.AGENT) | Q(location__organization__agent_mfa_required=True)
@@ -51,5 +57,8 @@ def password_only_accounts():
         is_active=True,
         is_staff=False,
         is_superuser=False,
-        login_mfa_required=False,
     )
+
+
+def password_only_accounts():
+    return ordinary_login_candidates().filter(login_mfa_required=False)
