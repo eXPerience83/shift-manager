@@ -659,7 +659,8 @@ def test_downgrade_preserves_field_visibility(scenario):
     store, _, _, _ = scenario
     organization = store.organization
     organization.hidden_visit_fields = ["email"]
-    organization.save(update_fields=["hidden_visit_fields"])
+    organization.report_mode = 1
+    organization.save(update_fields=["hidden_visit_fields", "report_mode"])
     try:
         with pytest.raises(IrreversibleError, match="field visibility"):
             MigrationExecutor(connection).migrate([("accounts", "0006_audit_administrative_roles")])

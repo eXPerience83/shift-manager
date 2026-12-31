@@ -14,6 +14,8 @@ DEFAULT_AGENT_ABSOLUTE_MINUTES = 8 * 60
 MAX_AGENT_IDLE_MINUTES = 8 * 60
 MAX_AGENT_ABSOLUTE_MINUTES = 24 * 60
 MAX_TRUSTED_DEVICE_DAYS = 30
+DEFAULT_REPORT_MINUTES = 15
+MAX_REPORT_MINUTES = 30
 
 
 class User(AbstractUser):
@@ -56,12 +58,22 @@ class InstanceIdentity(models.Model):
 
 
 class Organization(models.Model):
+    class ReportMode(models.IntegerChoices):
+        NONE = 1, _("No additional verification")
+        FILES = 2, _("Downloads and exports")
+        ALL = 3, _("Reports, history and exports")
+
     name = models.CharField(max_length=120, unique=True)
     display_name = models.CharField(max_length=80, blank=True)
     hidden_visit_fields = models.JSONField(default=list, blank=True)
     visit_retention_months = models.PositiveSmallIntegerField(null=True, blank=True)
     agent_mfa_required = models.BooleanField(default=True)
     agent_mfa_revision = models.PositiveBigIntegerField(default=0)
+    report_mode = models.PositiveSmallIntegerField(
+        choices=ReportMode.choices, default=ReportMode.ALL
+    )
+    report_minutes = models.PositiveSmallIntegerField(default=DEFAULT_REPORT_MINUTES)
+    report_revision = models.PositiveBigIntegerField(default=0)
     agent_idle_minutes = models.PositiveSmallIntegerField(default=DEFAULT_AGENT_IDLE_MINUTES)
     agent_absolute_minutes = models.PositiveSmallIntegerField(
         default=DEFAULT_AGENT_ABSOLUTE_MINUTES
@@ -73,6 +85,14 @@ class Organization(models.Model):
 
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(report_mode__in=[1, 2, 3]),
+                name="organization_report_mode",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(report_minutes__gte=1, report_minutes__lte=MAX_REPORT_MINUTES),
+                name="organization_report_duration",
+            ),
             models.CheckConstraint(
                 condition=models.Q(agent_trusted_device_days__lte=MAX_TRUSTED_DEVICE_DAYS),
                 name="organization_trusted_device_days",
@@ -95,6 +115,28 @@ class Organization(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class ReportProof(models.Model):
+    """Short-lived server evidence. No session key, secret or code is stored."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    session_digest = models.CharField(max_length=64)
+    scope_digest = models.CharField(max_length=64)
+    issued_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "organization", "session_digest"],
+                name="one_report_proof_per_session",
+            )
+        ]
+
+    def __str__(self):
+        return f"Report proof for user {self.user_id} in organization {self.organization_id}"
 
 
 class AgentMFAPolicyEvent(models.Model):
