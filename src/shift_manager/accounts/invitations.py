@@ -142,7 +142,10 @@ def invite(request, location_id):
 @sensitive_variables()
 def _private_page(request, context, *, status=200):
     response = render(request, "accounts/staff_activation.html", context, status=status)
-    response.headers["Referrer-Policy"] = "no-referrer"
+    # HTTPS form submissions need a same-origin source for Django's CSRF checks.
+    # Keep the stricter policy on the link, recovery codes and terminal pages.
+    if not any(key in context for key in ("invite_form", "activation_start", "password_form")):
+        response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 

@@ -6,7 +6,7 @@ const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
 const fs = require("node:fs");
 const path = require("node:path");
-const { createHash } = require("node:crypto");
+const { createHash, randomBytes } = require("node:crypto");
 
 function required(name) {
   const value = process.env[name];
@@ -786,6 +786,60 @@ async function verifyU01Evidence(browser, origin) {
   }
 }
 
+async function verifyInvitation(browser, origin, admin) {
+  smokeStage = "admin: issue an invitation after all captures";
+  await admin.locator("main").getByRole("link", { name: "Create activation link" }).click();
+  await admin.locator("main input[name=username]").fill("synthetic-invitee");
+  const [issued] = await Promise.all([
+    admin.waitForResponse((response) => response.request().method() === "POST"),
+    admin.getByRole("button", { name: "Create activation link" }).click(),
+  ]);
+  const sentOrigin = issued.request().headers().origin;
+  const source = sentOrigin === origin ? "same" : sentOrigin === "null" ? "null" : "other";
+  smokeStage = `admin: invitation submission status ${issued.status()}, origin ${source}`;
+  assert.equal(issued.status(), 200);
+  assert.equal(issued.headers()["referrer-policy"], "no-referrer");
+  const link = new URL((await admin.locator("main .number").textContent()).trim());
+  assert(link.origin === origin && link.pathname === "/activate/" && !link.search);
+  assert(/^#[A-Za-z0-9_-]{43}$/.test(link.hash));
+
+  // Keep the link, setup key and form values in memory. Never capture these screens.
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    smokeStage = "admin: consume the fragment in a separate browser context";
+    const page = await context.newPage();
+    await page.goto(link.href);
+    await assertCredentialOrigin(page, origin, "/activate/");
+    const token = page.getByLabel("Activation code");
+    assert((await token.inputValue()) === link.hash.slice(1));
+    await token.focus();
+    await page.keyboard.press("Tab");
+    const submit = page.getByRole("button", { name: "Continue" });
+    assert(await submit.evaluate((button) => button.matches(":focus-visible")));
+    await page.keyboard.press("Enter");
+    await assertCredentialOrigin(page, origin, "/activate/setup/");
+
+    smokeStage = "admin: enrollment without a second factor";
+    const code = page.locator("main input[name=code]");
+    assert(await code.evaluate((input) => input.required && input.labels.length > 0));
+    const password = randomBytes(24).toString("base64url");
+    await page.locator("main input[name=new_password1]").fill(password);
+    await page.locator("main input[name=new_password2]").fill(password);
+    const [response] = await Promise.all([
+      page.waitForResponse((result) => result.request().method() === "POST"),
+      page.locator("main form").evaluate((form) => form.submit()),
+    ]);
+    assert.equal(response.status(), 400);
+    assert(response.headers()["cache-control"].includes("no-store"));
+    assert.equal(response.headers()["referrer-policy"], "same-origin");
+    await page.locator("main .errorlist").waitFor();
+    assert(await code.evaluate((input) => input.getAttribute("aria-invalid") === "true"));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  } finally {
+    await context.close();
+  }
+}
+
 async function verifyAdminAcceptance(browser, origin) {
   const directory = required("SHIFT_SMOKE_EVIDENCE");
   fs.mkdirSync(directory, { recursive: true });
@@ -981,7 +1035,6 @@ async function verifyAdminAcceptance(browser, origin) {
     assert([403, 404].includes(deniedPost.status()));
     passed("Roster priority, focus, long name, invitation return and unauthorized GET/POST");
     smokeStage = "admin: platform authentication";
-    await context.close();
     const platform = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       timezoneId: "Europe/Madrid",
@@ -1270,6 +1323,8 @@ async function verifyAdminAcceptance(browser, origin) {
       }
       passed(`${role} navigation and authorization`);
     }
+    await verifyInvitation(browser, origin, page);
+    passed("Private invitation, keyboard activation and missing second factor rejection");
     smokeStage = "admin: completed";
     evidence.result = "passed";
   } catch (error) {

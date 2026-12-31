@@ -89,15 +89,36 @@ def test_reassignment_requires_platform_mfa_and_refuses_pending_work(assignments
     assert Interaction.objects.get(entry=ticket).agent_id == grant.user_id
 
 
-def test_audited_move_revokes_sessions_and_detailed_old_scope(assignments):
-    source, _, outside, grant, root = assignments
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("same_organization", [True, False])
+def test_audited_move_revokes_sessions_and_detailed_old_scope(assignments, same_organization):
+    source, target, outside, grant, root = assignments
+    destination = target if same_organization else outside
     agent = grant.user
     old_session = sign_in(agent)
     device, _ = new_device(agent, agent.factor.generation)
     queue = reverse("location-queue", args=[source.pk])
     assert old_session.get(queue, secure=True).status_code == 200
+    ticket = QueueEntry.objects.create(location=source, number=1, created_by=agent)
+    closed = Interaction.objects.create(
+        entry=ticket, agent=agent, started_at=ticket.arrived_at, ended_at=timezone.now()
+    )
+    VisitDetails.objects.create(entry=ticket, notes="Synthetic closed visit")
+    history = reverse("my-visits", args=[source.pk])
+    detail = reverse("my-visit", args=[source.pk, closed.pk])
+    agenda = reverse("my-follow-up-agenda", args=[source.pk])
+    search = {"customer": "Synthetic closed"}
+    report = reverse("daily-report", args=[source.pk])
+    export = reverse("export-my-visits", args=[source.pk])
+    day = {"day": timezone.localdate(closed.ended_at).isoformat()}
+    assert b"Synthetic closed visit" in old_session.get(detail, secure=True).content
+    assert detail.encode() in old_session.post(history, search, secure=True).content
+    assert old_session.get(report, day, secure=True).context["timings"]["count"] == 1
+    assert b"Synthetic closed visit" in old_session.post(export, day, secure=True).content
     assert (
-        sign_in(root).post(move_url(grant), {"destination": outside.pk}, secure=True).status_code
+        sign_in(root)
+        .post(move_url(grant), {"destination": destination.pk}, secure=True)
+        .status_code
         == 302
     )
     assert not type(device).objects.filter(pk=device.pk).exists()
@@ -117,22 +138,35 @@ def test_audited_move_revokes_sessions_and_detailed_old_scope(assignments):
         reverse("factor"), {"code": codes[0], "recovery": "on"}, secure=True
     )
     assert response.url == reverse("home")
-    assert new_session.get(queue, secure=True).status_code == 403
-    assert (
-        new_session.get(reverse("daily-report", args=[source.pk]), secure=True).status_code == 403
-    )
-    assert (
-        new_session.get(reverse("location-queue", args=[outside.pk]), secure=True).status_code
-        == 200
-    )
-    assert LocationGrant.objects.get(user=agent, role=ROLE.AGENT).location_id == outside.pk
+    for url in (
+        queue,
+        history,
+        history + "?pending=1",
+        detail,
+        agenda,
+    ):
+        assert new_session.get(url, secure=True).status_code == 403
+    for url in (history, history + "?pending=1", agenda):
+        denied = new_session.post(url, search, secure=True)
+        assert denied.status_code == 403
+        assert detail.encode() not in denied.content
+    assert new_session.post(export, day, secure=True).status_code == 403
+    assert new_session.get(report, day, secure=True).status_code == 403
+    new_queue = reverse("location-queue", args=[destination.pk])
+    assert new_session.get(new_queue, secure=True).status_code == 200
+    new_history = reverse("my-visits", args=[destination.pk])
+    results = new_session.post(new_history, search, secure=True)
+    assert results.status_code == 200 and results.context["page"].paginator.count == 0
+    new_report = new_session.get(reverse("daily-report", args=[destination.pk]), day, secure=True)
+    assert new_report.context["timings"]["count"] == 0
+    assert LocationGrant.objects.get(user=agent, role=ROLE.AGENT).location_id == destination.pk
     assert set(
         LocationGrantEvent.objects.filter(actor=root, subject=agent).values_list(
             "action", "location_id"
         )
     ) == {
         (LocationGrantEvent.Action.REVOKED, source.pk),
-        (LocationGrantEvent.Action.ASSIGNED, outside.pk),
+        (LocationGrantEvent.Action.ASSIGNED, destination.pk),
     }
 
 

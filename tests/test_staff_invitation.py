@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pyotp
 import pytest
 from cryptography.fernet import Fernet
+from django.contrib.auth import SESSION_KEY
 from django.db import close_old_connections, connection, connections
 from django.test import Client
 from django.urls import reverse
@@ -20,6 +21,7 @@ from shift_manager.accounts.models import (
     Factor,
     Location,
     LocationGrant,
+    LocationGrantEvent,
     Organization,
     StaffInvitation,
     User,
@@ -61,6 +63,45 @@ def start(client, token):
     return client.post(reverse("activate-staff"), {"token": token}, secure=True)
 
 
+def test_https_invitation_forms_accept_only_same_origin_with_csrf(store_and_issuer):
+    store, issuer = store_and_issuer
+    admin = verified_client(issuer)
+    admin.handler.enforce_csrf_checks = True
+    agent = Client(enforce_csrf_checks=True)
+
+    def submit(client, url, fields):
+        page = client.get(url, secure=True)
+        assert page.status_code == 200
+        assert page.headers["Referrer-Policy"] == "same-origin"
+        assert "no-store" in page.headers["Cache-Control"]
+        token = page.cookies["csrftoken"].value
+        for origin in ("null", "https://other.example.invalid"):
+            denied = client.post(
+                url, fields, secure=True, headers={"X-CSRFToken": token, "Origin": origin}
+            )
+            assert denied.status_code == 403
+        same_origin = {"Origin": "https://testserver"}
+        assert client.post(url, fields, secure=True, headers=same_origin).status_code == 403
+        return client.post(url, fields, secure=True, headers={**same_origin, "X-CSRFToken": token})
+
+    issued = submit(
+        admin, reverse("invite-agent", args=[store.pk]), {"username": "synthetic-invitee"}
+    )
+    assert issued.status_code == 200
+    assert issued.headers["Referrer-Policy"] == "no-referrer"
+    token = re.search(rb"/activate/#([A-Za-z0-9_-]{43})", issued.content).group(1).decode()
+    exchanged = submit(agent, reverse("activate-staff"), {"token": token})
+    assert exchanged.url == reverse("activate-staff-setup")
+    password = secrets.token_urlsafe(24)
+    incomplete = submit(
+        agent, exchanged.url, {"new_password1": password, "new_password2": password}
+    )
+    assert incomplete.status_code == 400
+    assert incomplete.headers["Referrer-Policy"] == "same-origin"
+    assert "code" in incomplete.context["password_form"].errors
+    assert not StaffInvitation.objects.get().user.is_active
+
+
 @pytest.mark.parametrize("required", [False, True])
 def test_invitation_activates_once_with_effective_mfa_policy(store_and_issuer, required):
     store, issuer = store_and_issuer
@@ -77,23 +118,48 @@ def test_invitation_activates_once_with_effective_mfa_policy(store_and_issuer, r
     credential = secrets.token_urlsafe(24)
     payload = {"new_password1": credential, "new_password2": credential}
     fixed_now = timezone.now()
-    if seed:
-        invalid = client.post(reverse("activate-staff-setup"), payload, secure=True)
-        assert invalid.status_code == 400
-        payload["code"] = pyotp.TOTP(seed).at(fixed_now)
+    setup = reverse("activate-staff-setup")
     with patch("shift_manager.accounts.invitations.timezone.now", return_value=fixed_now):
-        response = client.post(reverse("activate-staff-setup"), payload, secure=True)
+        if seed:
+            assert client.post(setup, payload, secure=True).status_code == 400
+            code = pyotp.TOTP(seed).at(fixed_now)
+            invalid_code = "000000" if code != "000000" else "000001"
+            invalid = client.post(setup, {**payload, "code": invalid_code}, secure=True)
+            assert invalid.status_code == 400
+            invitation.refresh_from_db()
+            assert not invitation.used_at and not invitation.user.is_active
+            assert not Factor.objects.filter(user=invitation.user).exists()
+            payload["code"] = code
+        response = client.post(setup, payload, secure=True)
     assert response.status_code == 200
     assert response.context["activated"]
     invitation.refresh_from_db()
     assert invitation.used_at and invitation.user.is_active
     assert invitation.user.check_password(credential)
     assert Factor.objects.filter(user=invitation.user).exists() == required
-    assert len(response.context["recovery_codes"]) == (8 if required else 0)
+    assert "no-store" in response.headers["Cache-Control"]
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    codes = response.context["recovery_codes"]
+    assert len(codes) == (8 if required else 0)
+    if seed:
+        assert seed.encode() not in response.content
     assert start(Client(), token).status_code == 400
+    for replay in (client.get(setup, secure=True), client.post(setup, payload, secure=True)):
+        assert replay.url == reverse("activate-staff")
+        assert "no-store" in replay.headers["Cache-Control"]
+        assert not any(code.encode() in replay.content for code in codes)
     assert sign_in(client, invitation.user, credential).url == reverse(
         "factor" if required else "home"
     )
+    if seed:
+        # The step used for enrollment must not authenticate a second request.
+        with patch("shift_manager.accounts.factors.timezone.now", return_value=fixed_now):
+            replay = client.post(reverse("factor"), {"code": payload["code"]}, secure=True)
+        assert replay.status_code == 200
+        assert SESSION_KEY not in client.session
+        recovery = {"code": codes[0], "recovery": "on"}
+        assert client.post(reverse("factor"), recovery, secure=True).url == reverse("home")
+        assert SESSION_KEY in client.session
 
 
 @pytest.mark.parametrize("revoked", ["expired", "grant", "issuer"])
@@ -173,7 +239,15 @@ def test_reissue_invalidates_old_link_and_open_setup_without_duplicating_identit
     assert opened.get(reverse("activate-staff-setup"), secure=True).status_code == 400
     assert start(Client(), original).status_code == 400
     assert start(Client(), replacement).url == reverse("activate-staff-setup")
-    assert LocationGrant.objects.filter(user=new_invitation.user).count() == 1
+    grant = LocationGrant.objects.get(user=new_invitation.user)
+    assert (grant.location, grant.role) == (store, LocationGrant.Role.AGENT)
+    event = LocationGrantEvent.objects.get(subject=new_invitation.user)
+    assert (event.actor, event.location, event.role, event.action) == (
+        issuer,
+        store,
+        LocationGrant.Role.AGENT,
+        LocationGrantEvent.Action.CREATED,
+    )
 
 
 @pytest.mark.django_db(transaction=True)
@@ -231,9 +305,34 @@ def test_recovery_allows_only_current_pending_identity_to_be_reissued(store_and_
     assert not LocationGrant.objects.filter(user_id=invitation.user_id).exists()
     assert start(Client(), original).status_code == 400
     assert opened.get(reverse("activate-staff-setup"), secure=True).status_code == 400
+    outside = Location.objects.create(
+        organization=Organization.objects.create(name="Synthetic outside"), name="Other"
+    )
+    outsider = User.objects.create_user(username="synthetic-other-admin")
+    LocationGrant.objects.create(
+        user=outsider, location=outside, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    other_admin = verified_client(outsider)
+    for target, status in ((store, 404), (outside, 400)):
+        denied = other_admin.post(
+            reverse("invite-agent", args=[target.pk]),
+            {"username": invitation.user.username},
+            secure=True,
+        )
+        assert denied.status_code == status
+    assert StaffInvitation.objects.get(user_id=invitation.user_id).pk == marker.pk
+    assert not LocationGrant.objects.filter(user_id=invitation.user_id).exists()
+    assert LocationGrantEvent.objects.filter(subject_id=invitation.user_id).count() == 1
     replacement, new = issue(admin, store)
     assert new.user_id == invitation.user_id
     assert not new.recovery_reissue
+    grant = LocationGrant.objects.get(user=new.user)
+    assert (grant.location, grant.role) == (store, LocationGrant.Role.AGENT)
+    events = LocationGrantEvent.objects.filter(subject=new.user).values_list(
+        "actor_id", "location_id", "role", "action"
+    )
+    expected = (issuer.pk, store.pk, LocationGrant.Role.AGENT, LocationGrantEvent.Action.CREATED)
+    assert list(events) == [expected, expected]
     assert start(Client(), replacement).url == reverse("activate-staff-setup")
 
 
