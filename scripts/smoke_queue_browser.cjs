@@ -2848,6 +2848,33 @@ async function verifyFollowUpNavigation(page, queueUrl) {
   );
   await navigation.getByRole("link", { name: "Reports" }).click();
   await verifyReportAccess(page, queueUrl, await challenge);
+  smokeStage = "C03: populated daily totals and responsive filters";
+  const reportStart = page.locator("main input[name=day]");
+  const reportEnd = page.locator("main input[name=end_day]");
+  const today = await reportStart.inputValue();
+  const previous = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
+  await reportStart.fill(previous);
+  await reportEnd.fill(today);
+  await page.getByRole("button", { name: "View report" }).click();
+  const daily = page.locator("main table tbody tr");
+  await daily.first().waitFor();
+  assert.equal(await daily.count(), 2);
+  assert.equal(await reportStart.inputValue(), previous);
+  assert.equal(await reportEnd.inputValue(), today);
+  assert(Number(await daily.last().locator("td").first().innerText()) > 0);
+  const originalViewport = page.viewportSize();
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const dimensions = await page.evaluate(() => ({
+      page: document.documentElement.scrollWidth,
+      table: document.querySelector("main table").getBoundingClientRect().right,
+    }));
+    assert(
+      dimensions.page <= width && dimensions.table <= width,
+      JSON.stringify({ width, dimensions }),
+    );
+  }
+  await page.setViewportSize(originalViewport);
   await page.getByRole("link", { name: "History" }).click();
   await page.getByRole("heading", { name: "Export my closed visits" }).waitFor();
   await page.goto(queueUrl);
