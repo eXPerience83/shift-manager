@@ -15,7 +15,13 @@ from test_visit_retention import journal as _journal_fixture
 from test_visit_retention import resume, saved_visit
 
 from shift_manager.accounts.management.commands.recover_access import _write
-from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.models import (
+    Location,
+    LocationGrant,
+    LocationGrantEvent,
+    Organization,
+    User,
+)
 from shift_manager.queue import privacy_journal, retention
 from shift_manager.queue.follow_up import pending_interventions
 from shift_manager.queue.models import (
@@ -449,6 +455,24 @@ def test_rectification_and_replay_preserve_ineligible_follow_up(journal, setting
     retention.protect(organization, visit.pk, "rectify", proposed={"phone": ""})
     assert VisitDetails.objects.get(entry=visit).follow_up
     assert not eligible()
+
+
+@pytest.mark.django_db
+def test_rectification_does_not_restore_withdrawn_follow_up_access(journal, settings):
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    grant = LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    visit, _ = saved_visit(store, agent, timezone.now(), follow_up=True)
+    retention.protect(organization, visit.pk, "rectify", proposed={"follow_up": False})
+    assert VisitDetails.objects.get(entry=visit).follow_up_grant is None
+    LocationGrantEvent.objects.create(
+        location=store, actor=agent, subject=agent, action=LocationGrantEvent.Action.REVOKED
+    )
+    grant.delete()
+    LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    retention.protect(organization, visit.pk, "rectify", proposed={"follow_up": True})
+    detail = VisitDetails.objects.get(entry=visit)
+    assert detail.follow_up and detail.follow_up_grant_id is None
 
 
 @pytest.mark.django_db

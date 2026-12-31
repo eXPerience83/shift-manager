@@ -41,6 +41,10 @@ def saved_visit(location, agent, closed, **fields):
         started_at=entry.arrived_at,
         ended_at=closed,
     )
+    if fields.get("follow_up"):
+        fields["follow_up_grant"] = LocationGrant.objects.filter(
+            location=location, user=agent, role=LocationGrant.Role.AGENT
+        ).first()
     VisitDetails.objects.create(entry=entry, **fields)
     return entry, final
 
