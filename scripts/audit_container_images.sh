@@ -150,6 +150,37 @@ else:
       \( -name '*.bc' -o -name llvmjit.so \) -exec /usr/bin/sha256sum '{}' + \
       | LC_ALL=C sort -k2 > "$root/reports/db-jit.sha256"
     test -s "$root/reports/db-jit.sha256"
+    # #9: paths omitted by the package scanner. Read only the reviewed PGDG members.
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /bin/sh "$image" -ec '
+        for path do
+          if test -L "$path"; then
+            printf "%s\t%s\n" "$path" "$(readlink "$path")"
+          else
+            printf "%s\t%s\n" "$path" NOT_LINK
+          fi
+        done
+      ' sh \
+        /usr/bin/clusterdb /usr/bin/createdb /usr/bin/createlang /usr/bin/createuser \
+        /usr/bin/dropdb /usr/bin/droplang /usr/bin/dropuser /usr/bin/pg_archivecleanup \
+        /usr/bin/pg_basebackup /usr/bin/pg_dump /usr/bin/pg_dumpall /usr/bin/pg_isready \
+        /usr/bin/pg_receivewal /usr/bin/pg_receivexlog /usr/bin/pg_recvlogical \
+        /usr/bin/pg_restore /usr/bin/pgbench /usr/bin/psql /usr/bin/reindexdb \
+        /usr/bin/vacuumdb /usr/bin/vacuumlo /usr/lib/x86_64-linux-gnu/libpq.so.5 \
+        /usr/share/doc/postgresql-19/README.Debian.gz /usr/share/man/man7/postgresql-common.7.gz \
+      > "$root/reports/db-pgdg-links.tsv"
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /bin/sh "$image" -ec '
+        for path do
+          if test -f "$path" && ! test -L "$path"; then
+            /usr/bin/sha256sum "$path"
+          else
+            printf "%s  %s\n" NOT_REGULAR "$path"
+          fi
+        done
+      ' sh /etc/init.d/postgresql /etc/logrotate.d/postgresql-common \
+        /etc/postgresql-common/pg_upgradecluster.d/analyze /etc/postgresql-common/user_clusters \
+        /usr/share/postgresql-common/pg_wrapper > "$root/reports/db-pgdg-wrapper.sha256"
   fi
   # Capture linked-source indicators in the same native package database read.
   # Preserve the five-column input used by the existing strict gate.
