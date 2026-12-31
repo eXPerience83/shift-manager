@@ -25,7 +25,11 @@ def device_policy(user):
         return None
     grants = list(
         LocationGrant.objects.filter(
-            user=user, user__is_active=True, user__is_staff=False, user__is_superuser=False
+            user=user,
+            user__is_active=True,
+            user__is_staff=False,
+            user__is_superuser=False,
+            user__login_mfa_required=True,
         )
         .order_by("pk")
         .values_list(

@@ -16,7 +16,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
 
-from shift_manager.accounts.factors import verify_factor
+from shift_manager.accounts.factors import promote_login_mfa, verify_factor
 from shift_manager.accounts.models import (
     MAX_AGENT_ABSOLUTE_MINUTES,
     MAX_AGENT_IDLE_MINUTES,
@@ -270,9 +270,7 @@ class AgentMFAPolicyForm(forms.Form):
         choices=[("True", gettext_lazy("Required")), ("False", gettext_lazy("Optional"))],
         coerce=lambda value: value == "True",
         label=gettext_lazy("Agent MFA policy"),
-        help_text=gettext_lazy(
-            "Administrators and accounts with an enrolled factor always use MFA."
-        ),
+        help_text=gettext_lazy("Administrators and accounts requiring login MFA always use it."),
     )
 
 
@@ -299,6 +297,19 @@ def agent_mfa_policy(request, organization_id):
             organization.agent_mfa_required = required
             organization.agent_mfa_revision += 1
             organization.save(update_fields=["agent_mfa_required", "agent_mfa_revision"])
+            if required:
+                # Include in-flight enrollments before testing factor eligibility.
+                subjects = (
+                    User.objects.filter(
+                        locationgrant__location__organization=organization,
+                        locationgrant__role="agent",
+                    )
+                    .select_for_update(no_key=True)
+                    .order_by("pk")
+                )
+                for subject in subjects:
+                    promote_login_mfa(subject)
+                require_recent_platform_factor(request)
             AgentMFAPolicyEvent.objects.create(
                 organization=organization,
                 actor=request.user,
