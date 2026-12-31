@@ -1,10 +1,12 @@
 """Synthetic standalone task storage and local retention boundaries."""
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
+from io import StringIO
 from zoneinfo import ZoneInfo
 
 import pytest
 from cryptography.fernet import Fernet
+from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
@@ -20,6 +22,7 @@ from shift_manager.queue.models import (
     StandaloneTaskDetails,
     StandaloneTaskEvent,
     VisitDetails,
+    VisitPrivacyCheckpoint,
 )
 
 journal = journal_fixture
@@ -172,3 +175,70 @@ def test_task_journal_checks_identity_and_holds(assignment, journal, settings):
     assert details.privacy == VisitDetails.Privacy.BLOCKED
     assert details.customer_name == "Synthetic corrected"
     assert privacy_journal.current()
+
+
+@pytest.mark.django_db
+def test_task_expiry_uses_origin_day_preserves_holds_and_replays(assignment, journal):
+    organization = assignment.location.organization
+    open_task = new_task(assignment)
+    resolved = new_task(assignment)
+    resolved.status = StandaloneTask.Status.RESOLVED
+    resolved.assignee = None
+    resolved.save(update_fields=["assignee", "status"])
+    held = new_task(assignment)
+    StandaloneTaskDetails.objects.create(task=open_task, notes="Synthetic undated")
+    StandaloneTaskDetails.objects.create(task=resolved, next_contact=date(2024, 3, 5))
+    StandaloneTaskDetails.objects.create(task=held, privacy=VisitDetails.Privacy.BLOCKED)
+    cutoff = datetime(2024, 2, 28, 23, tzinfo=UTC)
+
+    def expire(at, *options):
+        output = StringIO()
+        call_command(
+            "visit_privacy",
+            "expire-tasks",
+            str(organization.pk),
+            "--cutoff",
+            at.isoformat(),
+            *options,
+            stdout=output,
+        )
+        return output.getvalue()
+
+    assert "count=0" in expire(cutoff - timedelta(seconds=1))
+    assert "count=2" in expire(cutoff)
+    assert StandaloneTaskDetails.objects.count() == 3
+    with pytest.raises(CommandError, match="reviewed preview"):
+        expire(cutoff, "--apply", "--expected-months", "2")
+    options = ("--apply", "--expected-months", "1")
+    assert "count=2" in expire(cutoff, *options)
+    assert "count=0" in expire(cutoff, *options)
+    assert list(StandaloneTaskDetails.objects.values_list("task_id", flat=True)) == [held.pk]
+    assert (
+        StandaloneTask.objects.filter(status=StandaloneTask.Status.EXPIRED, assignee=None).count()
+        == 2
+    )
+    assert (
+        StandaloneTaskEvent.objects.filter(action=StandaloneTaskEvent.Action.EXPIRED).count() == 2
+    )
+    assert not QueueEntry.objects.exists() and not Interaction.objects.exists()
+    assert privacy_journal.current()
+
+    # Simulate the earlier database with the later journal preserved.
+    StandaloneTask.objects.filter(pk=open_task.pk).update(status="open", assignee=assignment)
+    StandaloneTaskDetails.objects.create(task=open_task, notes="Synthetic stale detail")
+    VisitPrivacyCheckpoint.objects.update(revision=0)
+    resume(2)
+    open_task.refresh_from_db()
+    assert open_task.assignee_id is None and open_task.status != StandaloneTask.Status.OPEN
+    assert not StandaloneTaskDetails.objects.filter(task=open_task).exists()
+    assert StandaloneTaskDetails.objects.filter(task=held).exists()
+
+
+@pytest.mark.django_db
+def test_task_expiry_rejects_mismatched_creation_boundary(assignment, journal):
+    task = new_task(assignment)
+    StandaloneTaskDetails.objects.create(task=task, notes="Synthetic")
+    StandaloneTask.objects.filter(pk=task.pk).update(created_on=date(2024, 1, 30))
+    with pytest.raises(privacy_journal.JournalError, match="creation boundary"):
+        retention.expire(assignment.location.organization, tasks=True)
+    assert StandaloneTaskDetails.objects.filter(task=task).exists()

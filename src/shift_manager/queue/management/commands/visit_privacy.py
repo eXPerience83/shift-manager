@@ -61,11 +61,12 @@ class Command(BaseCommand):
         replay.add_argument("--expected-revision", required=True, type=int)
         replay.add_argument("--expected-journal")
         verbs.add_parser("expire-daily")
-        expire = verbs.add_parser("expire")
-        expire.add_argument("organization", type=int)
-        expire.add_argument("--apply", action="store_true")
-        expire.add_argument("--expected-months", type=int)
-        expire.add_argument("--cutoff")
+        for name in ("expire", "expire-tasks"):
+            expire = verbs.add_parser(name)
+            expire.add_argument("organization", type=int)
+            expire.add_argument("--apply", action="store_true")
+            expire.add_argument("--expected-months", type=int)
+            expire.add_argument("--cutoff")
         for action in ("restrict", "release", "block", "erase", "access", "rectify"):
             operation = verbs.add_parser(action)
             operation.add_argument("organization", type=int)
@@ -98,11 +99,12 @@ class Command(BaseCommand):
                 )
                 self.stdout.write(f"Applied privacy journal through revision {revision}.")
             elif action == "expire-daily":
-                for organization_id, months, cutoff, count in retention.expire_daily():
+                for organization_id, months, cutoff, count, tasks in retention.expire_daily():
                     self._report("Applied", organization_id, months, cutoff, count)
+                    self.stdout.write(f"Standalone tasks expired: {tasks}.")
             else:
                 organization = Organization.objects.get(pk=options["organization"])
-                if action == "expire":
+                if action in ("expire", "expire-tasks"):
                     apply = options["apply"]
                     cutoff = self._cutoff(options["cutoff"])
                     if apply and cutoff is None:
@@ -114,10 +116,12 @@ class Command(BaseCommand):
                         apply=apply,
                         expected_months=options["expected_months"],
                         cutoff=cutoff,
+                        tasks=action == "expire-tasks",
                     )
-                    self._report(
-                        "Applied" if apply else "Preview", organization.pk, months, cutoff, count
-                    )
+                    label = "Applied" if apply else "Preview"
+                    if action == "expire-tasks":
+                        label = f"{label} standalone tasks"
+                    self._report(label, organization.pk, months, cutoff, count)
                 elif action == "access":
                     _write_copy(options["output"], retention.access(organization, options["entry"]))
                 else:

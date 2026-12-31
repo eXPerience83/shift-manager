@@ -72,6 +72,32 @@ def _expired(location, through, months, after):
     return (batch[-1].pk if batch else None), selected
 
 
+def _expired_tasks(location, through, months, after):
+    """Use the original civil date, even after scheduling, assignment or resolution."""
+    zone = ZoneInfo(location.timezone_name)
+    today = through.astimezone(zone).date()
+    batch = list(
+        StandaloneTask.objects.filter(
+            location=location,
+            pk__gt=after,
+            created_at__lte=through,
+            details__privacy=Privacy.ORDINARY,
+        ).order_by("pk")[:BATCH_SIZE]
+    )
+    selected = []
+    for task in batch:
+        if (
+            task.origin_zone != location.timezone_name
+            or task.created_on != task.created_at.astimezone(zone).date()
+        ):
+            raise privacy_journal.JournalError("The task creation boundary cannot be verified.")
+        if task.status in (StandaloneTask.Status.EXPIRED, StandaloneTask.Status.ERASED):
+            raise privacy_journal.JournalError("A terminal task still has personal details.")
+        if expires_on(task.created_on, months) <= today:
+            selected.append(task)
+    return (batch[-1].pk if batch else None), selected
+
+
 def _require_checkpoint(db):
     checkpoint = VisitPrivacyCheckpoint.objects.select_for_update().filter(pk=1).first()
     if not privacy_journal.matched(checkpoint, privacy_journal.head(db)):
@@ -141,15 +167,25 @@ def _apply_batch(db, location_id, organization_id, audit, after):
     if organization.visit_retention_months != audit.months:
         raise privacy_journal.JournalError("The retention policy changed. Start a new run.")
     checkpoint = _require_checkpoint(db)
-    last, selected = _expired(location, audit.cutoff, audit.months, after)
+    tasks = audit.action == "expire-tasks"
+    select = _expired_tasks if tasks else _expired
+    last, selected = select(location, audit.cutoff, audit.months, after)
     if selected:
-        _apply(db, checkpoint, organization_id, selected, "erase")
+        if tasks:
+            checkpoint.revision = privacy_journal.append_tasks(
+                db, organization_id, selected, "erase"
+            )
+            for task in selected:
+                _erase_task(task, StandaloneTask.Status.EXPIRED)
+            checkpoint.save(update_fields=["revision"])
+        else:
+            _apply(db, checkpoint, organization_id, selected, "erase")
         audit.count += len(selected)
         audit.save(update_fields=["count"])
     return last
 
 
-def expire(organization, *, apply=False, expected_months=None, cutoff=None):
+def expire(organization, *, apply=False, expected_months=None, cutoff=None, tasks=False):
     months = organization.visit_retention_months
     if not months:
         raise privacy_journal.JournalError(
@@ -172,7 +208,10 @@ def expire(organization, *, apply=False, expected_months=None, cutoff=None):
                     "Replay the current privacy journal before execution."
                 )
             audit = VisitPrivacyAudit.objects.create(
-                organization=organization, action="expire", months=months, cutoff=cutoff
+                organization=organization,
+                action="expire-tasks" if tasks else "expire",
+                months=months,
+                cutoff=cutoff,
             )
             for store in stores:
                 last = 0
@@ -185,7 +224,8 @@ def expire(organization, *, apply=False, expected_months=None, cutoff=None):
         for store in stores:
             last = 0
             while last is not None:
-                last, selected = _expired(store, cutoff, months, last)
+                select = _expired_tasks if tasks else _expired
+                last, selected = select(store, cutoff, months, last)
                 count += len(selected)
     return months, cutoff, count
 
@@ -203,7 +243,10 @@ def expire_daily():
             expected_months=organization.visit_retention_months,
             cutoff=cutoff,
         )
-        yield organization.pk, months, cutoff, count
+        _, _, task_count = expire(
+            organization, apply=True, expected_months=months, cutoff=cutoff, tasks=True
+        )
+        yield organization.pk, months, cutoff, count, task_count
 
 
 def _locked_closed_visit(organization, entry_id):
