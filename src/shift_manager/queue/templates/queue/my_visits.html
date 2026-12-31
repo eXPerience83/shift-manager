@@ -4,11 +4,12 @@
 {% block content %}
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>
-  <h1>{% if review %}{% translate "Follow-ups to review" %}{% elif pending %}{% translate "Pending follow-ups" context "primary navigation" %} · {{ page.paginator.count }}{% else %}{% translate "Reports" %}{% endif %}</h1>
+  <h1>{% if review %}{% translate "Follow-ups to review" %}{% elif pending %}{% translate "Pending follow-ups" context "primary navigation" %} · {{ page.paginator.count|add:task_page.paginator.count }}{% else %}{% translate "Reports" %}{% endif %}</h1>
   {% if not pending %}{% include 'queue/report_navigation.html' with can_serve=True history=True %}{% endif %}
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
   {% if show_follow_up %}
     {% if pending %}
+      {% if can_create_task %}<a class="button" href="{% url 'new-task' store.pk %}?origin=pending">{% translate "New task" %}</a>{% endif %}
       {% if review %}
         <a href="?pending=1">{% translate "All pending follow-ups" %}</a>
       {% elif needs_review %}
@@ -50,9 +51,10 @@
       {% elif not pending %}· {% if intervention.transferred %}{% translate "Transferred" %}{% else %}{% translate "Completed" %}{% endif %}{% endif %}
     </li>
   {% empty %}
-    <li class="panel">{% if pending %}{% translate "No pending follow-ups match this view." %}{% else %}{% translate "No interventions match this view." %}{% endif %}</li>
+    {% if not task_page %}<li class="panel">{% if pending %}{% translate "No pending follow-ups match this view." %}{% else %}{% translate "No interventions match this view." %}{% endif %}</li>{% endif %}
   {% endfor %}
 </ul>
+{% if task_page %}{% include 'queue/independent_tasks.html' %}{% endif %}
 {% if page.has_other_pages %}
 <nav class="actions pagination" aria-label="{% translate 'Ticket pages' %}">
   {% blocktranslate with current=page.number total=page.paginator.num_pages %}Page {{ current }} of {{ total }}{% endblocktranslate %}

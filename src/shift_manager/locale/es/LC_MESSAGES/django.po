@@ -1266,3 +1266,12 @@ msgstr "Tareas independientes"
 
 msgid "Task %(number)s"
 msgstr "Tarea %(number)s"
+
+msgid "New task"
+msgstr "Nueva tarea"
+
+msgid "Create task"
+msgstr "Crear tarea"
+
+msgid "The task has changed. Check the current details."
+msgstr "La tarea ha cambiado. Revisa los datos actuales."

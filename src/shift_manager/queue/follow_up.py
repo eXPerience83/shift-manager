@@ -18,6 +18,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from shift_manager.accounts.models import LocationGrant
+from shift_manager.accounts.permissions import grants_for
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.identifiers import FOREIGN_DOCUMENT_TYPES, visible_document_types
@@ -91,23 +92,19 @@ def has_action_note(data, hidden):
         return bool(cursor.fetchone()[0])
 
 
-def identifier_filter(hidden):
+def identifier_filter(hidden, *, prefix="entry__details__"):
     result = Q(pk__in=[])
     if "phone" not in hidden:
-        result |= Q(
-            entry__details__phone__regex=PHONE_PATTERN,
-        ) & Q(entry__details__phone__regex=r"[1-9]")
+        phone = f"{prefix}phone__regex"
+        result |= Q(**{phone: PHONE_PATTERN}) & Q(**{phone: r"[1-9]"})
     for kind, pattern in document_patterns(hidden).items():
-        document = Q(
-            entry__details__document_type=kind,
-            entry__details__document_number__regex=pattern,
-        )
+        document = Q(**{f"{prefix}document_type": kind, f"{prefix}document_number__regex": pattern})
         if kind == VisitDetails.DocumentType.CIF:
-            document &= Q(entry__details__customer_type=VisitDetails.CustomerType.BUSINESS)
+            document &= Q(**{f"{prefix}customer_type": VisitDetails.CustomerType.BUSINESS})
         result |= document
     if not {"document_type", "document_number"}.intersection(hidden):
         result |= Q(
-            entry__details__document_type__in=FOREIGN_DOCUMENT_TYPES,
+            **{f"{prefix}document_type__in": FOREIGN_DOCUMENT_TYPES},
             actionable_document__regex=FOREIGN_DOCUMENT_PATTERN,
         )
     return result
@@ -183,6 +180,31 @@ def ordinary_tasks(store, organization, now):
     elif settings.RECOVERY_PROFILE != "synthetic":
         return tasks.none()
     return tasks
+
+
+def task_creation_allowed(organization):
+    hidden = effective_hidden_fields(organization)
+    return (
+        not {"follow_up", "notes"}.intersection(hidden)
+        and ("phone" not in hidden or "document_number" not in hidden)
+        and (bool(organization.visit_retention_months) or settings.RECOVERY_PROFILE == "synthetic")
+    )
+
+
+def pending_tasks(store, organization, now, *, user=None):
+    """Select actionable work only under a live originating-store grant."""
+    tasks = ordinary_tasks(store, organization, now).filter(
+        assignee__location=store, assignee__role=Role.AGENT, assignee__user__is_active=True
+    )
+    if user is not None:
+        tasks = tasks.filter(assignee__in=grants_for(user))
+    hidden = effective_hidden_fields(organization)
+    if "notes" in hidden:
+        return tasks.none()
+    return tasks.alias(
+        actionable_note=Collate("details__notes", "pg_unicode_fast"),
+        actionable_document=Collate("details__document_number", "pg_unicode_fast"),
+    ).filter(identifier_filter(hidden, prefix="details__"), actionable_note__regex=NOTE_PATTERN)
 
 
 def unassigned_tasks(store, organization, now):

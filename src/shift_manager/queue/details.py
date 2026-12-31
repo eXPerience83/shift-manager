@@ -21,6 +21,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from shift_manager.accounts.models import LocationGrant, Organization, User, VisitExportRestriction
+from shift_manager.accounts.permissions import grants_for
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.field_policy import effective_hidden_fields, require_current_visit_policy
@@ -29,8 +30,11 @@ from shift_manager.queue.follow_up import (
     PENDING_PERIODS,
     has_action_note,
     ordinary_interventions,
+    ordinary_tasks,
     pending_interventions,
+    pending_tasks,
     resolvable_interventions,
+    task_creation_allowed,
     visit_return,
 )
 from shift_manager.queue.identifiers import (
@@ -50,7 +54,7 @@ from shift_manager.queue.models import (
     validate_carrier_snapshot,
 )
 from shift_manager.queue.retention import expires_on
-from shift_manager.queue.search import filter_visits
+from shift_manager.queue.search import filter_tasks, filter_visits
 from shift_manager.queue.service import (
     QueueConflict,
     _location,
@@ -648,6 +652,39 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
         search = None
         if not review:
             interventions, search = filter_visits(request, interventions, hidden, tasks=pending)
+        if pending:
+            tasks = pending_tasks(store, organization, now, user=request.user)
+            incomplete_tasks = (
+                ordinary_tasks(store, organization, now)
+                .filter(assignee__in=grants_for(request.user))
+                .exclude(pk__in=tasks.values("pk"))
+            )
+            if review:
+                tasks = incomplete_tasks
+            else:
+                context["needs_review"] |= incomplete_tasks.exists()
+                context["can_create_task"] = task_creation_allowed(organization)
+                if show_next_contact:
+                    if period in date_filters:
+                        tasks = tasks.filter(
+                            **{
+                                key.removeprefix("entry__"): value
+                                for key, value in date_filters[period].items()
+                            }
+                        )
+                    else:
+                        tasks = tasks.filter(details__next_contact__isnull=True)
+                tasks = filter_tasks(tasks, search, hidden)
+            task_rows = tasks.order_by("pk")
+            if show_next_contact:
+                task_rows = task_rows.values_list(
+                    "pk", "details__next_contact", "details__contact_time"
+                )
+            else:
+                task_rows = task_rows.values_list("pk")
+            context["task_page"] = Paginator(task_rows, 25).get_page(
+                (request.POST if searching else request.GET).get("task_page")
+            )
         invalid = searching and not search.is_valid()
         if searching:
             interventions = interventions.select_related("entry__details")

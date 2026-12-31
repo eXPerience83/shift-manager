@@ -15,7 +15,7 @@ from shift_manager.accounts import (
     trusted_devices,
 )
 from shift_manager.accounts import views as account_views
-from shift_manager.queue import agenda, catalog, details, exports, follow_up, reports
+from shift_manager.queue import agenda, catalog, details, exports, follow_up, reports, standalone
 from shift_manager.queue import views as queue_views
 
 urlpatterns = [
@@ -120,6 +120,8 @@ urlpatterns = [
         details.close_with_details,
         name="close-visit-details",
     ),
+    path("queue/<int:location_id>/tasks/new/", standalone.task_action, name="new-task"),
+    path("queue/<int:location_id>/tasks/<int:task_id>/", standalone.task_action, name="my-task"),
     path("queue/<int:location_id>/visits/", details.my_visits, name="my-visits"),
     path("queue/<int:location_id>/follow-ups/", agenda.weekly_agenda, name="my-follow-up-agenda"),
     path(
