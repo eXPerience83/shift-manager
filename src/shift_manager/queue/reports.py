@@ -90,13 +90,17 @@ def daily_activity(interventions, start, end, *, own):
     ]
 
 
+def _report_roles(user, store):
+    return set(grants_for(user).filter(location=store).values_list("role", flat=True))
+
+
 @never_cache
 @require_safe
 @login_required
 def daily_report(request, location_id):
     role = LocationGrant.Role
     store = _location(request.user, location_id, roles=QUEUE_READ_ROLES)
-    roles = set(grants_for(request.user).filter(location=store).values_list("role", flat=True))
+    roles = _report_roles(request.user, store)
     if not roles:
         raise PermissionDenied
     can_compare = bool(roles.intersection({role.LOCATION_ADMIN, role.COORDINATOR}))
@@ -137,4 +141,8 @@ def daily_report(request, location_id):
             ),
             visits=None if own else store_report(interventions),
         )
-    return render(request, "queue/daily_report.html", context)
+    response = render(request, "queue/daily_report.html", context)
+    # Check live grants outside the read snapshot before returning calculated totals.
+    if _report_roles(request.user, store) != roles:
+        raise PermissionDenied
+    return response
