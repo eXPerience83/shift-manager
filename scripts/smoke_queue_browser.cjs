@@ -1572,9 +1572,7 @@ async function verifyAdminAcceptance(browser, origin) {
           ]);
           assert.equal(await rows.nth(2).getByRole("link").count(), 0);
           assert.equal(await rows.first().getByRole("link").count(), 2);
-          await rolePage
-            .getByLabel("Territory", { exact: true })
-            .selectOption({ label: "Synthetic North" });
+          await rolePage.getByLabel(/^Territory:?$/).selectOption({ label: "Synthetic North" });
           await rolePage.getByRole("button", { name: "View report" }).click();
           await rolePage.waitForURL(/territory=\d+/);
           await rows.first().waitFor({ timeout: 5000 });
