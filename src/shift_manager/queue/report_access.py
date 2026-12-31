@@ -1,0 +1,81 @@
+"""Recheck the live authorization boundary before delivering a materialized report."""
+
+from zoneinfo import ZoneInfo
+
+from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY
+from django.contrib.sessions.models import Session
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare
+
+from shift_manager.accounts.models import Location, Organization, User, VisitExportRestriction
+from shift_manager.accounts.permissions import grants_for
+from shift_manager.accounts.sessions import (
+    VERIFIED,
+    session_factor_is_valid,
+    session_limits,
+    session_time,
+)
+from shift_manager.queue import privacy_journal
+from shift_manager.queue.models import VisitPrivacyCheckpoint
+
+
+def _current_user(request):
+    user = (
+        User.objects.select_for_update(no_key=True)
+        .filter(pk=request.user.pk, is_active=True)
+        .first()
+    )
+    if user is None:
+        raise PermissionDenied
+    session = Session.objects.filter(
+        session_key=request.session.session_key, expire_date__gt=timezone.now()
+    ).first()
+    if session is None:
+        raise PermissionDenied
+    data = session.get_decoded()
+    marker = data.get(VERIFIED)
+    if (
+        data.get(SESSION_KEY) != str(user.pk)
+        or not constant_time_compare(data.get(HASH_SESSION_KEY, ""), user.get_session_auth_hash())
+        or not marker
+        or not session_factor_is_valid(user, marker)
+    ):
+        raise PermissionDenied
+    idle, absolute = session_limits(user)
+    now = session_time()
+    if not (0 <= now - marker["start"] < absolute and 0 <= now - marker["seen"] < idle):
+        raise PermissionDenied
+    return user
+
+
+@transaction.atomic
+def report_scope(request, location_id, *, export=False):
+    """Compare the same authorization facts on both sides of report generation."""
+    user = _current_user(request)
+    store = Location.objects.select_for_update(no_key=True).get(pk=location_id)
+    organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
+    grants = tuple(grants_for(user).filter(location=store).order_by("pk").values_list("pk", "role"))
+    if not grants or (export and VisitExportRestriction.denies(organization.pk, store.pk, user.pk)):
+        raise PermissionDenied
+    if not privacy_journal.current():
+        raise PermissionDenied
+    journal = (
+        VisitPrivacyCheckpoint.objects.filter(pk=1).values_list("journal_id", "revision").first()
+    )
+    return (
+        user.assignment_revision,
+        grants,
+        store.organization_id,
+        store.timezone_name,
+        organization.hidden_visit_fields,
+        organization.visit_retention_months,
+        journal,
+        timezone.localdate(timezone=ZoneInfo(store.timezone_name)),
+    )
+
+
+def require_same_report_scope(request, location_id, initial, *, export=False):
+    if report_scope(request, location_id, export=export) != initial:
+        raise PermissionDenied

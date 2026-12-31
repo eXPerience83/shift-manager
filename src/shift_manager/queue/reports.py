@@ -19,6 +19,7 @@ from django.views.decorators.http import require_safe
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.accounts.permissions import grants_for
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
+from shift_manager.queue.report_access import report_scope, require_same_report_scope
 from shift_manager.queue.service import QUEUE_READ_ROLES, _location
 
 
@@ -100,6 +101,7 @@ def _report_roles(user, store):
 def daily_report(request, location_id):
     role = LocationGrant.Role
     store = _location(request.user, location_id, roles=QUEUE_READ_ROLES)
+    initial = report_scope(request, store.pk)
     roles = _report_roles(request.user, store)
     if not roles:
         raise PermissionDenied
@@ -117,7 +119,9 @@ def daily_report(request, location_id):
         "report_url": reverse("daily-report", args=[store.pk]),
     }
     if form.is_bound and not form.is_valid():
-        return render(request, "queue/daily_report.html", context, status=400)
+        response = render(request, "queue/daily_report.html", context, status=400)
+        require_same_report_scope(request, store.pk, initial)
+        return response
     filters = form.cleaned_data if form.is_bound else {}
     day = filters.get("day") or today
     end = filters.get("end_day") or day
@@ -143,6 +147,5 @@ def daily_report(request, location_id):
         )
     response = render(request, "queue/daily_report.html", context)
     # Check live grants outside the read snapshot before returning calculated totals.
-    if _report_roles(request.user, store) != roles:
-        raise PermissionDenied
+    require_same_report_scope(request, store.pk, initial)
     return response
