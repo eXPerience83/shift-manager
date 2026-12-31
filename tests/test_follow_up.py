@@ -1190,6 +1190,8 @@ def test_independent_task_routes_recheck_assignment_policy_and_stale_changes(sce
     for url in (agenda, queue):
         assert new.encode() in client.get(url, secure=True).content
     form = client.get(new, secure=True)
+    assert b'id="id_notes-counter"' in form.content
+    assert b'data-character-limit="500"' in form.content
     data = {
         "notes": "Synthetic collection",
         "phone": "+12025550123",

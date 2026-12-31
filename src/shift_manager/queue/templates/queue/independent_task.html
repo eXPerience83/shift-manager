@@ -11,11 +11,17 @@
   {% if detail_values %}
     <dl>{% for label, value in detail_values %}<dt>{{ label }}</dt><dd>{{ value|linebreaksbr }}</dd>{% endfor %}</dl>
   {% endif %}
-  <form method="post" class="stack">
+  <form method="post" autocomplete="off" class="stack admin-form">
     {% csrf_token %}
     <input type="hidden" name="revision" value="{{ revision }}">
     {% if form %}
-      {{ form.as_p }}
+      {{ form.non_field_errors }}
+      {% for field in form.visible_fields %}
+        <div class="form-field">
+          {{ field.as_field_group }}
+          {% if field.name == "notes" %}{% include 'queue/note_counter.html' %}{% endif %}
+        </div>
+      {% endfor %}
       {% if task %}
         <button class="primary" name="action" value="reschedule" type="submit">{% translate "Save contact date" %}</button>
       {% else %}
