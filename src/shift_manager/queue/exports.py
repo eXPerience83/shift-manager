@@ -220,8 +220,13 @@ def _export_my_visits(request, location_id):
         details = getattr(entry, "details", None) if include_details else None
         row_hidden = effective_hidden_fields(organization, details)
         values = {name: getattr(details, name, "") for name in fields if name not in row_hidden}
-        if details and "carrier" not in row_hidden:
-            values["carrier"] = details.carrier_label()
+        if details:
+            if "customer_type" in values:
+                values["customer_type"] = details.get_customer_type_display()
+            if "document_type" in values:
+                values["document_type"] = details.get_document_type_display()
+            if "carrier" in values:
+                values["carrier"] = details.carrier_label()
         values["category"] = entry.category_label
         writer.writerow(
             [

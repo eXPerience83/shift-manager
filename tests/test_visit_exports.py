@@ -24,6 +24,61 @@ from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("language", "customer", "document", "business", "passport"),
+    [
+        ("en", "Customer type", "Document type", "Business", "Passport"),
+        ("es", "Tipo de cliente", "Tipo de documento", "Empresa", "Pasaporte"),
+    ],
+)
+def test_csv_matches_visible_choice_labels(
+    settings, language, customer, document, business, passport
+):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    parent = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(
+        organization=parent, name="Synthetic North", timezone_name="UTC"
+    )
+    agent = User.objects.create_user(username="synthetic-commercial")
+    LocationGrant.objects.create(user=agent, location=store, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    for number, (kind, identifier) in enumerate(
+        [("passport", "SYNTH-42"), ("cif", "A00000000"), ("", "")], 1
+    ):
+        entry = QueueEntry.objects.create(
+            location=store, number=number, created_by=agent, arrived_at=now
+        )
+        Interaction.objects.create(entry=entry, agent=agent, started_at=now, ended_at=now)
+        VisitDetails.objects.create(
+            entry=entry,
+            customer_type="business" if kind else "",
+            document_type=kind,
+            document_number=identifier,
+        )
+    client = sign_in(agent)
+    headers = {"Accept-Language": language}
+    day = {"day": now.date().isoformat()}
+    url = reverse("export-my-visits", args=[store.pk])
+    first = Interaction.objects.get(entry__location=store, entry__number=1)
+    detail = reverse("my-visit", args=[store.pk, first.pk])
+    page = client.get(detail, secure=True, headers=headers)
+    assert page.status_code == 200 and business in page.text and passport in page.text
+    report = client.post(url, day, secure=True, headers=headers)
+    assert report.status_code == 200
+    rows = list(csv.DictReader(StringIO(report.text)))
+    assert len(rows) == 3 and rows[2][document] == rows[2][customer] == ""
+    assert rows[0][customer] == business and rows[0][document] == passport
+    parent.hidden_visit_fields = ["customer_type"]
+    parent.save(update_fields=["hidden_visit_fields"])
+    hidden = client.post(url, day, secure=True, headers=headers)
+    assert hidden.status_code == 200
+    rows = list(csv.DictReader(StringIO(hidden.text)))
+    assert customer not in rows[0] and rows[1][document] == ""
+    assert "A00000000" not in hidden.text
+    assert rows[0][document] == passport and "SYNTH-42" in hidden.text
+
+
+@pytest.mark.django_db
 def test_export_scopes_restrictions_and_reviewed_consultation(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     parent = Organization.objects.create(name="Synthetic A", report_mode=1)
