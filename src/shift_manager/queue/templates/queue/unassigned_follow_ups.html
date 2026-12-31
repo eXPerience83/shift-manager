@@ -7,39 +7,25 @@
   <p>{{ store.name }}</p>
   <a href="{% url 'manage-staff' store.pk %}">{% translate "Manage agents" %}</a>
 </header>
-<section class="panel">
-  {% if recipients %}
-    <form method="post" class="stack" action="{% url 'assign-follow-ups' store.pk %}">
-      {% csrf_token %}
-      <label for="recipient">{% translate "Agent" %}</label>
-      <select id="recipient" name="recipient" required>
-        <option value="">{% translate "Select an agent" %}</option>
-        {% for grant in recipients %}
-          <option value="{{ grant.pk|unlocalize }}">{{ grant.user.username }}</option>
-        {% endfor %}
-      </select>
-      <ul class="ticket-list assignment-list">
-        {% for number in page %}
-          <li><label><input type="checkbox" name="tickets" value="{{ number|unlocalize }}"> {% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</label></li>
-        {% endfor %}
-      </ul>
-      <button class="button primary" type="submit">{% translate "Assign selected follow-ups" %}</button>
-    </form>
-  {% else %}
-    {% if page %}<p>{% translate "No eligible agents in this store." %}</p>{% endif %}
-  <ul class="ticket-list">
-    {% for number in page %}
-      <li>{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</li>
-    {% empty %}
-      <li>{% translate "No unassigned follow-ups." %}</li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-</section>
+{% if page %}
+  {% include "queue/assignment_batch.html" with kind="tickets" recipient_id="recipient" %}
+{% endif %}
+{% if task_page %}
+  {% include "queue/assignment_batch.html" with kind="tasks" page=task_page recipient_id="recipient-tasks" %}
+{% endif %}
+{% if not page and not task_page %}
+  <p class="panel">{% translate "No unassigned follow-ups." %}</p>
+{% endif %}
 {% if page.has_other_pages %}
   <nav class="actions pagination" aria-label="{% translate 'Ticket pages' %}">
     {% if page.has_previous %}<a href="?page={{ page.previous_page_number|unlocalize }}">{% translate "Previous" %}</a>{% endif %}
     {% if page.has_next %}<a href="?page={{ page.next_page_number|unlocalize }}">{% translate "Next" %}</a>{% endif %}
+  </nav>
+{% endif %}
+{% if task_page.has_other_pages %}
+  <nav class="actions pagination" aria-label="{% translate 'Independent tasks' %}">
+    {% if task_page.has_previous %}<a href="?task_page={{ task_page.previous_page_number|unlocalize }}">{% translate "Previous" %}</a>{% endif %}
+    {% if task_page.has_next %}<a href="?task_page={{ task_page.next_page_number|unlocalize }}">{% translate "Next" %}</a>{% endif %}
   </nav>
 {% endif %}
 {% endblock %}

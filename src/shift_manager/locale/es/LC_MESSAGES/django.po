@@ -1362,3 +1362,9 @@ msgstr "La tarea vence el %(day)s antes de este contacto. Confirma la fecha para
 
 msgid "Review the contact date."
 msgstr "Revisa la fecha de contacto."
+
+msgid "Independent tasks"
+msgstr "Tareas independientes"
+
+msgid "Task %(number)s"
+msgstr "Tarea %(number)s"
