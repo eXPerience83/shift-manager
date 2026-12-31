@@ -553,6 +553,11 @@ def test_display_identity_is_scoped_previewable_and_reversible(organizations):
     page = agent.get(reverse("location-queue", args=[store.pk]), secure=True)
     assert "Synthetic &lt;Local&gt;" in page.text and name not in page.text
     assert "Synthetic &lt;Local&gt;" in page.text.split("</title>", 1)[0]
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.LOCATION_ADMIN)
+    inbox = agent.get(reverse("unassigned-follow-ups", args=[store.pk]), secure=True)
+    assert (
+        inbox.status_code == 200 and "Synthetic &lt;Local&gt;" in inbox.text.split("</title>", 1)[0]
+    )
     page = agent.get(reverse("location-queue", args=[other_store.pk]), secure=True)
     assert "Synthetic Public &amp; Team" in page.text and "Synthetic &lt;Local&gt;" not in page.text
     assert operator.post(scoped, {"action": "reset"}, secure=True).status_code == 302
