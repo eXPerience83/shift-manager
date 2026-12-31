@@ -565,6 +565,7 @@ main {
   border-top: 1px solid var(--line);
 }
 .staff-roster li {
+  padding-block: 0.5rem;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
@@ -631,6 +632,7 @@ main {
 }
 .store-card {
   display: grid;
+  overflow-wrap: anywhere;
   gap: 0.3rem;
   text-decoration: none;
 }
@@ -684,6 +686,35 @@ html:has(.visit-action-bar) {
     display: flex;
     flex-wrap: wrap;
     margin-top: 0.15rem;
+  }
+  .frame:where(:not(.guest, .agent-frame)) .sidebar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+  }
+  .frame:where(:not(.guest, .agent-frame)) .sidebar nav {
+    margin-top: 0;
+  }
+  .frame:where(:not(.guest, .agent-frame)) .sidebar nav a {
+    padding-inline: 0.45rem;
+  }
+  .frame:where(:not(.guest, .agent-frame)) .topbar {
+    padding-block: 0.2rem;
+  }
+  .frame:where(:not(.guest, .agent-frame)) .active-store {
+    min-width: 0;
+    min-height: 44px;
+    align-content: center;
+    padding-block: 0.25rem;
+  }
+  .frame:where(:not(.guest, .agent-frame)) .footer {
+    overflow-wrap: anywhere;
+  }
+  .frame:where(:not(.guest, .agent-frame)) .about {
+    flex-shrink: 0;
+    max-width: 45%;
   }
   .agent-frame {
     padding-block-end: var(--mobile-nav-space);
@@ -963,6 +994,16 @@ main > :is(.panel, .location-list) + :is(.panel, .location-list) {
     flex-direction: row;
     justify-content: flex-start;
   }
+}
+
+.list-filter:not([hidden]) {
+  display: grid;
+  gap: 0.3rem;
+  margin-block-end: 0.75rem;
+  max-width: 32rem;
+}
+:is(.location-list, .staff-roster) li[hidden] {
+  display: none;
 }
 
 .agenda-layout {

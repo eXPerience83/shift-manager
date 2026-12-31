@@ -930,6 +930,16 @@ async function verifyAdminAcceptance(browser, origin) {
           element.scrollHeight <= element.clientHeight,
       ),
     );
+    smokeStage = "admin: filter the already authorized roster";
+    const rosterFilter = page.getByRole("searchbox", { name: "Search assigned agents" });
+    await rosterFilter.fill("LONGNAME");
+    assert(await longName.isVisible());
+    assert(await page.locator(".staff-roster").getByText("synthetic-main").isHidden());
+    await rosterFilter.fill("no-match-98765");
+    await page.getByText("No matching agents.").waitFor();
+    await rosterFilter.fill("");
+    assert(await page.locator(".staff-roster").getByText("synthetic-main").isVisible());
+    assert(await page.getByText("No matching agents.").isHidden());
     await capture(page, "roster", "en", "system", { width: 390, height: 844 });
     await page.setViewportSize({ width: 1440, height: 900 });
     await capture(page, "roster", "en", "system", { width: 1440, height: 900 });
@@ -992,6 +1002,14 @@ async function verifyAdminAcceptance(browser, origin) {
       await capture(admin, "organizations", "en", "system", { width: 1440, height: 900 });
       await admin.locator(".store-card").filter({ hasText: "Fictional Stores A" }).click();
       assert.equal(await admin.locator("main ul.location-list > li").count(), 34);
+      smokeStage = "admin: filter authorized stores without new requests";
+      const storesFilter = admin.getByRole("searchbox", { name: "Search stores" });
+      await storesFilter.fill("store 01");
+      assert.equal(await admin.locator("#organization-stores li:visible").count(), 1);
+      await storesFilter.fill("no-match-98765");
+      await admin.getByText("No matching stores.").waitFor();
+      await storesFilter.fill("");
+      assert.equal(await admin.locator("#organization-stores li:visible").count(), 34);
       const storesUrl = admin.url();
       passed("Organization with 34 synthetic stores");
       await capture(admin, "stores", "en", "system", { width: 1440, height: 900 });
@@ -1056,6 +1074,8 @@ async function verifyAdminAcceptance(browser, origin) {
       try {
         const noJs = await plain.newPage();
         await noJs.goto(storesUrl);
+        assert(await noJs.locator("[data-list-filter]").isHidden());
+        assert.equal(await noJs.locator("#organization-stores li:visible").count(), 35);
         assert(await noJs.locator("[data-time-zone-picker] select").isVisible());
         assert(await noJs.locator("[data-time-zone-tools]").isHidden());
       } finally {
@@ -1071,6 +1091,16 @@ async function verifyAdminAcceptance(browser, origin) {
         .getByRole("link", { name: /Administrative roles/ })
         .click();
       await admin.getByRole("heading", { name: "Administrative roles" }).waitFor();
+      const longAgent = `synthetic-${"longname".repeat(12)}`;
+      const reassignment = admin.getByRole("link", { name: `Reassign agent ${longAgent}` });
+      assert.equal(await reassignment.count(), 1);
+      assert.equal((await reassignment.textContent()).trim(), "Reassign agent");
+      const assignments = admin.getByLabel("Search assigned agents");
+      await assignments.fill("longname");
+      assert.equal(await admin.locator("#assigned-agents li:visible").count(), 1);
+      assert(await reassignment.isVisible());
+      await assignments.fill("");
+      assert.equal(await admin.locator("#assigned-agents li:visible").count(), 4);
       await capture(admin, "roles", "en", "system", { width: 1440, height: 900 });
       smokeStage = "admin: Spanish mobile presentation";
       await admin.locator(".user-menu summary").click();
@@ -1082,7 +1112,35 @@ async function verifyAdminAcceptance(browser, origin) {
       await admin.locator("#theme").selectOption("dark");
       await admin.locator(".user-menu summary").click();
       assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const action = admin.getByRole("link", { name: `Reasignar comercial ${longAgent}` });
+      await action.focus();
+      await admin.keyboard.press("Shift+Tab");
+      await admin.keyboard.press("Tab");
+      assert(
+        await action.evaluate((link) => {
+          const name = link.previousElementSibling;
+          const left = name.getBoundingClientRect();
+          const right = link.getBoundingClientRect();
+          const row = link.closest("li").getBoundingClientRect();
+          const style = getComputedStyle(link);
+          const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+          return (
+            link === document.activeElement &&
+            link.matches(":focus-visible") &&
+            name.scrollWidth <= name.clientWidth &&
+            style.outlineStyle !== "none" &&
+            (left.right < right.left - outline || left.bottom < right.top - outline) &&
+            row.top < right.top - outline &&
+            row.bottom > right.bottom + outline &&
+            right.height >= 44
+          );
+        }),
+      );
       await capture(admin, "roles", "es", "dark", { width: 390, height: 844 });
+      await action.click();
+      await admin.getByRole("heading", { name: "Reasignar comercial" }).waitFor();
+      assert(await admin.getByText(longAgent, { exact: true }).isVisible());
+      assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await admin.goto(storesUrl);
       assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await capture(admin, "stores", "es", "dark", { width: 390, height: 844 });
@@ -1180,8 +1238,26 @@ async function verifyAdminAcceptance(browser, origin) {
           await rolePage.locator("#language").selectOption("es");
           await rolePage.locator('.user-menu form[action="/language/"] button').click();
           await rolePage.locator("html[lang=es]").waitFor();
-          await rolePage.setViewportSize({ width: 390, height: 844 });
-          assert(await rolePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          for (const width of [320, 390]) {
+            await rolePage.setViewportSize({ width, height: 844 });
+            const selector = await rolePage.evaluate(() => {
+              const bounds = (element) => element.getBoundingClientRect();
+              const navigation = document.querySelector(".sidebar nav a");
+              const about = document.createRange();
+              about.selectNodeContents(document.querySelector(".about summary"));
+              const controls = document.querySelectorAll(
+                ".brand, .sidebar nav a, .active-store, .user-menu summary, .about summary",
+              );
+              return {
+                fits: document.documentElement.scrollWidth <= innerWidth,
+                targets: [...controls].every((control) => bounds(control).height >= 44),
+                compact: bounds(navigation).top < bounds(document.querySelector(".brand")).bottom,
+                about: about.getClientRects().length === 1,
+              };
+            });
+            assert(selector.fits && selector.targets && selector.about);
+            if (width === 390) assert(selector.compact);
+          }
           await capture(rolePage, "selector", "es", "system", { width: 390, height: 844 });
           assert(
             [403, 404].includes(

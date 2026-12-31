@@ -14,10 +14,17 @@
     <p role="alert"><a href="#add-store">{% translate "Check the form and try again." %}</a></p>
   {% endif %}
 </header>
-<ul class="location-list">
+{% if locations|length > 1 %}
+  <div class="list-filter" data-list-filter hidden>
+    <label for="store-filter">{% translate "Search stores" %}</label>
+    <input type="search" id="store-filter" aria-controls="organization-stores" autocomplete="off">
+    <p role="status" hidden>{% translate "No matching stores." %}</p>
+  </div>
+{% endif %}
+<ul class="location-list" id="organization-stores">
   {% for location in locations %}
     <li class="panel stack">
-      <p><strong>{{ location.name }}</strong> · <span class="muted">{{ location.timezone_name }}</span></p>
+      <p><strong data-filter-name>{{ location.name }}</strong> · <span class="muted">{{ location.timezone_name }}</span></p>
       <a href="{% url 'platform-roles' organization.pk location.pk %}">{% translate "Administrative roles" %}<span class="sr"> · {{ location.name }}</span></a>
     </li>
   {% empty %}

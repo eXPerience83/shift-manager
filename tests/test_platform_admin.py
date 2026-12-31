@@ -566,6 +566,8 @@ def test_organization_stores_precede_grouped_settings(organizations, settings, l
     assert all(content.index(store.name) < add for store in stores)
     assert add < configuration
     assert "Outside organization" not in content
+    assert content.count("data-filter-name") == 34
+    assert 'aria-controls="organization-stores"' in content
     assert all(label in content[configuration:] for label in labels)
     for route in (
         f"/catalogs/{parent.pk}/",
@@ -616,6 +618,9 @@ def test_existing_store_roles_and_assignments_precede_role_form(organizations):
     assert f'href="/organizations/{parent.pk}/"' in content
     assert 'href="#assign-role"' in content
     assert f'action="{path}{grant.pk}/revoke/"' in content
+    assert f'<span id="agent-{agent_grant.pk}" data-filter-name>{agent.username}</span>' in content
+    assert "data-list-filter" not in content
+    assert f'aria-labelledby="reassign-{agent_grant.pk} agent-{agent_grant.pk}"' in content
     assert (
         f'href="/organizations/{parent.pk}/stores/{store.pk}/agents/{agent_grant.pk}/move/"'
         in content
