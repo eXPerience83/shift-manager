@@ -273,3 +273,37 @@ def test_territory_changes_require_recent_superadmin_and_same_organization(scena
     assert not TerritoryEvent.objects.exists()
     store.refresh_from_db()
     assert store.territory_id is None and store.territory_revision == 0
+
+
+@pytest.mark.django_db
+def test_territory_never_supplies_store_authority_or_personal_report_proof(scenario):
+    actor, _, organization, store, direct, territory = scenario
+    outside = Location.objects.create(organization=organization, name="Synthetic second")
+    store.territory = territory
+    store.save(update_fields=["territory"])
+    TerritoryGrant.objects.create(organization=organization, territory=territory, user=actor)
+    direct.location = outside
+    direct.save(update_fields=["location"])
+    client = verified_client(actor)
+    for endpoint in (
+        "location-queue",
+        "queue-snapshot",
+        "my-visits",
+        "my-follow-up-agenda",
+        "store-follow-up-agenda",
+        "unassigned-follow-ups",
+        "daily-report",
+        "coordination",
+    ):
+        response = client.get(reverse(endpoint, args=[store.pk]), secure=True)
+        assert response.status_code == 403, endpoint
+        assert store.name not in response.text
+    for endpoint in ("export-my-visits", "verify-report"):
+        response = client.post(reverse(endpoint, args=[store.pk]), secure=True)
+        assert response.status_code == 403, endpoint
+    assert (
+        client.post(reverse("assign-follow-ups", args=[store.pk]), secure=True).status_code == 404
+    )
+    assert client.get(reverse("manage-staff", args=[store.pk]), secure=True).status_code == 404
+    assert client.get(reverse("location-queue", args=[outside.pk]), secure=True).status_code == 200
+    assert not ReportProof.objects.filter(user=actor).exists()
