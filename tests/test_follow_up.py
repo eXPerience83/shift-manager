@@ -762,10 +762,10 @@ def test_visibility_change_before_search(scenario, monkeypatch, route):
     from shift_manager.queue import agenda, details
 
     store, _, actor, _ = scenario
-    admin = sign_in(User.objects.create_user(username="synthetic-root", is_superuser=True))
-    client = sign_in(actor)
     now = datetime(2028, 2, 29, 11, tzinfo=UTC)
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    admin = sign_in(User.objects.create_user(username="synthetic-root", is_superuser=True))
+    client = sign_in(actor)
     _, final = saved_follow_up(store, actor, now, follow_up=True, next_contact=now.date())
     path = reverse("visit-fields", args=[store.organization_id])
     url = reverse(route, args=[store.pk])
