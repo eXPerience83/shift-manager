@@ -1,0 +1,15 @@
+{% load i18n %}
+{% if search %}
+<section class="panel">
+  <form id="visit-search" method="post" action="{{ list_url }}" class="visit-search">
+    {% csrf_token %}
+    {{ search.customer.label_tag }}
+    {{ search.customer.errors }}
+    {{ search.customer }}
+    <button class="button" type="submit"{% if search_target %} formaction="{{ search_target }}"{% endif %}>{% translate "Search visits" %}</button>
+    {% if searching %}
+      <a href="{{ list_url }}">{% translate "Clear search" %}</a>
+    {% endif %}
+  </form>
+</section>
+{% endif %}

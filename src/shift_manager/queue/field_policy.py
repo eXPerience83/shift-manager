@@ -1,5 +1,8 @@
 """Effective visit visibility shared by the queue, history, exports and agenda."""
 
+from django.core.exceptions import PermissionDenied
+
+from shift_manager.accounts.models import Organization
 from shift_manager.queue.identifiers import visible_document_types
 
 
@@ -20,3 +23,13 @@ def effective_hidden_fields(organization, details=None):
     if "follow_up" in hidden:
         hidden.add("next_contact")
     return hidden
+
+
+def require_current_visit_policy(organization):
+    """Discard results if an administrator changed visibility or retention during the read."""
+    if not Organization.objects.filter(
+        pk=organization.pk,
+        hidden_visit_fields=organization.hidden_visit_fields,
+        visit_retention_months=organization.visit_retention_months,
+    ).exists():
+        raise PermissionDenied

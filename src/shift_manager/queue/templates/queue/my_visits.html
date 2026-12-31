@@ -11,31 +11,15 @@
     {% if pending %}
       {% if show_next_contact %}
         <a href="{% url 'my-follow-up-agenda' store.pk %}">{% translate "My follow-up agenda" %}</a>
-        <nav class="actions" aria-label="{% translate 'Follow-up filters' %}">
-          <a href="?pending=1"{% if not period %} aria-current="page"{% endif %}>{% translate "All pending follow-ups" %}</a>
-          <a href="?pending=1&amp;period=today"{% if period == 'today' %} aria-current="page"{% endif %}>{% translate "Due today" %}</a>
-          <a href="?pending=1&amp;period=overdue"{% if period == 'overdue' %} aria-current="page"{% endif %}>{% translate "Overdue follow-ups" %}</a>
-          <a href="?pending=1&amp;period=upcoming"{% if period == 'upcoming' %} aria-current="page"{% endif %}>{% translate "Upcoming follow-ups" %}</a>
-          <a href="?pending=1&amp;period=unscheduled"{% if period == 'unscheduled' %} aria-current="page"{% endif %}>{% translate "Unscheduled follow-ups" %}</a>
-        </nav>
+        {% if not searching %}{% include 'queue/pending_filters.html' %}{% endif %}
       {% endif %}
     {% else %}
       <a href="?pending=1">{% translate "Follow-up pending" %}</a>
     {% endif %}
   {% endif %}
 </header>
-{% if search %}
-<section class="panel">
-  <form id="visit-search" method="post" action="{{ list_url }}" class="stack">
-    {% csrf_token %}
-    {{ search.as_p }}
-    <button class="button" type="submit">{% translate "Search visits" %}</button>
-    {% if searching %}
-      <a href="{{ list_url }}">{% translate "Clear search" %}</a>
-    {% endif %}
-  </form>
-</section>
-{% endif %}
+{% include 'queue/visit_search.html' %}
+{% if pending and show_next_contact and searching %}{% include 'queue/pending_filters.html' %}{% endif %}
 {% if export_form %}
 <section class="panel stack" aria-labelledby="export-heading">
   <h2 id="export-heading">{% translate "Export my closed visits" %}</h2>

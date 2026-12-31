@@ -1,0 +1,4 @@
+{% if searching %}<button class="button" type="submit" form="visit-search" formaction="{{ target }}"
+{% else %}<a class="button" href="{{ target }}"{% endif %}
+  {% if accessible_label %} aria-label="{{ accessible_label }}"{% endif %}
+  {% if selected and pending and selected == period|default:"all" %} aria-current="page"{% endif %}>{{ label }}{% if searching %}</button>{% else %}</a>{% endif %}

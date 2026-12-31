@@ -1,0 +1,26 @@
+{% load i18n %}
+{% url "my-visits" store.pk as pending_url %}
+{% translate "All pending follow-ups" as all_label %}
+{% translate "Due today" as today_label %}
+{% translate "Overdue follow-ups" as overdue_label %}
+{% translate "Upcoming follow-ups" as upcoming_label %}
+{% translate "Unscheduled follow-ups" as unscheduled_label %}
+<details class="period-selector">
+  <summary>
+    {% translate "Follow-up filters" %}
+    {% if pending %}
+      · {% if period == "today" %}{{ today_label }}
+        {% elif period == "overdue" %}{{ overdue_label }}
+        {% elif period == "upcoming" %}{{ upcoming_label }}
+        {% elif period == "unscheduled" %}{{ unscheduled_label }}
+        {% else %}{{ all_label }}{% endif %}
+    {% endif %}
+  </summary>
+  <nav class="actions pending-filters" aria-label="{% translate 'Follow-up filters' %}">
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1" label=all_label selected="all" %}
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1&period=today" label=today_label selected="today" %}
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1&period=overdue" label=overdue_label selected="overdue" %}
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1&period=upcoming" label=upcoming_label selected="upcoming" %}
+    {% include 'queue/filter_control.html' with target=pending_url|add:"?pending=1&period=unscheduled" label=unscheduled_label selected="unscheduled" %}
+  </nav>
+</details>

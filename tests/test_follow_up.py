@@ -1,10 +1,13 @@
 """Verify that reminders and actions use the same synthetic visit eligibility."""
 
+import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from django.db import DatabaseError
+from django.db import DatabaseError, connections
 from django.urls import reverse
+from django.views.debug import ExceptionReporter
 from test_visit_details import scenario as scenario
 from test_visit_details import sign_in, visit_reason
 from test_visit_retention import saved_visit
@@ -209,6 +212,193 @@ def test_personal_week_uses_store_calendar_and_links_only_owned_tasks(scenario, 
 
 
 @pytest.mark.django_db
+def test_search_notes_only_in_authorized_visits_before_counts(scenario, monkeypatch):
+    store, outside, actor, colleague = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    store.organization.visit_retention_months = 1
+    store.organization.save(update_fields=["visit_retention_months"])
+    data = {"notes": "Synthetic iPhone delivery", "follow_up": True, "next_contact": now.date()}
+    _, final = saved_follow_up(store, actor, now, **data)
+    saved_follow_up(store, actor, now, follow_up=True, next_contact=now.date())
+    saved_follow_up(store, colleague, now, **data)
+    saved_follow_up(outside, actor, now, **data)
+    saved_follow_up(store, actor, now - timedelta(days=40), **data)
+    for privacy in [VisitDetails.Privacy.BLOCKED, VisitDetails.Privacy.RESTRICTED]:
+        saved_follow_up(store, actor, now, privacy=privacy, **data)
+
+    history = reverse("my-visits", args=[store.pk])
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    address = reverse("my-visit", args=[store.pk, final.pk]).encode()
+    payload = {"customer": "iphone"}
+    for url in (history, history + "?pending=1&period=today", agenda):
+        result = client.post(url, payload, secure=True)
+        assert result.status_code == 200 and address in result.content
+        assert b"Synthetic iPhone delivery" not in result.content
+        assert "no-store" in result["Cache-Control"]
+        assert result.wsgi_request.sensitive_post_parameters == "__ALL__"
+        assert all(
+            b"iphone" not in value
+            for value in re.findall(rb'(?:href|action)="([^"]+)"', result.content)
+        )
+        if url == agenda:
+            assert result.context["total"] == result.context["day_total"] == 1
+            assert list(result.context["contacts"]) == [(final.pk, final.entry.number)]
+        else:
+            assert result.context["page"].paginator.count == 1
+
+    assert (
+        client.post(history + "?pending=1&period=overdue", payload, secure=True)
+        .context["page"]
+        .paginator.count
+        == 0
+    )
+    assert client.post(agenda, {"customer": "x"}, secure=True).status_code == 400
+    assert (
+        client.post(
+            reverse("my-follow-up-agenda", args=[outside.pk]), payload, secure=True
+        ).status_code
+        == 403
+    )
+    store.organization.hidden_visit_fields = ["notes"]
+    store.organization.save(update_fields=["hidden_visit_fields"])
+    for url in (history, history + "?pending=1", agenda):
+        result = client.post(url, payload, secure=True)
+        assert result.status_code == 200 and address not in result.content
+        assert "Notes" not in result.context["search"].fields["customer"].label
+        if url == agenda:
+            assert result.context["total"] == 0
+        else:
+            assert result.context["page"].paginator.count == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("kind", "number"),
+    [
+        ("dni", "00000000T"),
+        ("nie", "Z0000000M"),
+        ("cif", "B00000000"),
+        ("passport", "AB-00.01"),
+        ("foreign_id", "識別 ０１"),
+        ("other", "A/01"),
+    ],
+)
+def test_document_search_respects_effective_visibility_on_all_personal_lists(
+    scenario, monkeypatch, kind, number
+):
+    store, _, actor, colleague = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    organization = store.organization
+    organization.visit_retention_months = 1
+    organization.save(update_fields=["visit_retention_months"])
+    data = {
+        "document_type": kind,
+        "document_number": number,
+        "customer_type": "business" if kind == "cif" else "residential",
+        "notes": "Synthetic follow-up",
+        "follow_up": True,
+        "next_contact": now.date(),
+    }
+    _, final = saved_visit(store, actor, now, **data)
+    saved_visit(store, colleague, now, **data)
+    saved_visit(store, actor, now - timedelta(days=40), **data)
+    saved_visit(store, actor, now, privacy=VisitDetails.Privacy.RESTRICTED, **data)
+    history = reverse("my-visits", args=[store.pk])
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    detail = reverse("my-visit", args=[store.pk, final.pk]).encode()
+    for hidden in ([], ["customer_type"], ["document_number"], ["document_type"]):
+        organization.hidden_visit_fields = hidden
+        organization.save(update_fields=["hidden_visit_fields"])
+        visible = not hidden or (hidden == ["customer_type"] and kind != "cif")
+        for url in (history, history + "?pending=1&period=today", agenda):
+            result = client.post(url, {"customer": number}, secure=True)
+            assert result.status_code == 200 and (detail in result.content) == visible
+            assert "no-store" in result["Cache-Control"]
+            if url == agenda:
+                assert result.context["total"] == result.context["day_total"] == int(visible)
+            else:
+                assert result.context["page"].paginator.count == int(visible)
+
+
+@pytest.mark.django_db
+def test_search_failures_keep_personal_terms_out_of_logs_and_reports(scenario, monkeypatch, caplog):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    client.raise_request_exception = False
+    # HTML diagnostics include source lines around the exception.
+    term = f"synthetic-private-search-{store.pk}"
+
+    def unavailable(*args, **kwargs):
+        raise DatabaseError(f"Failed lookup for {term}")
+
+    def unexpected(*args, **kwargs):
+        raise RuntimeError("Synthetic search failure")
+
+    for route in ("my-visits", "my-follow-up-agenda"):
+        url = reverse(route, args=[store.pk])
+        monkeypatch.setattr("shift_manager.queue.search.VisitSearchForm.is_valid", unavailable)
+        failed = client.post(url, {"customer": term}, secure=True)
+        assert failed.status_code == 503
+        assert term.encode() not in failed.content
+        assert "no-store" in failed["Cache-Control"]
+
+        monkeypatch.setattr("shift_manager.queue.search.VisitSearchForm.is_valid", unexpected)
+        error = client.post(url, {"customer": term}, secure=True)
+        assert error.status_code == 500
+        reporter = ExceptionReporter(error.wsgi_request, *error.exc_info)
+        assert term not in reporter.get_traceback_text()
+        assert term not in reporter.get_traceback_html()
+    assert any(record.name == "django.request" for record in caplog.records)
+    assert term not in caplog.text
+
+
+@pytest.mark.django_db
+def test_personal_agenda_search_pages_use_post_and_keep_safe_day(scenario, monkeypatch):
+    store, _, actor, _ = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    for _ in range(26):
+        _, final = saved_follow_up(store, actor, now, follow_up=True, next_contact=now.date())
+    url = reverse("my-follow-up-agenda", args=[store.pk]) + "?day=2028-02-29"
+    payload = {"customer": "delivery"}
+    first = client.post(url, payload, secure=True)
+    assert first.context["contacts"].paginator.count == 26
+    assert b'form="visit-search" name="page" value="2"' in first.content
+    assert (
+        f'type="submit" formaction="{first.context["base_url"]}">Search visits</button>'.encode()
+        in first.content
+    )
+    second = client.post(url, payload | {"page": 2}, secure=True)
+    assert list(second.context["contacts"]) == [(final.pk, final.entry.number)]
+    assert b'origin=agenda&amp;day=2028-02-29"' in second.content
+    assert second.context["list_url"] == url
+    assert client.post(url, {"customer": "missing"}, secure=True).context["day_total"] == 0
+    # The date control submits a POST without adding customer data to the URL.
+    selected = client.post(
+        reverse("my-follow-up-agenda", args=[store.pk]),
+        {**payload, "day": "2028-02-29"},
+        secure=True,
+    )
+    assert selected.context["day_total"] == 26 and selected.context["list_url"] == url
+    assert b'form="visit-search" formaction=' in selected.content
+    assert not any(
+        b"delivery" in value
+        for value in re.findall(rb'(?:href|action)="([^"]+)"', selected.content)
+    )
+    next_week = client.post(selected.context["next"], payload, secure=True)
+    assert next_week.context["day_total"] == 0
+    assert next_week.context["day"] == date(2028, 3, 7)
+    assert (
+        client.post(url, {**payload, "day": "2028-02-28"}, secure=True).context["day_total"] == 26
+    )
+
+
+@pytest.mark.django_db
 def test_store_agenda_requires_explicit_admin_and_only_discloses_counts(scenario, monkeypatch):
     store, outside, actor, colleague = scenario
     admin = User.objects.create_user(username="synthetic-store-admin")
@@ -235,6 +425,7 @@ def test_store_agenda_requires_explicit_admin_and_only_discloses_counts(scenario
 
     url = reverse("store-follow-up-agenda", args=[store.pk])
     response = sign_in(admin).get(url, secure=True)
+    assert b'id="visit-search"' not in response.content
     assert response.context["agent_counts"] == [(actor.username, 1), (colleague.username, 1)]
     assert response.context["total"] == response.context["day_total"] == 2
     assert outside_agent.username.encode() not in response.content
@@ -567,3 +758,61 @@ def test_pending_and_reports_keep_export_on_history_only(scenario, monkeypatch):
     history_response = client.get(history, secure=True)
     assert f'action="{export}"'.encode() in history_response.content
     assert b"Transferred interventions are excluded." in history_response.content
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["my-visits", "my-follow-up-agenda", "pending", "my-visit"])
+@pytest.mark.parametrize("change", ["notes", "retention"])
+def test_visit_reads_reject_results_after_policy_change(scenario, monkeypatch, route, change):
+    from shift_manager.queue import agenda, details
+
+    store, _, actor, _ = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    admin = sign_in(User.objects.create_user(username="synthetic-root", is_superuser=True))
+    client = sign_in(actor)
+    _, final = saved_follow_up(
+        store, actor, now - timedelta(days=40), follow_up=True, next_contact=now.date()
+    )
+    path = reverse("visit-fields", args=[store.organization_id])
+    detail = reverse("my-visit", args=[store.pk, final.pk])
+    if route == "my-visit":
+        url, request, data = detail, client.get, {}
+        marker = b"Confirm synthetic delivery"
+    else:
+        url = reverse("my-visits" if route == "pending" else route, args=[store.pk])
+        if route == "pending":
+            url += "?pending=1"
+        request, data = client.post, {"customer": "delivery"}
+        marker = detail.encode()
+    assert marker in request(url, data, secure=True).content
+
+    def change_policy():
+        try:
+            if change == "retention":
+                return admin.post(
+                    reverse("visit-retention", args=[store.organization_id]),
+                    {"visit_retention_months": "1"},
+                    secure=True,
+                ).status_code
+            visible = [name for name in details.FIELD_LABELS if name != "notes"]
+            return admin.post(path, {"visible": visible}, secure=True).status_code
+        finally:
+            connections.close_all()
+
+    view = agenda if route == "my-follow-up-agenda" else details
+    original = view.render
+
+    def before_render(*args, **kwargs):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(change_policy).result(timeout=10) == 302
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(view, "render", before_render)
+    actual = request(url, data, secure=True)
+    assert actual.status_code == 403
+    assert marker not in actual.content
+    assert b"delivery" not in actual.content
+    monkeypatch.setattr(view, "render", original)
+    after = request(url, data, secure=True)
+    assert after.status_code == 200 and marker not in after.content

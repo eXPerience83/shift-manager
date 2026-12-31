@@ -2242,7 +2242,14 @@ async function verifyFollowUpNavigation(page, queueUrl) {
   await reminder.waitFor();
   await navigation.getByRole("link", { name: "Pending follow-ups" }).click();
   await page.getByRole("heading", { name: "Pending follow-ups · 1" }).waitFor();
-  await page.getByRole("link", { name: "Unscheduled follow-ups" }).click();
+  const periods = page.locator(".period-selector");
+  await periods.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await periods.getByRole("link", { name: "Unscheduled follow-ups" }).click();
+  assert.match(await periods.locator("summary").innerText(), /Unscheduled follow-ups/);
+  await periods.locator("summary").click();
+  assert.equal(await periods.locator('[aria-current="page"]').count(), 1);
+  await periods.locator("summary").click();
   const ticket = page.getByRole("link", { name: /^Ticket \d+$/ });
   const retained = page.url();
   smokeStage = "B04 reschedule and preserve pending filter";
@@ -2265,6 +2272,14 @@ async function verifyFollowUpNavigation(page, queueUrl) {
   await navigation.getByRole("link", { name: "Agenda", exact: true }).click();
   assert.equal(await page.title(), "My follow-up agenda · Shift Manager");
   const viewport = page.viewportSize();
+  const weeks = page.getByRole("navigation", { name: "Week navigation" });
+  for (const name of ["Previous week", "Today", "Next week"]) {
+    const link = weeks.getByRole("link", { name, exact: true });
+    const bounds = await link.boundingBox();
+    assert(bounds && bounds.height >= 44 && bounds.width >= 44);
+    await link.focus();
+    assert(await link.evaluate((item) => item === document.activeElement));
+  }
   const days = page.getByRole("navigation", { name: "Days of the week" }).getByRole("link");
   assert.equal(await days.count(), 7);
   for (const width of [320, 390, 1440]) {
@@ -2280,6 +2295,46 @@ async function verifyFollowUpNavigation(page, queueUrl) {
   }
   await page.setViewportSize(viewport);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  smokeStage = "C04 search the personal agenda by note without exposing the term in the URL";
+  await page.locator("#visit-search input[name=customer]").fill("Fictional B04");
+  await page.getByRole("button", { name: "Search visits" }).click();
+  await page.getByRole("link", { name: "Clear search" }).waitFor();
+  assert(!page.url().includes("Fictional"));
+  await ticket.waitFor();
+  const search = page.locator("#visit-search input[name=customer]");
+  const date = page.locator("#agenda-day-input");
+  const selectedDay = await date.inputValue();
+  const verifyFilter = async () => {
+    assert.equal(await search.inputValue(), "Fictional B04");
+    assert(!page.url().includes("Fictional"));
+  };
+  smokeStage = "C04 retain the search on week, day and pending navigation";
+  await weeks.getByRole("button", { name: "Next week" }).click();
+  await verifyFilter();
+  assert.notEqual(await date.inputValue(), selectedDay);
+  await page.locator(".agenda-days button").first().click();
+  await verifyFilter();
+  const otherDay = await date.inputValue();
+  await date.fill(selectedDay);
+  await page.getByRole("button", { name: "Search visits" }).click();
+  await ticket.waitFor();
+  assert.equal(await date.inputValue(), selectedDay);
+  await verifyFilter();
+  await date.fill(otherDay);
+  await page.locator(".agenda-date button").click();
+  await page.getByText("No follow-ups scheduled for this day.").waitFor();
+  assert.equal(await date.inputValue(), otherDay);
+  await verifyFilter();
+  await date.fill(selectedDay);
+  await page.locator(".agenda-date button").click();
+  await ticket.waitFor();
+  await verifyFilter();
+  await periods.locator("summary").click();
+  await periods.getByRole("button", { name: "Due today" }).click();
+  await verifyFilter();
+  assert.match(page.url(), /pending=1&period=today$/);
+  await ticket.waitFor();
+  await navigation.getByRole("link", { name: "Agenda", exact: true }).click();
   await ticket.click();
   await page.getByRole("button", { name: "Mark follow-up resolved" }).click();
   await page.getByText("No follow-ups scheduled for this day.").waitFor();
