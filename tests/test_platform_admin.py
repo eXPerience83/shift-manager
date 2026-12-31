@@ -582,6 +582,9 @@ def test_identity_recovery_uses_the_current_reference_or_generic_fallback(organi
                 "visit_retention_months",
                 "agent_idle_minutes",
                 "agent_absolute_minutes",
+                "report_mode",
+                "report_minutes",
+                "report_revision",
             )
         ),
         "locations": [],
@@ -591,6 +594,7 @@ def test_identity_recovery_uses_the_current_reference_or_generic_fallback(organi
     assert not parent.display_name and not InstanceIdentity.objects.get().display_name
     reference["instance_display_name"] = "Restored public title"
     for row in reference["organizations"]:
+        row["report_revision"] += 1
         if row["id"] == parent.pk:
             row["display_name"] = "Restored tenant title"
     _reconcile_scopes(reference)

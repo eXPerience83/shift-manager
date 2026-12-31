@@ -291,8 +291,8 @@ def test_migration_rejects_conflicting_assignments_and_guards_revocation_rollbac
 
 @pytest.mark.django_db(transaction=True)
 def test_report_policy_migration_preserves_existing_defaults_and_guards_downgrade():
-    previous = ("accounts", "0016_exclusive_commercial_grant")
-    current = ("accounts", "0017_report_verification")
+    previous = ("accounts", "0017_display_identity")
+    current = ("accounts", "0018_report_verification")
     executor = MigrationExecutor(connection)
     try:
         executor.migrate([previous])
