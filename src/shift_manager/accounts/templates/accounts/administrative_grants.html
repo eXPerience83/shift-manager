@@ -13,11 +13,17 @@
     <p role="alert"><a href="#assign-role">{% translate "Check the form and try again." %}</a></p>
   {% endif %}
 </header>
-<ul class="location-list">
+{% if grants|length > 1 %}
+  <div class="list-filter" data-list-filter hidden>
+    <label for="roles-filter">{% translate "Search by username or role" %}</label>
+    <input type="search" id="roles-filter" aria-controls="administrative-roles" autocomplete="off">
+    <p role="status" hidden>{% translate "No matching roles." %}</p>
+  </div>
+{% endif %}
+<ul class="location-list" id="administrative-roles">
   {% for grant in grants %}
     <li class="panel stack">
-      <p><strong class="number">{{ grant.user.get_username }}</strong></p>
-      <p class="muted">{{ grant.get_role_display }}</p>
+      <p data-filter-name><strong class="number">{{ grant.user.get_username }}</strong> · <span class="muted">{{ grant.get_role_display }}</span></p>
       <form method="post" action="{% url 'revoke-platform-role' managed_store.organization_id managed_store.pk grant.pk %}">
         {% csrf_token %}
         <button class="button" type="submit"
