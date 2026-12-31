@@ -1,0 +1,23 @@
+{% load i18n l10n %}
+{% if task_page %}
+  <h2>{% translate "Independent tasks" %}</h2>
+  <ul class="location-list">
+    {% for row in task_page %}
+      <li><a class="button" href="{% url 'my-task' store.pk row.0 %}?origin={% if pending %}pending{% if review %}&amp;review=1{% endif %}{% if period %}&amp;period={{ period|urlencode }}{% endif %}{% else %}agenda&amp;day={{ day|date:'Y-m-d' }}{% endif %}">
+        {% blocktranslate with number=row.0 %}Task {{ number }}{% endblocktranslate %}
+        {% if pending and row.1 %} · {{ row.1 }}{% endif %}{% if row.2 %} · {{ row.2|time:'H:i' }}{% endif %}
+      </a></li>
+    {% endfor %}
+  </ul>
+  {% if task_page.has_other_pages %}
+    <nav class="actions pagination" aria-label="{% translate 'Independent tasks' %}">
+      {% if searching %}
+        {% if task_page.has_previous %}<button type="submit" form="visit-search" name="task_page" value="{{ task_page.previous_page_number|unlocalize }}">{% translate "Previous" %}</button>{% endif %}
+        {% if task_page.has_next %}<button type="submit" form="visit-search" name="task_page" value="{{ task_page.next_page_number|unlocalize }}">{% translate "Next" %}</button>{% endif %}
+      {% else %}
+        {% if task_page.has_previous %}<a href="{{ list_url }}&amp;task_page={{ task_page.previous_page_number|unlocalize }}">{% translate "Previous" %}</a>{% endif %}
+        {% if task_page.has_next %}<a href="{{ list_url }}&amp;task_page={{ task_page.next_page_number|unlocalize }}">{% translate "Next" %}</a>{% endif %}
+      {% endif %}
+    </nav>
+  {% endif %}
+{% endif %}

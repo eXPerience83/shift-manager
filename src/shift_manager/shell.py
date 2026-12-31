@@ -111,10 +111,10 @@ def navigation(request):
         pending = request.GET.get("pending") == "1"
         origin = (
             visit_return(store, hidden, request.GET)[0]
-            if route in {"my-visit", "my-follow-up"}
+            if route in {"my-visit", "my-follow-up", "my-task", "new-task"}
             else None
         )
-        if route == "my-follow-up" and origin != "agenda":
+        if route in {"my-follow-up", "my-task", "new-task"} and origin != "agenda":
             origin = "pending"
         add(
             "location-queue",

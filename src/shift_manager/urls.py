@@ -16,7 +16,16 @@ from shift_manager.accounts import (
     trusted_devices,
 )
 from shift_manager.accounts import views as account_views
-from shift_manager.queue import agenda, catalog, details, exports, follow_up, report_access, reports
+from shift_manager.queue import (
+    agenda,
+    catalog,
+    details,
+    exports,
+    follow_up,
+    report_access,
+    reports,
+    standalone,
+)
 from shift_manager.queue import views as queue_views
 
 urlpatterns = [
@@ -128,6 +137,16 @@ urlpatterns = [
         "catalogs/<int:organization_id>/<int:category_id>/", catalog.catalog, name="edit-category"
     ),
     path("queue/", queue_views.locations, name="queue-locations"),
+    path(
+        "coordination/<int:organization_id>/",
+        coordination.territory_coordination,
+        name="territory-coordination",
+    ),
+    path(
+        "coordination/<int:organization_id>/verify/",
+        coordination.verify_coordination,
+        name="verify-coordination",
+    ),
     path("queue/<int:location_id>/", queue_views.location_queue, name="location-queue"),
     path("queue/<int:location_id>/snapshot/", queue_views.snapshot, name="queue-snapshot"),
     path("queue/<int:location_id>/staff/", staff.manage_staff, name="manage-staff"),
@@ -142,6 +161,8 @@ urlpatterns = [
         details.close_with_details,
         name="close-visit-details",
     ),
+    path("queue/<int:location_id>/tasks/new/", standalone.task_action, name="new-task"),
+    path("queue/<int:location_id>/tasks/<int:task_id>/", standalone.task_action, name="my-task"),
     path("queue/<int:location_id>/visits/", details.my_visits, name="my-visits"),
     path("queue/<int:location_id>/follow-ups/", agenda.weekly_agenda, name="my-follow-up-agenda"),
     path(
@@ -177,6 +198,11 @@ urlpatterns = [
         name="my-visit",
     ),
     path("queue/<int:location_id>/reports/", reports.daily_report, name="daily-report"),
+    path(
+        "queue/<int:location_id>/coordination/",
+        coordination.coordination,
+        name="coordination",
+    ),
     path(
         "queue/<int:location_id>/reports/verify/",
         report_access.verify_report,
