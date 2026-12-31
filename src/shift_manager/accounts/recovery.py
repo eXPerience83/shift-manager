@@ -163,7 +163,7 @@ def capture(recovery_id, *, initialize=False):
             if row[field] is not None:
                 row[field] = row[field].isoformat()
     return {
-        "version": 4,
+        "version": 6,
         "initialize": initialize,
         "id": recovery_id,
         "journal": settings.VISIT_PRIVACY_JOURNAL_ID,
@@ -173,6 +173,7 @@ def capture(recovery_id, *, initialize=False):
             str(user.pk): {
                 "identity": _identity(user),
                 "active": user.is_active,
+                "login_mfa_required": user.login_mfa_required,
                 "staff": user.is_staff,
                 "superuser": user.is_superuser,
                 "password": fingerprint(user.password),
@@ -531,6 +532,8 @@ def _reconcile_users(reference):
             identities.add(user.pk)
         else:
             current = None
+        if current and type(current.get("login_mfa_required")) is not bool:
+            raise RecoveryError("A current login MFA requirement is necessary.")
         user.is_active = bool(current and current["active"])
         user.is_staff = user.is_active and current["staff"]
         user.is_superuser = user.is_active and current["superuser"]
@@ -544,6 +547,10 @@ def _reconcile_users(reference):
         proof = current["factor"] if same_key and same_password else None
         factor_reset = _reconcile_factor(user, proof)
         if user.is_active:
+            # Offline recovery restores a mandatory login baseline. Losing the
+            # matching factor must never convert that account to password only.
+            user.login_mfa_required = True
+            user.save(update_fields=["login_mfa_required"])
             active.add(user.pk)
             password_resets += int(not same_password or not user.has_usable_password())
             factor_resets += int(factor_reset or not Factor.objects.filter(user=user).exists())
@@ -637,7 +644,7 @@ def reconcile(reference, digest):
     if (
         not valid_id(recovery_id)
         or type(reference["version"]) is not int
-        or reference["version"] not in (1, 2, 3, 4)
+        or reference["version"] not in (1, 2, 3, 4, 5, 6)
         or reference["id"] != recovery_id
         or reference["journal"] != settings.VISIT_PRIVACY_JOURNAL_ID
         or reference["revision"] > int(settings.VISIT_PRIVACY_MIN_REVISION)
@@ -655,9 +662,9 @@ def reconcile(reference, digest):
         return None
     if database_id:
         raise RecoveryError("This database already has a recovery approval. Use a fresh target.")
-    if reference["version"] != 4:
+    if reference["version"] != 6:
         raise RecoveryError(
-            "Capture a new version 4 reference with current territory history, session and report policies."
+            "Capture a new version 6 reference with current territory history, session, login and report policies."
         )
     if reference["initialize"] and not _uninitialized():
         raise RecoveryError("The initialization reference requires a fresh, empty database.")

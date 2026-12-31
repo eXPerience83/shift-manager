@@ -30,7 +30,7 @@ def session_time():
 
 
 def password_only_policy(user):
-    """Return one policy snapshot for an eligible unenrolled agent."""
+    """Bind the ordinary login to the grant, policy and any report-only factor."""
     grants = LocationGrant.objects.filter(user__in=password_only_accounts(), user=user)
     return (
         dict(
