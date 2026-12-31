@@ -201,7 +201,7 @@ def _apply_batch(db, location_id, organization_id, audit, after):
     if selected:
         if tasks:
             checkpoint.revision = privacy_journal.append_tasks(
-                db, organization_id, selected, "erase"
+                db, organization_id, selected, "erase", expired=True
             )
             for task in selected:
                 _erase_task(task, StandaloneTask.Status.EXPIRED)
@@ -517,7 +517,9 @@ def _erase_task(task, status):
     return 1
 
 
-def _replay_task(db, organization_id, location_id, task_id, created, action, payload, revision):
+def _replay_task(
+    db, organization_id, location_id, task_id, created, action, payload, revision, expired
+):
     task = StandaloneTask.objects.select_related("location").filter(pk=task_id).first()
     if task is None:
         return 0
@@ -528,7 +530,8 @@ def _replay_task(db, organization_id, location_id, task_id, created, action, pay
     ):
         raise privacy_journal.JournalError("A restored task does not match the journal.")
     if action == "erase":
-        return _erase_task(task, StandaloneTask.Status.ERASED)
+        status = StandaloneTask.Status.EXPIRED if expired else StandaloneTask.Status.ERASED
+        return _erase_task(task, status)
     details = StandaloneTaskDetails.objects.filter(task=task).first()
     if details is None:
         raise privacy_journal.JournalError("The restored task has no protected details.")
@@ -544,6 +547,8 @@ def _replay_task(db, organization_id, location_id, task_id, created, action, pay
                 (location_id, organization_id, task_id, created, revision),
             ).fetchone()
             if superseded:
+                task.revision += 1
+                task.save(update_fields=["revision"])
                 return 0
             raise privacy_journal.JournalError("A required task correction is missing.")
         fields = privacy_journal.decrypt_patch(
@@ -587,7 +592,7 @@ def replay(expected_revision, expected_journal=None):
         if checkpoint.journal_id != identity or checkpoint.revision > latest:
             raise privacy_journal.JournalError("The journal cannot account for this database.")
         pending = db.execute(
-            "SELECT revision, organization, entry, arrived_at, action, payload, kind, location "
+            "SELECT revision, organization, entry, arrived_at, action, payload, kind, location, expired "
             "FROM privacy_operations "
             "WHERE revision > ? ORDER BY revision",
             (checkpoint.revision,),
@@ -605,13 +610,22 @@ def replay(expected_revision, expected_journal=None):
             payload,
             kind,
             location,
+            expired,
         ) in pending:
             if revision != applied + 1:
                 raise privacy_journal.JournalError("The replay journal has missing revisions.")
             applied = revision
             if kind == "task":
                 count = _replay_task(
-                    db, organization_id, location, entry_id, arrived_at, action, payload, revision
+                    db,
+                    organization_id,
+                    location,
+                    entry_id,
+                    arrived_at,
+                    action,
+                    payload,
+                    revision,
+                    expired,
                 )
                 if count:
                     counts[organization_id] += count
