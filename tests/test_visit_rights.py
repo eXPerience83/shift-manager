@@ -497,13 +497,17 @@ def test_rectification_does_not_restore_withdrawn_follow_up_access(journal, sett
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("reference", [{}, {"pending_follow_ups": ["a" * 64]}])
-def test_unproven_recovery_assignment_survives_correction_and_replay(journal, settings, reference):
+@pytest.mark.parametrize("pending", [True, False])
+def test_unproven_recovery_assignment_survives_correction_and_replay(
+    journal, settings, reference, pending
+):
     settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
     organization, store, agent = records()
     LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
-    visit, _ = saved_visit(store, agent, timezone.now(), follow_up=True)
+    visit, _ = saved_visit(store, agent, timezone.now(), follow_up=pending)
     _reconcile_follow_ups(reference)
-    for flag in (False, True):
+    flags = (False, True) if pending else (True,)
+    for flag in flags:
         assert (
             retention.protect(organization, visit.pk, "rectify", proposed={"follow_up": flag})
             == "applied"
@@ -512,7 +516,7 @@ def test_unproven_recovery_assignment_survives_correction_and_replay(journal, se
     assert details.follow_up and details.follow_up_grant_id is None
     assert details.follow_up_unverified
     VisitPrivacyCheckpoint.objects.update(revision=0)
-    resume(2)
+    resume(len(flags))
     details.refresh_from_db()
     assert details.follow_up and details.follow_up_grant_id is None
 

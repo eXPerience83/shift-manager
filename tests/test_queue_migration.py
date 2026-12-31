@@ -360,7 +360,10 @@ def test_carrier_snapshot_upgrade_keeps_legacy_details_and_blocks_loss():
 
 
 @pytest.mark.django_db(transaction=True)
-def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downgrade():
+@pytest.mark.parametrize("previous_recovery", [False, True])
+def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downgrade(
+    previous_recovery,
+):
     previous = ("queue", "0013_visit_carrier")
     latest = ("queue", "0014_follow_up_assignment")
     executor = MigrationExecutor(connection)
@@ -381,11 +384,16 @@ def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downg
         interactions = apps.get_model("queue", "Interaction")
         details = apps.get_model("queue", "VisitDetails")
         closed = timezone.now() - timedelta(days=2)
+        if previous_recovery:
+            receipts = apps.get_model("accounts", "RecoveryCheckpoint")
+            receipts.objects.create(pk=1, recovery_id="a" * 32, reference_digest="b" * 64)
+            receipts.objects.filter(pk=1).update(completed_at=closed)
         expected = {}
         history = {}
         for number, scenario in enumerate(
             [
                 "eligible",
+                "after_recovery",
                 "absent",
                 "other_store",
                 "revoked_reissued",
@@ -414,7 +422,10 @@ def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downg
                 notes=f"Synthetic {scenario}",
                 carrier="other",
             )
-            expected[detail.pk] = grant.pk if scenario == "eligible" else None
+            eligible = scenario == "after_recovery" or (
+                scenario == "eligible" and not previous_recovery
+            )
+            expected[detail.pk] = grant.pk if eligible else None
             history[detail.pk] = (
                 entry.pk,
                 agent.pk,
@@ -424,8 +435,9 @@ def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downg
                 detail.carrier,
             )
             if scenario != "no_interaction":
+                ended = closed + timedelta(days=1) if scenario == "after_recovery" else closed
                 interactions.objects.create(
-                    entry=entry, agent=agent, started_at=closed, ended_at=closed
+                    entry=entry, agent=agent, started_at=closed, ended_at=ended
                 )
             if scenario == "active_interaction":
                 interactions.objects.create(entry=entry, agent=agent, started_at=closed)
@@ -452,6 +464,10 @@ def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downg
         new_details = new_apps.get_model("queue", "VisitDetails")
         assert dict(new_details.objects.values_list("pk", "follow_up_grant_id")) == expected
         for detail in new_details.objects.select_related("entry"):
+            assert detail.follow_up_unverified == (
+                previous_recovery
+                and detail.notes not in {"Synthetic after_recovery", "Synthetic no_interaction"}
+            )
             assert (
                 detail.entry_id,
                 detail.entry.created_by_id,
@@ -475,7 +491,11 @@ def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downg
         assert dict(new_details.objects.values_list("pk", "follow_up_grant_id")) == expected
 
         new_details.objects.update(follow_up=False, follow_up_grant=None)
-        MigrationExecutor(connection).migrate(old_targets)
+        if previous_recovery:
+            with pytest.raises(IrreversibleError):
+                MigrationExecutor(connection).migrate(old_targets)
+        else:
+            MigrationExecutor(connection).migrate(old_targets)
         assert details.objects.count() == len(expected)
     finally:
         if details is not None:
