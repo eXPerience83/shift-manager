@@ -949,6 +949,7 @@ async function verifyAdminAcceptance(browser, origin) {
       timezone: /^\/organizations\/\d+\/$/,
       selector: /^\/queue\/$/,
       "roster-invalid": /^\/queue\/\d+\/staff\/$/,
+      identity: /^\/organizations\/\d+\/identity\/$/,
     };
     assert(
       permitted[screen]?.test(new URL(page.url()).pathname),
@@ -1117,6 +1118,31 @@ async function verifyAdminAcceptance(browser, origin) {
       const storesUrl = admin.url();
       passed("Organization with 34 synthetic stores");
       await capture(admin, "stores", "en", "system", { width: 1440, height: 900 });
+      smokeStage = "C09: scoped display name and preview";
+      await admin.getByRole("link", { name: "Organization identity" }).click();
+      const visualName = "Synthetic international service and customer assistance department";
+      await admin.getByLabel("Display name").fill(visualName);
+      await admin.getByRole("button", { name: "Preview" }).click();
+      assert.equal(
+        await admin.locator("main .brand-name").innerText(),
+        visualName + "\nQueue management",
+      );
+      assert(!(await admin.title()).includes(visualName));
+      await admin.getByRole("button", { name: "Save display name" }).click();
+      await admin.locator(".sidebar .brand-name").filter({ hasText: visualName }).waitFor();
+      assert((await admin.title()).includes(visualName));
+      for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 1440, height: 900 },
+      ]) {
+        await admin.setViewportSize(viewport);
+        assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await capture(admin, "identity", "en", "system", viewport);
+      }
+      await admin.getByRole("button", { name: "Reset display name" }).click();
+      await admin.locator("aside .brand-name").filter({ hasText: "Shift Manager" }).waitFor();
+      await admin.goto(storesUrl);
+      passed("Organization display name preview, wrapping and reset");
       smokeStage = "C02: optional carrier catalog";
       await admin.getByRole("link", { name: "Carrier catalog" }).click();
       await admin.getByRole("heading", { name: "Carrier catalog" }).waitFor();
