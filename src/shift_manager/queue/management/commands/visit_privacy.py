@@ -12,9 +12,10 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import DatabaseError
 from django.utils.dateparse import parse_datetime
 
-from shift_manager.accounts.models import Organization
+from shift_manager.accounts.models import Location, Organization
 from shift_manager.accounts.recovery import cutover_current
 from shift_manager.queue import privacy_journal, retention
+from shift_manager.queue.service import expire_unserved_batch
 
 MAX_CORRECTION_BYTES = 16_384
 
@@ -100,6 +101,11 @@ class Command(BaseCommand):
             elif action == "expire-daily":
                 for organization_id, months, cutoff, count in retention.expire_daily():
                     self._report("Applied", organization_id, months, cutoff, count)
+                expired = 0
+                for location_id in Location.objects.order_by("pk").values_list("pk", flat=True):
+                    while changed := expire_unserved_batch(location_id):
+                        expired += changed
+                self.stdout.write(f"Unserved tickets expired: {expired}.")
             else:
                 organization = Organization.objects.get(pk=options["organization"])
                 if action == "expire":

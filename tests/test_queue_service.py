@@ -1,6 +1,7 @@
 """Authorization, ordering and concurrency checks against PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Barrier, Event
 from unittest.mock import patch
 from uuid import uuid4
@@ -39,6 +40,7 @@ from shift_manager.queue.service import (
     complete_service,
     enqueue,
     entries_for,
+    expire_unserved_batch,
     start_service,
     transfer_recipients,
     transfer_service,
@@ -320,6 +322,67 @@ def test_queue_write_rechecks_grant_after_location_lock(stores):
     ):
         start_synthetic(actor, store.pk, entry_id=entry.pk)
     assert not Interaction.objects.filter(entry=entry).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("zone", "midnight"),
+    [
+        ("Europe/Madrid", datetime(2026, 3, 29, 22, tzinfo=UTC)),
+        ("Europe/Madrid", datetime(2026, 10, 25, 23, tzinfo=UTC)),
+        ("America/Los_Angeles", datetime(2026, 12, 31, 8, tzinfo=UTC)),
+    ],
+)
+def test_unserved_expiry_at_store_midnight_without_losing_active_work(
+    stores, monkeypatch, zone, midnight
+):
+    store, other, _ = stores
+    store.timezone_name = zone
+    store.save(update_fields=["timezone_name"])
+    actor = staff("synthetic-agent", store)
+    peer = staff("synthetic-peer", store)
+    before = midnight - timedelta(seconds=1)
+    operation = uuid4()
+    reason = str(ServiceCategory.objects.get(organization=store.organization).pk)
+    waiting = enqueue(actor, store.pk, category=reason, operation_id=operation)
+    absent = enqueue_synthetic(actor, store.pk)
+    serving = enqueue_synthetic(peer, store.pk)
+    closed = enqueue_synthetic(actor, store.pk)
+    QueueEntry.objects.filter(location=store).update(arrived_at=before)
+    Interaction.objects.create(entry=serving, agent=peer, started_at=before)
+    Interaction.objects.create(entry=closed, agent=actor, started_at=before, ended_at=before)
+    VisitDetails.objects.create(entry=closed, follow_up=True, next_contact=midnight.date())
+    other_ticket = QueueEntry.objects.create(
+        number=1, location=other, created_by=actor, arrived_at=before
+    )
+    monkeypatch.setattr("django.utils.timezone.now", lambda: before)
+    change_queue_disposition(actor, store.pk, entry_id=absent.pk, action=QueueEvent.Action.ABSENT)
+    assert list(entries_for(actor, store.pk)) == [waiting, absent, serving, closed]
+    assert expire_unserved_batch(store.pk) == 0
+    monkeypatch.setattr("django.utils.timezone.now", lambda: midnight)
+    assert list(entries_for(actor, store.pk)) == [serving, closed]
+    with pytest.raises(QueueConflict):
+        start_service(actor, store.pk, entry_id=waiting.pk)
+    with pytest.raises(QueueConflict):
+        start_service(actor, store.pk)
+    with pytest.raises(QueueConflict):
+        change_queue_disposition(
+            actor, store.pk, entry_id=absent.pk, action=QueueEvent.Action.RESTORE
+        )
+    with pytest.raises(QueueConflict):
+        enqueue(actor, store.pk, category=reason, operation_id=operation)
+    assert expire_unserved_batch(store.pk) == 2
+    assert expire_unserved_batch(store.pk) == 0
+    for ticket in (waiting, absent):
+        ticket.refresh_from_db()
+        assert ticket.inactive_reason == QueueEntry.InactiveReason.EXPIRED
+        assert ticket.arrived_at == before and not ticket.interactions.exists()
+    assert QueueEntry.objects.get(creation_id=operation).pk == waiting.pk
+    assert Interaction.objects.filter(entry=serving, ended_at__isnull=True).exists()
+    assert VisitDetails.objects.get(entry=closed).follow_up
+    other_ticket.refresh_from_db()
+    assert not other_ticket.inactive_reason
+    assert QueueEntry.objects.filter(location=store).count() == 4
 
 
 @pytest.mark.django_db

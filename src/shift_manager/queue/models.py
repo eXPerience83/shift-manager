@@ -68,6 +68,7 @@ class QueueEntry(models.Model):
     class InactiveReason(models.TextChoices):
         ABSENT = "absent", _("Absent")
         CANCELLED = "cancelled", _("Cancelled")
+        EXPIRED = "expired", _("Expired")
 
     location = models.ForeignKey(Location, on_delete=models.PROTECT)
     number = models.PositiveBigIntegerField()
@@ -87,7 +88,7 @@ class QueueEntry(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["location", "number"], name="unique_queue_number"),
             models.CheckConstraint(
-                condition=models.Q(inactive_reason__in=["", "absent", "cancelled"]),
+                condition=models.Q(inactive_reason__in=["", "absent", "cancelled", "expired"]),
                 name="valid_queue_inactive_reason",
             ),
         ]

@@ -444,6 +444,35 @@ def test_queue_metrics_across_pages_and_repeated_local_hour(
 
 
 @pytest.mark.django_db
+def test_local_day_excludes_waiting_and_absent_before_cleanup(signed_agent, monkeypatch):
+    client, actor = signed_agent
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Synthetic"),
+        name="North",
+        timezone_name="Europe/Madrid",
+    )
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    now = datetime(2026, 12, 31, 23, tzinfo=UTC)
+    monkeypatch.setattr("shift_manager.queue.views.timezone", SimpleNamespace(now=lambda: now))
+    for number, state in enumerate(["", QueueEntry.InactiveReason.ABSENT, ""], 1):
+        QueueEntry.objects.create(
+            location=store,
+            created_by=actor,
+            number=number,
+            inactive_reason=state,
+            arrived_at=now if number == 3 else now - timedelta(seconds=1),
+        )
+    for route in ("location-queue", "queue-snapshot"):
+        path = reverse(route, args=[store.pk])
+        response = client.get(path, secure=True)
+        assert response.context["counts"] == {"waiting": 1, "serving": 0}
+        assert [row.number for row in response.context["page"]] == [3]
+        absent = client.get(path, {"view": "absent", "lifecycle": "1"}, secure=True)
+        assert not list(absent.context["page"])
+    assert not QueueEntry.objects.filter(inactive_reason=QueueEntry.InactiveReason.EXPIRED).exists()
+
+
+@pytest.mark.django_db
 def test_absent_board_and_snapshot_keep_active_counts_and_hide_cancellations(signed_agent):
     client, actor = signed_agent
     store = Location.objects.create(

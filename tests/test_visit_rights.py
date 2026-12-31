@@ -20,6 +20,7 @@ from shift_manager.queue import privacy_journal, retention
 from shift_manager.queue.follow_up import pending_interventions
 from shift_manager.queue.models import (
     Interaction,
+    QueueEntry,
     VisitDetails,
     VisitPrivacyAudit,
     VisitPrivacyCheckpoint,
@@ -356,12 +357,21 @@ def test_daily_expiry_is_off_by_default_and_reuses_all_organization_policies(jou
     for organization in (second, unset):
         location = Location.objects.create(organization=organization, name="Synthetic South")
         visits.append(saved_visit(location, agent, ancient)[0])
+    waiting = QueueEntry.objects.create(
+        location=visits[2].location, created_by=agent, number=2, arrived_at=ancient
+    )
     with pytest.raises(CommandError, match="Automatic visit expiry is disabled"):
         run("expire-daily")
+    waiting.refresh_from_db()
+    assert not waiting.inactive_reason
     assert VisitDetails.objects.count() == 3
     settings.VISIT_PRIVACY_DAILY_ENABLED = True
-    assert run("expire-daily").count("count=1") == 2
-    assert run("expire-daily").count("count=0") == 2
+    first_pass = run("expire-daily")
+    assert first_pass.count("count=1") == 2 and "Unserved tickets expired: 1." in first_pass
+    waiting.refresh_from_db()
+    assert waiting.inactive_reason == QueueEntry.InactiveReason.EXPIRED
+    retry = run("expire-daily")
+    assert retry.count("count=0") == 2 and "Unserved tickets expired: 0." in retry
     assert list(VisitDetails.objects.values_list("entry_id", flat=True)) == [visits[2].pk]
     applied = VisitPrivacyAudit.objects.filter(count=1).order_by("organization_id")
     assert [audit.months for audit in applied] == [1, 2]
