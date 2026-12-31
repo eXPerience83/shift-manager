@@ -131,6 +131,25 @@ organization and preserves the label and category reference on each historical t
 Use a verified pre-migration backup for rollback after catalog customization. A downgrade
 refuses to discard customized categories or historical labels.
 
+Queue migration `0011_creation_operation` leaves older tickets without a creation
+identifier. Downgrade stops if a ticket has a recorded operation. The service
+rechecks access and matches the stored identifier, actor, store, action and
+original category. An `enqueue` retry returns the original ticket regardless
+of its current state. An immediate-service retry requires the original
+intervention to remain active and assigned to that agent.
+
+The restore rehearsal repeats `enqueue` directly at the service layer. Protected
+recovery invalidates restored sessions. A form signed for the old session cannot
+be reused after sign-in. Check the queue before submitting a new form.
+
+Migration `0012_carrier` starts with an empty organization catalog. Any catalog
+record, including an inactive one, prevents its removal. Migration
+`0013_visit_carrier` leaves existing visit details blank. A recorded value,
+including an explicit unknown or other carrier, prevents removal of the field.
+Check the [independent privacy journal](VISIT_PRIVACY.md#protected-startup-and-access-recovery)
+as well as the database when assessing compatibility. An empty field in a backup
+does not rule out a later correction that requires the newer schema.
+
 The administrative-role migration labels prior store grant audit events as agent events.
 After an administrative role change has been audited, the migration refuses downgrade to
 a schema that cannot preserve which role changed.
