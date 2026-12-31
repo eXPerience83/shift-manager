@@ -1059,9 +1059,41 @@ async function verifyAdminAcceptance(browser, origin) {
     const assignment = page.locator("main form");
     assert.equal(await assignment.getByRole("checkbox").count(), 2);
     assert.doesNotMatch(await page.locator("main").textContent(), /handover note|5550123/);
-    await assignment.locator("#recipient").selectOption({ label: "synthetic-single-agent" });
-    await assignment.getByRole("checkbox").first().check();
-    await assignment.getByRole("checkbox").last().check();
+    const recipient = assignment.getByRole("combobox", { name: "Agent", exact: true });
+    await recipient.selectOption({ label: "synthetic-single-agent" });
+    await recipient.focus();
+    for (const ticket of await assignment.getByRole("checkbox", { name: /^Ticket \d+$/ }).all()) {
+      await page.keyboard.press("Tab");
+      assert(
+        await ticket.evaluate((input) => {
+          const label = input.closest("label").getBoundingClientRect();
+          const control = input.getBoundingClientRect();
+          const style = getComputedStyle(input);
+          const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+          return (
+            input.matches(":focus-visible") &&
+            parseFloat(style.outlineWidth) > 0 &&
+            label.height >= 48 &&
+            label.width >= 48 &&
+            control.top >= outline &&
+            control.bottom + outline <= innerHeight &&
+            control.left >= outline &&
+            control.right + outline <= innerWidth
+          );
+        }),
+        "Each ticket needs a visible keyboard focus and a full-size label",
+      );
+      await page.keyboard.press("Space");
+      assert(await ticket.isChecked());
+    }
+    assert.equal(await assignment.getByRole("checkbox", { checked: true }).count(), 2);
+    await page.keyboard.press("Tab");
+    assert(
+      await assignment
+        .getByRole("button", { name: "Assign selected follow-ups" })
+        .evaluate((button) => button.matches(":focus-visible")),
+    );
+    await page.evaluate(() => document.activeElement.blur());
     await capture(page, "assignment", "en", "system", { width: 390, height: 844 });
     await page.setViewportSize({ width: 1440, height: 900 });
     await capture(page, "assignment", "en", "system", { width: 1440, height: 900 });
