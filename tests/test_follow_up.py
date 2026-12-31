@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, connections
 from django.urls import reverse
 from django.views.debug import ExceptionReporter
@@ -13,8 +14,8 @@ from test_visit_details import sign_in, visit_reason
 from test_visit_retention import saved_visit
 
 from shift_manager.accounts.models import Location, LocationGrant, User
-from shift_manager.queue.follow_up import closure_expired_through
-from shift_manager.queue.models import VisitDetails
+from shift_manager.queue.follow_up import closure_expired_through, unassigned_follow_up_ids
+from shift_manager.queue.models import Interaction, VisitDetails
 from shift_manager.queue.retention import expires_on
 
 
@@ -22,6 +23,63 @@ def saved_follow_up(*args, **fields):
     fields.setdefault("phone", "+12025550123")
     fields.setdefault("notes", "Confirm synthetic delivery")
     return saved_visit(*args, **fields)
+
+
+@pytest.mark.django_db
+def test_unassigned_follow_up_ids_apply_store_privacy_and_assignment_boundaries(scenario):
+    store, outside, inactive, revoked = scenario
+    organization = store.organization
+    organization.visit_retention_months = 1
+    organization.save(update_fields=["visit_retention_months"])
+    same_org_store = Location.objects.create(organization=organization, name="Synthetic East")
+    now = datetime(2028, 2, 29, 12, tzinfo=UTC)
+    inactive.is_active = False
+    inactive.save(update_fields=["is_active"])
+    LocationGrant.objects.filter(
+        location=store, user=revoked, role=LocationGrant.Role.AGENT
+    ).delete()
+    LocationGrant.objects.create(location=store, user=revoked, role=LocationGrant.Role.COORDINATOR)
+    LocationGrant.objects.create(
+        location=same_org_store, user=revoked, role=LocationGrant.Role.AGENT
+    )
+    assigned = User.objects.create_user(username="synthetic-assigned")
+    LocationGrant.objects.create(location=store, user=assigned, role=LocationGrant.Role.AGENT)
+
+    _, inactive_task = saved_follow_up(store, inactive, now, follow_up=True)
+    _, historical_task = saved_follow_up(store, revoked, now, follow_up=True, phone="", notes="")
+    saved_follow_up(store, assigned, now, follow_up=True)
+    saved_follow_up(same_org_store, revoked, now, follow_up=True)
+    saved_follow_up(outside, revoked, now, follow_up=True)
+    saved_follow_up(store, revoked, now, follow_up=False)
+    saved_follow_up(store, revoked, now - timedelta(days=29), follow_up=True)
+    saved_follow_up(store, revoked, now + timedelta(days=1), follow_up=True)
+    for privacy in (VisitDetails.Privacy.RESTRICTED, VisitDetails.Privacy.BLOCKED):
+        saved_follow_up(store, revoked, now, follow_up=True, privacy=privacy)
+    _, transfer = saved_follow_up(store, revoked, now, follow_up=True)
+    transfer.transferred = True
+    transfer.save(update_fields=["transferred"])
+    _, open_task = saved_follow_up(store, revoked, now, follow_up=True)
+    open_task.ended_at = None
+    open_task.save(update_fields=["ended_at"])
+    entry, previous = saved_follow_up(store, inactive, now, follow_up=True)
+    Interaction.objects.create(entry=entry, agent=assigned, started_at=now)
+
+    ids = unassigned_follow_up_ids(store, organization, now)
+    assert set(ids) == {inactive_task.pk, historical_task.pk}
+    assert previous.pk not in ids
+
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert not unassigned_follow_up_ids(store, organization, now).exists()
+
+
+@pytest.mark.django_db
+def test_unassigned_follow_up_ids_deny_mismatched_organization(scenario):
+    store, outside, actor, _ = scenario
+    now = datetime(2028, 2, 29, 12, tzinfo=UTC)
+    saved_follow_up(store, actor, now, follow_up=True)
+    with pytest.raises(PermissionDenied):
+        unassigned_follow_up_ids(store, outside.organization, now)
 
 
 @pytest.mark.parametrize(
