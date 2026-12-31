@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from cryptography.fernet import Fernet
+from django.core.exceptions import PermissionDenied
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.exceptions import IrreversibleError
@@ -16,6 +17,7 @@ from test_visit_retention import resume
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.recovery import RecoveryError, _reconcile_tasks, _task_authority
 from shift_manager.queue import privacy_journal, retention
+from shift_manager.queue.follow_up import has_unresolved_assignment_work, ordinary_tasks
 from shift_manager.queue.models import (
     Interaction,
     QueueEntry,
@@ -25,6 +27,8 @@ from shift_manager.queue.models import (
     VisitDetails,
     VisitPrivacyCheckpoint,
 )
+from shift_manager.queue.service import QueueConflict
+from shift_manager.queue.standalone import create_task, resolve_task
 
 journal = journal_fixture
 
@@ -328,3 +332,55 @@ def test_recovery_rechecks_task_lifetime_and_holder_without_contact_data(assignm
     StandaloneTask.objects.filter(pk=task.pk).update(created_on=date(2024, 1, 30))
     with pytest.raises(RecoveryError, match="creation"):
         _task_authority()
+
+
+@pytest.mark.django_db
+def test_standalone_creation_and_resolution_use_only_active_store_authority(
+    assignment, journal, monkeypatch
+):
+    agent = assignment.user
+    store = assignment.location
+    now = datetime(2024, 1, 30, 23, 30, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    data = {"notes": "Synthetic action", "phone": "+12025550123"}
+    outside = Location.objects.create(organization=store.organization, name="Outside")
+    with pytest.raises(PermissionDenied):
+        create_task(agent, outside.pk, data)
+    assert create_task(agent, store.pk, {**data, "notes": "!"})[0] is None
+    assert not StandaloneTask.objects.exists()
+    task_id, _ = create_task(agent, store.pk, data)
+    task = StandaloneTask.objects.get(pk=task_id)
+    assert task.created_on == date(2024, 1, 31)
+    assert task.assignee == assignment
+    assert has_unresolved_assignment_work(agent.pk, store)
+    with pytest.raises(QueueConflict):
+        resolve_task(agent, store.pk, task_id, 1)
+    with pytest.raises(PermissionDenied):
+        resolve_task(agent, outside.pk, task_id, 0)
+    resolve_task(agent, store.pk, task_id, 0)
+    task.refresh_from_db()
+    assert task.status == StandaloneTask.Status.RESOLVED and task.assignee_id is None
+    assert not has_unresolved_assignment_work(agent.pk, store)
+    assert list(StandaloneTaskEvent.objects.values_list("action", flat=True)) == [
+        "created",
+        "resolved",
+    ]
+    assert not QueueEntry.objects.exists() and not Interaction.objects.exists()
+
+
+@pytest.mark.django_db
+def test_task_visibility_denies_expired_or_restricted_items_before_cleanup(assignment, journal):
+    task = new_task(assignment)
+    store = assignment.location
+    org = store.organization
+    details = StandaloneTaskDetails.objects.create(task=task, notes="Synthetic")
+    boundary = datetime(2024, 2, 28, 23, tzinfo=UTC)
+    assert ordinary_tasks(store, org, boundary - timedelta(seconds=1)).exists()
+    assert not ordinary_tasks(store, org, boundary).exists()
+    details.privacy = VisitDetails.Privacy.RESTRICTED
+    details.save(update_fields=["privacy"])
+    assert not ordinary_tasks(store, org, task.created_at).exists()
+    assert has_unresolved_assignment_work(assignment.user_id, store)
+    with pytest.raises(PermissionDenied):
+        resolve_task(assignment.user, store.pk, task.pk, 0)
+    assert StandaloneTaskDetails.objects.filter(task=task).exists()

@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, OperationalError, transaction
+from django.db.models import F
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -26,7 +27,13 @@ from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import unassigned_follow_up_ids
-from shift_manager.queue.models import FollowUpEvent, Interaction, VisitDetails
+from shift_manager.queue.models import (
+    FollowUpEvent,
+    Interaction,
+    StandaloneTask,
+    StandaloneTaskEvent,
+    VisitDetails,
+)
 from shift_manager.queue.service import eligible_agents
 
 
@@ -164,6 +171,19 @@ def revoke_agent(request, location_id, grant_id):
         )
         for entry_id in pending
     )
+    tasks = StandaloneTask.objects.filter(
+        location=store, assignee=grant, status=StandaloneTask.Status.OPEN
+    )
+    StandaloneTaskEvent.objects.bulk_create(
+        StandaloneTaskEvent(
+            task_id=task_id,
+            actor=request.user,
+            subject=grant.user,
+            action=StandaloneTaskEvent.Action.WITHDRAWN,
+        )
+        for task_id in tasks.values_list("pk", flat=True)
+    )
+    tasks.update(assignee=None, revision=F("revision") + 1)
     grant.delete()
     return redirect("manage-staff", location_id=location_id)
 
