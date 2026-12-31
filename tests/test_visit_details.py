@@ -38,8 +38,8 @@ def sign_in(actor, *, age=0):
 @pytest.fixture
 def scenario(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    parent = Organization.objects.create(name="Synthetic A")
-    outside = Organization.objects.create(name="Synthetic B")
+    parent = Organization.objects.create(name="Synthetic A", report_mode=1)
+    outside = Organization.objects.create(name="Synthetic B", report_mode=1)
     store = Location.objects.create(organization=parent, name="Synthetic North")
     ServiceCategory.objects.create(organization=parent, name="Synthetic reason")
     other = Location.objects.create(organization=outside, name="Synthetic West")
@@ -659,8 +659,7 @@ def test_downgrade_preserves_field_visibility(scenario):
     store, _, _, _ = scenario
     organization = store.organization
     organization.hidden_visit_fields = ["email"]
-    organization.report_mode = 1
-    organization.save(update_fields=["hidden_visit_fields", "report_mode"])
+    organization.save(update_fields=["hidden_visit_fields"])
     try:
         with pytest.raises(IrreversibleError, match="field visibility"):
             MigrationExecutor(connection).migrate([("accounts", "0006_audit_administrative_roles")])

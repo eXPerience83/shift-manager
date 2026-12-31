@@ -16,7 +16,7 @@ from shift_manager.accounts import (
     trusted_devices,
 )
 from shift_manager.accounts import views as account_views
-from shift_manager.queue import agenda, catalog, details, exports, follow_up, reports
+from shift_manager.queue import agenda, catalog, details, exports, follow_up, report_access, reports
 from shift_manager.queue import views as queue_views
 
 urlpatterns = [
@@ -167,6 +167,11 @@ urlpatterns = [
         name="my-visit",
     ),
     path("queue/<int:location_id>/reports/", reports.daily_report, name="daily-report"),
+    path(
+        "queue/<int:location_id>/reports/verify/",
+        report_access.verify_report,
+        name="verify-report",
+    ),
     path(
         "queue/<int:location_id>/visits/export/",
         exports.export_my_visits,

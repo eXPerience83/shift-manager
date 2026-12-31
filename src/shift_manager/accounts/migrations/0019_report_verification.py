@@ -24,7 +24,7 @@ def protect_policy(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("accounts", "0016_exclusive_commercial_grant"),
+        ("accounts", "0018_territory_scope"),
     ]
 
     operations = [

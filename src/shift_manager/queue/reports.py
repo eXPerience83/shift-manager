@@ -19,7 +19,11 @@ from django.views.decorators.http import require_safe
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.accounts.permissions import grants_for
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
-from shift_manager.queue.report_access import report_scope, require_same_report_scope
+from shift_manager.queue.report_access import (
+    report_scope,
+    require_same_report_scope,
+    with_report_challenge,
+)
 from shift_manager.queue.service import QUEUE_READ_ROLES, _location
 
 
@@ -98,6 +102,7 @@ def _report_roles(user, store):
 @never_cache
 @require_safe
 @login_required
+@with_report_challenge
 def daily_report(request, location_id):
     role = LocationGrant.Role
     store = _location(request.user, location_id, roles=QUEUE_READ_ROLES)
