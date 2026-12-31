@@ -280,7 +280,11 @@ label {
   text-decoration: none;
   font-weight: 770;
   letter-spacing: -0.035em;
-  white-space: nowrap;
+  min-width: 0;
+}
+.brand-name {
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .brand-name small {
   display: block;
@@ -300,6 +304,7 @@ label {
   gap: 0.5rem;
 }
 .brand img {
+  flex-shrink: 0;
   border-radius: 0.55rem;
 }
 .sidebar-toggle,

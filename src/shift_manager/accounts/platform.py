@@ -1,5 +1,6 @@
 """Platform administration for organizations and their stores."""
 
+from unicodedata import category
 from zoneinfo import available_timezones
 
 from django import forms
@@ -22,6 +23,7 @@ from shift_manager.accounts.models import (
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
     Factor,
+    InstanceIdentity,
     Location,
     Organization,
     User,
@@ -52,6 +54,72 @@ def require_recent_platform_factor(request):
         or not Factor.objects.filter(user=request.user, generation=marker["generation"]).exists()
     ):
         raise PermissionDenied(_("Sign out and sign back in to change platform settings."))
+
+
+class DisplayNameForm(forms.Form):
+    display_name = forms.CharField(label=gettext_lazy("Display name"), max_length=80)
+
+    def clean_display_name(self):
+        value = self.cleaned_data["display_name"]
+        if any(category(char).startswith("C") for char in value):
+            raise forms.ValidationError(_("Use visible text without control characters."))
+        return value
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+@transaction.atomic
+def display_identity(request, organization_id=None):
+    writing = request.method == "POST"
+    require_platform_admin(request, writing=writing)
+    records = (
+        Organization.objects.all()
+        if organization_id is not None
+        else InstanceIdentity.objects.all()
+    )
+    if writing:
+        records = records.select_for_update(no_key=True)
+    if organization_id is not None:
+        identity = get_object_or_404(records, pk=organization_id)
+    else:
+        identity = records.filter(pk=1).first() or InstanceIdentity()
+    form = DisplayNameForm(initial={"display_name": identity.display_name})
+    preview = None
+    status = 200
+    if writing:
+        require_recent_platform_factor(request)
+        action = request.POST.get("action")
+        if action == "reset":
+            identity.display_name = ""
+        elif action in {"preview", "save"}:
+            form = DisplayNameForm(request.POST)
+            if not form.is_valid():
+                status = 400
+            elif action == "preview":
+                preview = form.cleaned_data["display_name"]
+            else:
+                identity.display_name = form.cleaned_data["display_name"]
+        else:
+            raise Http404
+        if status == 200 and action != "preview":
+            if organization_id is None:
+                InstanceIdentity.objects.update_or_create(
+                    pk=1, defaults={"display_name": identity.display_name}
+                )
+            else:
+                identity.save(update_fields=["display_name"])
+            return redirect(request.path)
+    return render(
+        request,
+        "accounts/display_identity.html",
+        {
+            "form": form,
+            "preview": preview,
+            "organization": identity if organization_id is not None else None,
+        },
+        status=status,
+    )
 
 
 class OrganizationForm(forms.ModelForm):

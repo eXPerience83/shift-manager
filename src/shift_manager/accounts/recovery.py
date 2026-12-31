@@ -20,6 +20,7 @@ from shift_manager.accounts.models import (
     MAX_AGENT_ABSOLUTE_MINUTES,
     MAX_AGENT_IDLE_MINUTES,
     Factor,
+    InstanceIdentity,
     Location,
     LocationGrant,
     Organization,
@@ -171,10 +172,15 @@ def capture(recovery_id, *, initialize=False):
             }
             for user in User.objects.order_by("pk")
         },
+        "instance_display_name": InstanceIdentity.objects.filter(pk=1)
+        .values_list("display_name", flat=True)
+        .first()
+        or "",
         "organizations": _rows(
             Organization.objects,
             "id",
             "name",
+            "display_name",
             "hidden_visit_fields",
             "visit_retention_months",
             "agent_idle_minutes",
@@ -270,11 +276,16 @@ def _session_limits(current):
 
 
 def _reconcile_scopes(reference):
+    # Old references have no branding authority. Restore the generic fallback in that case.
+    name = reference.get("instance_display_name", "")
+    if name or InstanceIdentity.objects.exists():
+        InstanceIdentity.objects.update_or_create(pk=1, defaults={"display_name": name})
     organizations = {row["id"]: row for row in reference["organizations"]}
     for organization in Organization.objects.all():
         current = organizations.get(organization.pk)
         if current is None or organization.name != current["name"]:
             raise RecoveryError("An organization cannot be matched to the current source.")
+        organization.display_name = current.get("display_name", "")
         organization.hidden_visit_fields = current["hidden_visit_fields"]
         organization.visit_retention_months = current["visit_retention_months"]
         idle, absolute = _session_limits(current)
@@ -286,6 +297,7 @@ def _reconcile_scopes(reference):
         )
         organization.save(
             update_fields=[
+                "display_name",
                 "hidden_visit_fields",
                 "visit_retention_months",
                 "agent_idle_minutes",

@@ -39,6 +39,12 @@ urlpatterns = [
         name="revoke-trusted-device",
     ),
     path("organizations/", platform.organizations, name="platform-organizations"),
+    path("organizations/identity/", platform.display_identity, name="instance-identity"),
+    path(
+        "organizations/<int:organization_id>/identity/",
+        platform.display_identity,
+        name="organization-identity",
+    ),
     path("organizations/<int:organization_id>/", platform.stores, name="platform-stores"),
     path(
         "organizations/<int:organization_id>/appearance/",

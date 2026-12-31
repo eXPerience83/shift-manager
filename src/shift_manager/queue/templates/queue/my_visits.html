@@ -1,6 +1,6 @@
 {% extends "shell.html" %}
 {% load i18n l10n tz %}
-{% block title %}{% if pending %}{% translate "Pending follow-ups" context "primary navigation" %}{% else %}{% translate "Reports" %} · {% translate "History" %}{% endif %} · Shift Manager{% endblock %}
+{% block title %}{% if pending %}{% translate "Pending follow-ups" context "primary navigation" %}{% else %}{% translate "Reports" %} · {% translate "History" %}{% endif %} · {{ brand_name }}{% endblock %}
 {% block content %}
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>

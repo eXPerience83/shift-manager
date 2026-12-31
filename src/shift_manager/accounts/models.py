@@ -30,8 +30,24 @@ class Palette(models.TextChoices):
     GRAPHITE = "graphite", _("Graphite")
 
 
+class InstanceIdentity(models.Model):
+    """The one public display name, independent of organization identifiers."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    display_name = models.CharField(max_length=80, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(pk=1), name="one_instance_identity")
+        ]
+
+    def __str__(self):
+        return self.display_name or "Shift Manager"
+
+
 class Organization(models.Model):
     name = models.CharField(max_length=120, unique=True)
+    display_name = models.CharField(max_length=80, blank=True)
     hidden_visit_fields = models.JSONField(default=list, blank=True)
     visit_retention_months = models.PositiveSmallIntegerField(null=True, blank=True)
     agent_mfa_required = models.BooleanField(default=True)

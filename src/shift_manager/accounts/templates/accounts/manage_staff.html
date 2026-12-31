@@ -1,6 +1,6 @@
 {% extends "shell.html" %}
 {% load i18n %}
-{% block title %}{% translate "Manage agents" %} · Shift Manager{% endblock %}
+{% block title %}{% translate "Manage agents" %} · {{ brand_name }}{% endblock %}
 {% block content %}
 <header class="pagehead">
   <h1>{% blocktranslate with name=store.name %}Agents at {{ name }}{% endblocktranslate %}</h1>

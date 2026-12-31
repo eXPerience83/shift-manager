@@ -6,6 +6,7 @@ from io import BytesIO
 from pathlib import Path
 
 from django.conf import settings
+from django.db import DatabaseError
 from django.http import FileResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -14,7 +15,7 @@ from django.utils.translation import pgettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from shift_manager.accounts.models import LocationGrant, Palette
+from shift_manager.accounts.models import InstanceIdentity, LocationGrant, Palette
 from shift_manager.accounts.permissions import grants_for
 from shift_manager.build_identity import installed_identity
 from shift_manager.queue.field_policy import effective_hidden_fields
@@ -162,7 +163,13 @@ def navigation(request):
                 "platform-organizations",
                 _("Organizations"),
                 "▣",
-                active=route in {"platform-organizations", "platform-stores"},
+                active=route
+                in {
+                    "platform-organizations",
+                    "platform-stores",
+                    "instance-identity",
+                    "organization-identity",
+                },
             )
     choose_scope = (
         len(locations) > 1 or user.is_superuser or (agent and role.LOCATION_ADMIN in roles)
@@ -178,6 +185,7 @@ def navigation(request):
         "scope": (choose_scope, has_stores),
         "menu": (agent, team_link, user.is_superuser, user.get_username()),
         "palette": store.organization.appearance_palette if store else None,
+        "identity": store.organization.display_name or instance_name() if store else None,
     }
     refresh_state = sha256(
         json.dumps(navigation_state, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
@@ -195,9 +203,18 @@ def navigation(request):
     }
 
 
+def instance_name():
+    try:
+        return InstanceIdentity.objects.filter(pk=1).values_list("display_name", flat=True).first()
+    except DatabaseError:
+        # Keep the packaged public shell usable while the database is unavailable.
+        return None
+
+
 def site_metadata(request):
     return {
         **navigation(request),
+        "instance_name": instance_name() or "Shift Manager",
         "app_version": settings.APP_VERSION,
         "build_identity": BUILD_IDENTITY,
         "palettes": Palette.choices,
@@ -237,7 +254,17 @@ def asset_response(content, content_type):
 @require_safe
 @never_cache
 def manifest(request):
-    return revision_response("manifest.webmanifest", "application/manifest+json")
+    name = instance_name()
+    if not name:
+        return revision_response("manifest.webmanifest", "application/manifest+json")
+    content = PACKAGED_ASSETS["manifest.webmanifest"].replace(
+        REVISION_TOKEN, ASSET_REVISION.encode("ascii")
+    )
+    manifest_data = json.loads(content)
+    manifest_data.update(name=name, short_name=name)
+    return asset_response(
+        json.dumps(manifest_data, ensure_ascii=False).encode(), "application/manifest+json"
+    )
 
 
 @require_safe
