@@ -132,9 +132,15 @@ Use a verified pre-migration backup for rollback after catalog customization. A 
 refuses to discard customized categories or historical labels.
 
 Queue migration `0011_creation_operation` leaves older tickets without a creation
-identifier. Downgrade stops if a ticket has a recorded operation. The identifier,
-action and original category let the queue recognize a retry after recovery.
-The service still checks current access and the ticket state.
+identifier. Downgrade stops if a ticket has a recorded operation. The service
+rechecks access and matches the stored identifier, actor, store, action and
+original category. An `enqueue` retry returns the original ticket regardless
+of its current state. An immediate-service retry requires the original
+intervention to remain active and assigned to that agent.
+
+The restore rehearsal repeats `enqueue` directly at the service layer. Protected
+recovery invalidates restored sessions. A form signed for the old session cannot
+be reused after sign-in. Check the queue before submitting a new form.
 
 Migration `0012_carrier` starts with an empty organization catalog. Any catalog
 record, including an inactive one, prevents its removal. Migration
