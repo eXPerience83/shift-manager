@@ -2,18 +2,22 @@
 
 import secrets
 from concurrent.futures import ThreadPoolExecutor
+from io import StringIO
 from threading import Barrier
+from types import SimpleNamespace
 
 import pyotp
 import pytest
 from cryptography.fernet import Fernet
 from django.contrib.auth import SESSION_KEY
+from django.core.management import CommandError, call_command
 from django.db import close_old_connections, connection, connections
 from django.test import Client
 from django.utils import timezone
 from django.views.debug import ExceptionReporter
 
 from shift_manager.accounts.factors import enroll, verify_factor
+from shift_manager.accounts.management.commands import enroll_factor
 from shift_manager.accounts.models import (
     Factor,
     FactorEvent,
@@ -184,6 +188,52 @@ def test_recovery_is_one_time_and_factor_reset_revokes_existing_session(staff):
     assert b"You are signed in" not in client.get("/", secure=True).content
     assert SESSION_KEY not in client.session
     assert factor(other, recovery[1], recovery=True).status_code == 200
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("stdin", "stdout", "confirmation"), [(False, True, "y"), (True, False, "y"), (True, True, "")]
+)
+def test_operator_requires_private_terminal_and_explicit_confirmation(
+    staff, monkeypatch, stdin, stdout, confirmation
+):
+    user, _, _, _ = staff
+    generation = Factor.objects.get(user=user).generation
+    source = SimpleNamespace(isatty=lambda: stdin)
+    destination = SimpleNamespace(isatty=lambda: stdout)
+    monkeypatch.setattr(enroll_factor, "sys", SimpleNamespace(stdin=source, stdout=destination))
+    monkeypatch.setattr("builtins.input", lambda prompt: confirmation)
+    output = StringIO()
+    if stdin and stdout:
+        call_command("enroll_factor", user.username, stdout=output)
+    else:
+        with pytest.raises(CommandError, match="interactive, private terminal"):
+            call_command("enroll_factor", user.username, stdout=output)
+    assert not output.getvalue()
+    assert Factor.objects.get(user=user).generation == generation
+    assert not FactorEvent.objects.filter(user=user, action="reset").exists()
+
+
+@pytest.mark.django_db
+def test_operator_reset_provisions_only_the_new_factor_and_recovery_codes(staff, monkeypatch):
+    user, _, _, previous = staff
+    stream = SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(enroll_factor, "sys", SimpleNamespace(stdin=stream, stdout=stream))
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    output = StringIO()
+    call_command("enroll_factor", user.username, stdout=output)
+    lines = output.getvalue().splitlines()
+    assert len(lines) == 10
+    seed = lines[0].rsplit(": ", 1)[1]
+    codes = lines[2:]
+    assert len(set(codes)) == 8
+    generation = Factor.objects.get(user=user).generation
+    assert verify_factor(user, previous[0], recovery=True) is None
+    now = timezone.now()
+    monkeypatch.setattr("shift_manager.accounts.factors.timezone.now", lambda: now)
+    assert verify_factor(user, pyotp.TOTP(seed).at(now)) == generation
+    assert verify_factor(user, codes[0], recovery=True) == generation
+    assert verify_factor(user, codes[0], recovery=True) is None
 
 
 @pytest.mark.django_db
