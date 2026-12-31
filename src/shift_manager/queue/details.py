@@ -94,7 +94,39 @@ class VisitNotesField(forms.CharField):
         return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
-class VisitForm(forms.ModelForm):
+class TaskContactValidation:
+    def clean_identifiers(self, data):
+        if (
+            data.get("document_type") == VisitDetails.DocumentType.CIF
+            and data.get("customer_type") != VisitDetails.CustomerType.BUSINESS
+        ):
+            self.add_error("document_type", _("CIF is available only for business customers."))
+        kind, number = data.get("document_type"), data.get("document_number")
+        if kind and not number:
+            self.add_error("document_number", _("Enter the document number."))
+        elif number and not kind:
+            self.add_error("document_type", _("Select the document type."))
+        elif kind and number:
+            try:
+                data["document_number"] = normalize_document(kind, number)
+            except ValidationError as error:
+                self.add_error("document_number", error)
+
+    def clean_phone(self):
+        return normalize_phone(self.cleaned_data["phone"])
+
+    def require_action(self, data):
+        if not data.get("phone") and not (
+            data.get("document_type") and data.get("document_number")
+        ):
+            self.add_error(
+                None, _("For follow-up, enter a valid phone or supported document number.")
+            )
+        if not has_action_note(data, self.hidden_visit_fields):
+            self.add_error(None, _("For follow-up, describe the next action in Notes."))
+
+
+class VisitForm(TaskContactValidation, forms.ModelForm):
     category = VisitCategoryField(
         queryset=ServiceCategory.objects.none(), label=gettext_lazy("Service reason")
     )
@@ -169,41 +201,82 @@ class VisitForm(forms.ModelForm):
             self.fields.pop("next_contact", None)
         self.order_fields(FIELD_LABELS)
 
-    def clean_phone(self):
-        return normalize_phone(self.cleaned_data["phone"])
-
     def clean(self):
         data = super().clean()
         if data.get("next_contact") and not data.get("follow_up"):
             self.add_error("next_contact", _("Select follow-up before choosing a contact date."))
-        if (
-            data.get("document_type") == VisitDetails.DocumentType.CIF
-            and data.get("customer_type") != VisitDetails.CustomerType.BUSINESS
-        ):
-            self.add_error("document_type", _("CIF is available only for business customers."))
-        kind, number = data.get("document_type"), data.get("document_number")
-        if kind and not number:
-            self.add_error("document_number", _("Enter the document number."))
-        elif number and not kind:
-            self.add_error("document_type", _("Select the document type."))
-        elif kind and number:
-            try:
-                data["document_number"] = normalize_document(kind, number)
-            except ValidationError as error:
-                self.add_error("document_number", error)
+        self.clean_identifiers(data)
         if data.get("follow_up") and self.follow_up_unavailable:
             self.add_error(
                 None, _("Follow-up is unavailable with the current visit field settings.")
             )
         elif data.get("follow_up"):
-            if not data.get("phone") and not (
-                data.get("document_type") and data.get("document_number")
-            ):
-                self.add_error(
-                    None, _("For follow-up, enter a valid phone or supported document number.")
-                )
-            if not has_action_note(data, self.hidden_visit_fields):
-                self.add_error(None, _("For follow-up, describe the next action in Notes."))
+            self.require_action(data)
+        return data
+
+
+class StandaloneTaskForm(TaskContactValidation, forms.Form):
+    """Validate an independent task without creating a visit or intervention."""
+
+    customer_type = VisitDetails._meta.get_field("customer_type").formfield(
+        label=FIELD_LABELS["customer_type"]
+    )
+    customer_name = VisitDetails._meta.get_field("customer_name").formfield(
+        label=FIELD_LABELS["customer_name"]
+    )
+    document_type = VisitDetails._meta.get_field("document_type").formfield(
+        label=FIELD_LABELS["document_type"]
+    )
+    document_number = VisitDetails._meta.get_field("document_number").formfield(
+        label=FIELD_LABELS["document_number"]
+    )
+    phone = VisitDetails._meta.get_field("phone").formfield(label=FIELD_LABELS["phone"])
+    notes = VisitNotesField(
+        max_length=VISIT_NOTES_MAX_LENGTH,
+        label=FIELD_LABELS["notes"],
+        widget=forms.Textarea(attrs={"rows": 3, "data-character-limit": VISIT_NOTES_MAX_LENGTH}),
+    )
+    next_contact = forms.DateField(
+        required=False,
+        label=FIELD_LABELS["next_contact"],
+        widget=contact_date_widget(),
+    )
+    contact_time = forms.TimeField(
+        required=False,
+        label=gettext_lazy("Local time"),
+        input_formats=["%H:%M"],
+        widget=forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+    )
+
+    def __init__(self, *args, organization, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.hidden_visit_fields = effective_hidden_fields(organization)
+        if "next_contact" in self.hidden_visit_fields:
+            self.hidden_visit_fields.add("contact_time")
+        for name in self.hidden_visit_fields:
+            self.fields.pop(name, None)
+        if "notes" in self.fields:
+            self.fields["notes"].widget.attrs.pop("maxlength", None)
+        if "document_type" in self.fields:
+            allowed = visible_document_types(self.hidden_visit_fields)
+            self.fields["document_type"].choices = [
+                (value, label)
+                for value, label in self.fields["document_type"].choices
+                if not value or value in allowed
+            ]
+
+    def clean(self):
+        data = super().clean()
+        if "follow_up" in self.hidden_visit_fields or any(
+            self.data.get(name) for name in self.hidden_visit_fields
+        ):
+            raise ValidationError(
+                _("Follow-up is unavailable with the current visit field settings.")
+            )
+        self.clean_identifiers(data)
+        self.require_action(data)
+        if data.get("contact_time") and not data.get("next_contact"):
+            self.add_error("contact_time", _("Choose a date before setting a time."))
         return data
 
 
