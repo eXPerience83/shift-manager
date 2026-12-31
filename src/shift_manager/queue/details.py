@@ -22,7 +22,7 @@ from django.views.decorators.http import require_http_methods
 
 from shift_manager.accounts.models import LocationGrant, Organization, User, VisitExportRestriction
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
-from shift_manager.queue import privacy_journal
+from shift_manager.queue import privacy_journal, retention
 from shift_manager.queue.field_policy import effective_hidden_fields, require_current_visit_policy
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
@@ -299,7 +299,7 @@ def close_with_details(request, location_id, entry_id, interaction_id):
     request.exception_reporter_filter = PrivateVisitReporter()
     try:
         return _close_with_details(request, location_id, entry_id, interaction_id)
-    except DatabaseError:
+    except DatabaseError, privacy_journal.JournalError:
         # Database exceptions can include a copy of the rejected row.
         return HttpResponse(_("The visit could not be saved. Try again."), status=503)
 
@@ -349,6 +349,7 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
         )
 
     details = VisitDetails.objects.filter(entry_id=entry_id).first()
+    original_name = details.customer_name if details else ""
     protected = details is not None and details.privacy != VisitDetails.Privacy.ORDINARY
     if protected and writing and any(name in request.POST for name in VISIT_PERSONAL_FIELDS):
         return render(
@@ -432,6 +433,12 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             form.add_error("category", error)
         else:
             visit = active.entry
+            if (
+                original_name
+                and form.cleaned_data.get("customer_name", original_name) != original_name
+            ):
+                retention.erase_arrival_names([visit])
+                form.instance.pk = None
             if any(value for name, value in form.cleaned_data.items() if name != "category"):
                 form.instance.entry = visit
                 if form.instance.follow_up:

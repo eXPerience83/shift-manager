@@ -529,7 +529,9 @@ main {
   gap: 0.45rem;
   min-width: 0;
 }
-.queue-create select {
+.queue-create select,
+.queue-create input {
+  min-width: 0;
   width: 100%;
 }
 .queue-overview .category {

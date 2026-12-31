@@ -1,6 +1,6 @@
 {% load i18n l10n tz %}
 {# Bump the version when snapshot changes need a new shell; older shells reload on mismatch. #}
-<div data-queue-snapshot="{{ user.pk|unlocalize }}:9"
+<div data-queue-snapshot="{{ user.pk|unlocalize }}:10"
      data-shell-agent="{{ shell_agent|yesno:'yes,no' }}"
      data-shell-agenda="{{ shell_agenda_visible|yesno:'yes,no' }}"
      data-shell-pending="{{ shell_pending_visible|yesno:'yes,no' }}"
@@ -70,7 +70,7 @@
     </div>
     <div data-queue-region class="queue-slot">
       {% if can_create and categories %}
-        <form class="add-ticket queue-create panel" method="post" data-queue-write>
+        <form class="add-ticket queue-create panel" method="post" autocomplete="off" data-queue-write>
           {% csrf_token %}
           <input type="hidden" name="operation" value="{{ creation_operation }}" data-creation-scope="{{ creation_scope }}">
           <label for="category">{% translate "Category" %}</label>
@@ -78,6 +78,10 @@
             <option value="">{% translate "Choose a category" %}</option>
             {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
           </select>
+          {% if show_arrival_name %}
+            <label for="arrival-name">{% translate "Arrival name (optional)" %}</label>
+            <input id="arrival-name" name="customer_name" type="text" maxlength="160" data-queue-focus="arrival-name">
+          {% endif %}
           <div class="actions">
             <button{% if can_start and not next_ticket %} class="primary"{% endif %} type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Create ticket" %}</button>
             {% if can_start %}

@@ -1585,6 +1585,8 @@ async function verifyNavigationRefresh(page, queueUrl) {
   };
   page.on("framenavigated", countNavigation);
   try {
+    const arrival = page.locator("#arrival-name");
+    await arrival.fill("Synthetic arrival");
     const stablePoll = page.waitForResponse(
       (response) => new URL(response.url()).pathname === snapshotPath,
       { timeout: 5000 },
@@ -1598,12 +1600,14 @@ async function verifyNavigationRefresh(page, queueUrl) {
       "An unchanged navigation scope must not reload the queue",
     );
 
+    assert.equal(await arrival.inputValue(), "Synthetic arrival");
+    await arrival.fill("");
     // A pre-upgrade tab must reload before accepting the new creation form.
     const marker = page.locator("[data-queue-snapshot]");
     const expected = await marker.getAttribute("data-queue-snapshot");
-    assert.match(expected, /:9$/);
+    assert.match(expected, /:10$/);
     await marker.evaluate((snapshot) => {
-      snapshot.dataset.queueSnapshot = snapshot.dataset.queueSnapshot.replace(/:9$/, ":8");
+      snapshot.dataset.queueSnapshot = snapshot.dataset.queueSnapshot.replace(/:10$/, ":9");
       snapshot.querySelector('input[name="operation"]').remove();
     });
     const upgrade = page.waitForEvent("framenavigated", {

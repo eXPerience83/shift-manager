@@ -9,18 +9,21 @@ from django.db.models import Exists, Max, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from django.views.decorators.debug import sensitive_variables
 
 from shift_manager.accounts.factors import mfa_configured
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import password_only_accounts
 from shift_manager.queue import privacy_journal, retention
+from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.models import (
     BUILT_IN_CATEGORY_NAMES,
     Interaction,
     QueueEntry,
     QueueEvent,
     ServiceCategory,
+    VisitDetails,
 )
 
 Role = LocationGrant.Role
@@ -111,10 +114,21 @@ def _replay(user, location, operation_id, request):
     return existing
 
 
-def _new_entry(user, location, category, operation_id, request):
+@sensitive_variables("customer_name")
+def _new_entry(user, location, category, operation_id, request, customer_name):
     if not category:
         raise ValidationError(_("Select a valid category."))
-    Organization.objects.select_for_update(no_key=True).get(pk=location.organization_id)
+    organization = Organization.objects.select_for_update(no_key=True).get(
+        pk=location.organization_id
+    )
+    if customer_name:
+        if (
+            "customer_name" in effective_hidden_fields(organization)
+            or not privacy_journal.current()
+            or any(not char.isprintable() for char in customer_name)
+        ):
+            raise ValidationError(_("Check the ticket and category, then try again."))
+        customer_name = VisitDetails._meta.get_field("customer_name").clean(customer_name, None)
     categories = ServiceCategory.objects.select_for_update(no_key=True).filter(
         organization_id=location.organization_id, active=True
     )
@@ -134,7 +148,7 @@ def _new_entry(user, location, category, operation_id, request):
     latest = QueueEntry.objects.filter(location=location).aggregate(
         latest_number=Max("number"), position=Max(QUEUE_ORDER)
     )
-    return QueueEntry.objects.create(
+    entry = QueueEntry.objects.create(
         location=location,
         number=(latest["latest_number"] or 0) + 1,
         queue_order=(latest["position"] or 0) + 1,
@@ -144,10 +158,14 @@ def _new_entry(user, location, category, operation_id, request):
         creation_id=operation_id,
         creation_request=request if operation_id is not None else "",
     )
+    if customer_name:
+        VisitDetails.objects.create(entry=entry, customer_name=customer_name)
+    return entry
 
 
+@sensitive_variables("customer_name")
 @transaction.atomic
-def enqueue(user, location_id, *, category="", operation_id=None):
+def enqueue(user, location_id, *, category="", operation_id=None, customer_name=""):
     location = _location(user, location_id, roles=QUEUE_CREATE_ROLES, lock=True)
     request = f"enqueue:{category}"
     existing = _replay(user, location, operation_id, request)
@@ -161,7 +179,7 @@ def enqueue(user, location_id, *, category="", operation_id=None):
         ):
             raise QueueConflict(_("That ticket is no longer waiting."))
         return existing
-    return _new_entry(user, location, category, operation_id, request)
+    return _new_entry(user, location, category, operation_id, request, customer_name)
 
 
 @transaction.atomic
@@ -212,11 +230,21 @@ def _create_interaction(**fields):
         raise QueueConflict(_("The agent already has an active visit.")) from error
 
 
+@sensitive_variables("customer_name")
 @transaction.atomic
 def start_service(
-    user, location_id, *, entry_id=None, immediate=False, category="", operation_id=None
+    user,
+    location_id,
+    *,
+    entry_id=None,
+    immediate=False,
+    category="",
+    operation_id=None,
+    customer_name="",
 ):
     location = _location(user, location_id, roles=[Role.AGENT], lock=True)
+    if customer_name and not immediate:
+        raise ValidationError(_("Check the ticket and category, then try again."))
     if immediate:
         if entry_id is not None:
             raise ValidationError(_("Select a valid category."))
@@ -238,7 +266,7 @@ def start_service(
     first = waiting.first()
     origin = Interaction.Origin
     if immediate:
-        entry = _new_entry(user, location, category, operation_id, request)
+        entry = _new_entry(user, location, category, operation_id, request, customer_name)
         source = origin.WALK_IN_WAITING if first else origin.WALK_IN_EMPTY
     elif entry_id is not None:
         entry = waiting.filter(pk=entry_id).first()

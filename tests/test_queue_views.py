@@ -309,7 +309,7 @@ def test_snapshot_is_read_only_scoped_and_does_not_extend_idle_session(signed_ag
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     # Older shells reload when the snapshot contract version changes.
-    assert f'data-queue-snapshot="{actor.pk}:9"' in response.text
+    assert f'data-queue-snapshot="{actor.pk}:10"' in response.text
     assert 'data-shell-agent="yes"' in response.text
     assert 'data-shell-agenda="yes"' in response.text
     assert 'data-shell-pending="yes"' in response.text
@@ -882,3 +882,80 @@ def test_unused_creation_operation_is_bound_to_actor_store_and_session(signed_ag
         ).status_code
         == 302
     )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["enqueue", "immediate"])
+@pytest.mark.parametrize("replacement", ["", "Fictional corrected", "Fictional arrival"])
+def test_arrival_name_is_prefilled_only_for_the_active_agent(signed_agent, action, replacement):
+    client, agent = signed_agent
+    org = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=org, name="Synthetic North")
+    LocationGrant.objects.create(user=agent, location=store, role=LocationGrant.Role.AGENT)
+    reason = ServiceCategory.objects.create(organization=org, name="Synthetic reason")
+    path = reverse("location-queue", args=[store.pk])
+    command = creation_command(client, path, reason.pk, action=action)
+    command["customer_name"] = "Fictional arrival"
+    assert b'id="arrival-name"' in client.get(path, secure=True).content
+    created = client.post(path, command, secure=True)
+    assert created.status_code == 302
+    ticket = store.queueentry_set.get()
+    assert "Fictional" not in ticket.creation_request
+    assert "Fictional" not in created.url
+    assert VisitDetails.objects.get(entry=ticket).customer_name == "Fictional arrival"
+    repeat = client.post(path, {**command, "customer_name": "Fictional retry"}, secure=True)
+    assert repeat.status_code == 302 and repeat.url == created.url
+    assert store.queueentry_set.count() == VisitDetails.objects.count() == 1
+    assert VisitDetails.objects.get(entry=ticket).customer_name == "Fictional arrival"
+    for url in (path, reverse("queue-snapshot", args=[store.pk])):
+        assert b"Fictional arrival" not in client.get(url, secure=True).content
+    detail = created.url
+    if action == "enqueue":
+        detail = client.post(path, {"action": "start"}, secure=True).url
+    page = client.get(detail, secure=True)
+    assert page.context["form"]["category"].value() == reason.pk
+    assert page.context["form"]["customer_name"].value() == "Fictional arrival"
+    assert "no-store" in page["Cache-Control"]
+    assert (
+        client.post(
+            detail,
+            {
+                "category": reason.pk,
+                "revision": page.context["revision"],
+                "customer_name": replacement,
+            },
+            secure=True,
+        ).status_code
+        == 302
+    )
+    assert list(VisitDetails.objects.values_list("customer_name", flat=True)) == (
+        [replacement] if replacement else []
+    )
+    client.post(path, command, secure=True)
+    assert store.queueentry_set.count() == 1
+    assert list(VisitDetails.objects.values_list("customer_name", flat=True)) == (
+        [replacement] if replacement else []
+    )
+
+
+@pytest.mark.django_db
+def test_arrival_submission_obeys_current_field_policy_and_omits_failed_values(signed_agent):
+    client, agent = signed_agent
+    org = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=org, name="Synthetic North")
+    LocationGrant.objects.create(user=agent, location=store, role=LocationGrant.Role.AGENT)
+    reason = ServiceCategory.objects.create(organization=org, name="Synthetic reason")
+    path = reverse("location-queue", args=[store.pk])
+    command = creation_command(client, path, reason.pk)
+    for value in ("Fictional" + ("x" * 160), "Fictional\nname"):
+        invalid = client.post(path, {**command, "customer_name": value}, secure=True)
+        assert invalid.status_code == 400
+        assert b"Fictional" not in invalid.content
+    org.hidden_visit_fields = ["customer_name"]
+    org.save(update_fields=["hidden_visit_fields"])
+    assert b'id="arrival-name"' not in client.get(path, secure=True).content
+    stale = client.post(path, {**command, "customer_name": "Fictional name"}, secure=True)
+    assert stale.status_code == 400 and b"Fictional name" not in stale.content
+    assert not store.queueentry_set.exists()
+    assert client.post(path, command, secure=True).status_code == 302
+    assert not VisitDetails.objects.exists()
