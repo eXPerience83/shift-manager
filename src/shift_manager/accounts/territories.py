@@ -7,6 +7,7 @@ from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import F, Prefetch
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -26,6 +27,66 @@ from shift_manager.accounts.platform import require_platform_admin, require_rece
 
 class TerritoryConflict(Exception):
     """The submitted scope is no longer current."""
+
+
+def _record_transition(organization, action, **subject):
+    # All mutations are serialized by the organization lock. Fail closed if
+    # the clock cannot order this mutation after the preceding transition.
+    previous = TerritoryEvent.objects.filter(organization=organization).order_by("-pk").first()
+    event = TerritoryEvent.objects.create(organization=organization, action=action, **subject)
+    if previous and event.at <= previous.at:
+        raise TerritoryConflict
+
+
+def territory_at(store, instant):
+    """Return (known, territory_id) at a fact time, including explicitly unassigned stores."""
+    if timezone.is_naive(instant):
+        raise ValueError("An aware operational instant is required.")
+    event = (
+        TerritoryEvent.objects.filter(
+            organization_id=store.organization_id,
+            location=store,
+            action=TerritoryEvent.Action.MOVE,
+            at__lte=instant,
+        )
+        .order_by("-at", "-pk")
+        .first()
+    )
+    if event is None:
+        return False, None
+    return True, event.territory_id
+
+
+def effective_window(user, store):
+    """Compute one current derived window without extending store operation grants."""
+    if not user.is_authenticated or not user.is_active or store.territory_id is None:
+        return None
+    if not TerritoryGrant.objects.filter(
+        user=user,
+        user__assignment_revision=user.assignment_revision,
+        organization_id=store.organization_id,
+        territory_id=store.territory_id,
+    ).exists():
+        return None
+    events = TerritoryEvent.objects.filter(organization_id=store.organization_id)
+    move = events.filter(location=store, action=TerritoryEvent.Action.MOVE).order_by("-pk").first()
+    grant = (
+        events.filter(
+            territory_id=store.territory_id,
+            subject=user,
+            action__in=(TerritoryEvent.Action.GRANT, TerritoryEvent.Action.REVOKE),
+        )
+        .order_by("-pk")
+        .first()
+    )
+    if (
+        move is None
+        or move.territory_id != store.territory_id
+        or grant is None
+        or grant.action != TerritoryEvent.Action.GRANT
+    ):
+        raise PermissionDenied
+    return max(move.at, grant.at)
 
 
 def _organization(request, organization_id):
@@ -77,9 +138,7 @@ def save_territory(request, organization_id, name, *, territory_id=None, revisio
         territory.revision += 1
         territory.save(update_fields=["name", "revision"])
         action = TerritoryEvent.Action.RENAME
-    TerritoryEvent.objects.create(
-        organization=organization, actor=request.user, territory=territory, action=action
-    )
+    _record_transition(organization, actor=request.user, territory=territory, action=action)
     return territory
 
 
@@ -113,8 +172,8 @@ def assign_location(request, organization_id, location_id, territory_id, revisio
     store.territory_revision += 1
     store.save(update_fields=["territory", "territory_revision"])
     Territory.objects.filter(pk__in=[previous, territory_id]).update(revision=F("revision") + 1)
-    TerritoryEvent.objects.create(
-        organization=organization,
+    _record_transition(
+        organization,
         actor=request.user,
         location=store,
         previous_id=previous,
@@ -151,8 +210,8 @@ def change_territory_grant(request, organization_id, territory_id, user_id, revi
     _invalidate([subject.pk])
     territory.revision += 1
     territory.save(update_fields=["revision"])
-    TerritoryEvent.objects.create(
-        organization=organization,
+    _record_transition(
+        organization,
         actor=request.user,
         subject=subject,
         territory=territory,
