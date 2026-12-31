@@ -9,7 +9,7 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Case, Exists, F, OuterRef, Q, Subquery, When
+from django.db.models import Case, Exists, F, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Greatest
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -171,22 +171,26 @@ def coordination_locations(user, organization):
         Location.objects.filter(organization=organization)
         .annotate(
             direct=Exists(direct),
-            territorial=Exists(territorial),
+            has_territory_grant=Exists(territorial),
             last_move=Subquery(moves.values("at")[:1]),
             last_territory=Subquery(moves.values("territory_id")[:1]),
             last_grant=Subquery(grants.values("at")[:1]),
             last_action=Subquery(grants.values("action")[:1]),
         )
-        .filter(
-            Q(direct=True)
-            | Q(
-                territorial=True,
-                last_territory=F("territory_id"),
-                last_action=TerritoryEvent.Action.GRANT,
-                last_move__isnull=False,
-                last_grant__isnull=False,
+        .annotate(
+            territorial=Case(
+                When(
+                    has_territory_grant=True,
+                    last_territory=F("territory_id"),
+                    last_action=TerritoryEvent.Action.GRANT,
+                    last_move__isnull=False,
+                    last_grant__isnull=False,
+                    then=Value(True),
+                ),
+                default=Value(False),
             )
         )
+        .filter(Q(direct=True) | Q(territorial=True))
         .annotate(
             visible_since=Greatest("last_move", "last_grant"),
             direct_location=Case(When(direct=True, then=F("pk"))),

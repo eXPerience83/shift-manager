@@ -20,7 +20,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.models import MAX_AGENT_ABSOLUTE_MINUTES
-from shift_manager.accounts.permissions import grants_for, locations_for
+from shift_manager.accounts.permissions import coordination_organizations, grants_for, locations_for
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.details import PrivateVisitReporter
 from shift_manager.queue.field_policy import effective_hidden_fields
@@ -78,7 +78,14 @@ def locations(request):
         .select_related("organization")
         .order_by("organization__name", "name")
     )
-    return render(request, "queue/locations.html", {"locations": stores})
+    return render(
+        request,
+        "queue/locations.html",
+        {
+            "locations": stores,
+            "coordination_organizations": coordination_organizations(request.user),
+        },
+    )
 
 
 @sensitive_post_parameters()

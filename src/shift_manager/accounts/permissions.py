@@ -2,7 +2,7 @@
 
 from django.db.models import Exists, OuterRef, Q
 
-from shift_manager.accounts.models import Location, LocationGrant, TerritoryGrant, User
+from shift_manager.accounts.models import Location, LocationGrant, Organization, TerritoryGrant, User
 
 
 def grants_for(user):
