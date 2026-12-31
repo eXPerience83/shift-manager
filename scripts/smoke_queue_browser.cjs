@@ -949,6 +949,7 @@ async function verifyAdminAcceptance(browser, origin) {
       timezone: /^\/organizations\/\d+\/$/,
       selector: /^\/queue\/$/,
       "roster-invalid": /^\/queue\/\d+\/staff\/$/,
+      assignment: /^\/queue\/\d+\/follow-ups\/unassigned\/$/,
     };
     assert(
       permitted[screen]?.test(new URL(page.url()).pathname),
@@ -1054,7 +1055,18 @@ async function verifyAdminAcceptance(browser, origin) {
     smokeStage = "admin: unassigned follow-ups";
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("link", { name: "Unassigned follow-ups" }).click();
+    const assignment = page.locator("main form");
+    assert.equal(await assignment.getByRole("checkbox").count(), 2);
+    assert.doesNotMatch(await page.locator("main").textContent(), /handover note|5550123/);
+    await assignment.locator("#recipient").selectOption({ label: "synthetic-single-agent" });
+    await assignment.getByRole("checkbox").first().check();
+    await assignment.getByRole("checkbox").last().check();
+    await capture(page, "assignment", "en", "system", { width: 390, height: 844 });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await capture(page, "assignment", "en", "system", { width: 1440, height: 900 });
+    await assignment.getByRole("button", { name: "Assign selected follow-ups" }).click();
     await page.getByText("No unassigned follow-ups.").waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
     for (const language of ["es", "en"]) {
       await page.locator(".user-menu summary").click();
       await page.locator("#language").selectOption(language);
@@ -1067,7 +1079,7 @@ async function verifyAdminAcceptance(browser, origin) {
     }
     await page.locator("main").getByRole("link", { name: "Manage agents" }).click();
     await page.setViewportSize({ width: 1440, height: 900 });
-    passed("Store manager inbox and bilingual mobile empty state");
+    passed("Store manager inbox, private batch assignment and bilingual mobile empty state");
     smokeStage = "admin: invitation return";
     await page.locator("main").getByRole("link", { name: "Create activation link" }).click();
     await page.locator("main").getByRole("link", { name: "Manage agents" }).click();
