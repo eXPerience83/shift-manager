@@ -1,10 +1,11 @@
 """Verify that reminders and actions use the same synthetic visit eligibility."""
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from django.db import DatabaseError
+from django.db import DatabaseError, connections
 from django.urls import reverse
 from django.views.debug import ExceptionReporter
 from test_visit_details import scenario as scenario
@@ -753,3 +754,43 @@ def test_pending_and_reports_keep_export_on_history_only(scenario, monkeypatch):
     history_response = client.get(history, secure=True)
     assert f'action="{export}"'.encode() in history_response.content
     assert b"Transferred interventions are excluded." in history_response.content
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["my-visits", "my-follow-up-agenda"])
+def test_visibility_change_before_search(scenario, monkeypatch, route):
+    from shift_manager.queue import agenda, details
+
+    store, _, actor, _ = scenario
+    admin = sign_in(User.objects.create_user(username="synthetic-root", is_superuser=True))
+    client = sign_in(actor)
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    _, final = saved_follow_up(store, actor, now, follow_up=True, next_contact=now.date())
+    path = reverse("visit-fields", args=[store.organization_id])
+    url = reverse(route, args=[store.pk])
+    data = {"customer": "delivery"}
+    detail = reverse("my-visit", args=[store.pk, final.pk]).encode()
+    assert detail in client.post(url, data, secure=True).content
+
+    def change_policy():
+        try:
+            visible = [name for name in details.FIELD_LABELS if name != "notes"]
+            return admin.post(path, {"visible": visible}, secure=True).status_code
+        finally:
+            connections.close_all()
+
+    view = details if route == "my-visits" else agenda
+    original = view.filter_visits
+
+    def during_search(*args):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(change_policy).result(timeout=10) == 302
+        return original(*args)
+
+    monkeypatch.setattr(view, "filter_visits", during_search)
+    actual = client.post(url, data, secure=True)
+    assert actual.status_code == 200 and detail in actual.content
+    monkeypatch.setattr(view, "filter_visits", original)
+    after = client.post(url, data, secure=True)
+    assert after.status_code == 200 and detail not in after.content
