@@ -515,8 +515,8 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
         if pending:
             assigned = interventions.filter(entry__details__follow_up_grant__user=request.user)
             actionable = pending_interventions(assigned, store, organization, now)
-            # A reassigned legacy task has no personal-history link for its recipient.
-            # Keep its resolution reachable without counting it as an actionable task.
+            # Keep incomplete tasks resolvable without requesting historical access.
+            # They remain outside operational counts and date filters.
             incomplete = resolvable_interventions(assigned, store, organization, now).exclude(
                 pk__in=actionable.values("pk")
             )
@@ -525,7 +525,7 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
                     raise Http404
                 interventions = incomplete
             else:
-                context["needs_review"] = incomplete.exclude(agent=request.user).exists()
+                context["needs_review"] = incomplete.exists()
                 interventions = actionable.select_related("entry__details")
             if period in date_filters:
                 interventions = interventions.filter(**date_filters[period])
