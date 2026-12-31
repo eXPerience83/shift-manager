@@ -1321,3 +1321,15 @@ msgstr "Hora local"
 
 msgid "Choose a date before setting a time."
 msgstr "Selecciona una fecha antes de indicar la hora."
+
+msgid "Individual sign-in policy"
+msgstr "Política de acceso individual"
+
+msgid "Allow password-only sign-in for this account"
+msgstr "Permitir el inicio de sesión solo con contraseña para esta cuenta"
+
+msgid "This ends existing sessions and removes trusted devices. Report verification still follows the organization policy."
+msgstr "Se cierran las sesiones y se retiran los dispositivos de confianza. La verificación de informes sigue la política de la organización."
+
+msgid "Save sign-in policy"
+msgstr "Guardar política de acceso"

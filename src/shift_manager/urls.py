@@ -66,6 +66,11 @@ urlpatterns = [
         name="agent-mfa-policy",
     ),
     path(
+        "organizations/<int:organization_id>/agent-login/",
+        platform.agent_login_policy,
+        name="agent-login-policy",
+    ),
+    path(
         "organizations/<int:organization_id>/report-policy/",
         platform.report_policy,
         name="report-policy",

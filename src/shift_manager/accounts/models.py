@@ -165,6 +165,21 @@ class AgentMFAPolicyEvent(models.Model):
         return f"Agent MFA policy event for organization {self.organization_id}"
 
 
+class AgentLoginPolicyEvent(models.Model):
+    """Explicit, verified return to ordinary login for a single enrolled agent."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    subject = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    assignment_revision = models.PositiveBigIntegerField()
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Login policy change for user {self.subject_id}"
+
+
 class AgentSessionPolicyEvent(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
