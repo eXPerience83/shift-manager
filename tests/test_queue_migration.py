@@ -291,9 +291,10 @@ def test_creation_upgrade_preserves_legacy_tickets_and_blocks_loss_of_operations
         created.refresh_from_db()
         assert created.creation_request == "enqueue:1"
     finally:
+        # A refused downgrade may already have removed later relations.
+        MigrationExecutor(connection).migrate(leaf_targets)
         if created is not None:
             created.delete()
-        MigrationExecutor(connection).migrate(leaf_targets)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -350,12 +351,12 @@ def test_carrier_snapshot_upgrade_keeps_legacy_details_and_blocks_loss():
         created.save(update_fields=["carrier"])
         with pytest.raises(RuntimeError, match="carrier snapshots"):
             MigrationExecutor(connection).migrate([previous])
-        created.refresh_from_db()
+        created.refresh_from_db(fields=["carrier"])
         assert created.carrier == "unknown"
     finally:
+        MigrationExecutor(connection).migrate(leaf_targets)
         if created is not None:
             created.delete()
-        MigrationExecutor(connection).migrate(leaf_targets)
 
 
 @pytest.mark.django_db(transaction=True)
