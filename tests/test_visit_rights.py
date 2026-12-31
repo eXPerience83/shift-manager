@@ -21,9 +21,15 @@ from shift_manager.queue.follow_up import pending_interventions
 from shift_manager.queue.models import (
     Interaction,
     QueueEntry,
+    QueueEvent,
     VisitDetails,
     VisitPrivacyAudit,
     VisitPrivacyCheckpoint,
+)
+from shift_manager.queue.service import (
+    QueueConflict,
+    change_queue_disposition,
+    expire_unserved_batch,
 )
 
 journal = _journal_fixture
@@ -500,3 +506,80 @@ def test_hidden_company_number_stays_private_after_partial_rectification(journal
         assert b"A00000000" not in response.content
     visit.details.refresh_from_db()
     assert visit.details.document_type == "" and visit.details.document_number == "A00000000"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("operation", ["cancel", "expiry"])
+def test_arrival_erasure_is_replayed_without_resurrecting_a_name(journal, operation):
+    org, store, actor = records()
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    waiting = QueueEntry.objects.create(
+        location=store,
+        number=1,
+        created_by=actor,
+        arrived_at=now if operation == "cancel" else now - timedelta(days=1),
+    )
+    VisitDetails.objects.create(entry=waiting, customer_name="Fictional waiting")
+    occupied = QueueEntry.objects.create(
+        location=store, number=2, created_by=actor, arrived_at=now - timedelta(days=1)
+    )
+    Interaction.objects.create(entry=occupied, agent=actor, started_at=occupied.arrived_at)
+    VisitDetails.objects.create(entry=occupied, customer_name="Fictional active")
+    if operation == "cancel":
+        change_queue_disposition(
+            actor, store.pk, entry_id=waiting.pk, action=QueueEvent.Action.CANCEL
+        )
+    else:
+        assert expire_unserved_batch(store.pk) == 1
+    assert not VisitDetails.objects.filter(entry=waiting).exists()
+    assert not waiting.interactions.exists()
+    assert VisitDetails.objects.get(entry=occupied).customer_name == "Fictional active"
+    assert VisitPrivacyCheckpoint.objects.get().revision == 1
+    with privacy_journal.journal() as db:
+        assert db.execute("SELECT entry, action, payload FROM privacy_operations").fetchall() == [
+            (waiting.pk, "erase", None)
+        ]
+    # Restore a synthetic snapshot from before the operation.
+    QueueEntry.objects.filter(pk=waiting.pk).update(inactive_reason="")
+    VisitDetails.objects.create(entry=waiting, customer_name="Fictional waiting")
+    VisitPrivacyCheckpoint.objects.update(revision=0)
+    assert not privacy_journal.current()
+    resume(1)
+    assert not VisitDetails.objects.filter(entry=waiting).exists()
+    assert VisitDetails.objects.get(entry=occupied).customer_name == "Fictional active"
+    assert privacy_journal.current()
+    resume(1)
+    assert not VisitDetails.objects.filter(entry=waiting).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_arrival_erase_fails_closed_when_journal_or_details_are_ambiguous(journal, monkeypatch):
+    _, store, actor = records()
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    waiting = QueueEntry.objects.create(location=store, number=1, created_by=actor)
+    details = VisitDetails.objects.create(entry=waiting, customer_name="Fictional waiting")
+
+    def cancel():
+        change_queue_disposition(
+            actor, store.pk, entry_id=waiting.pk, action=QueueEvent.Action.CANCEL
+        )
+
+    details.privacy = VisitDetails.Privacy.BLOCKED
+    details.save(update_fields=["privacy"])
+    with pytest.raises(QueueConflict):
+        cancel()
+    details.privacy = VisitDetails.Privacy.ORDINARY
+    details.save(update_fields=["privacy"])
+
+    def fail(*args, **kwargs):
+        raise privacy_journal.JournalError("Synthetic unavailable journal")
+
+    with monkeypatch.context() as override:
+        override.setattr(privacy_journal, "append", fail)
+        with pytest.raises(QueueConflict):
+            cancel()
+    waiting.refresh_from_db()
+    assert not waiting.inactive_reason and not waiting.events.exists()
+    assert VisitDetails.objects.get(entry=waiting).customer_name == "Fictional waiting"
+    assert VisitPrivacyCheckpoint.objects.get().revision == 0

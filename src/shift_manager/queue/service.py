@@ -14,6 +14,7 @@ from shift_manager.accounts.factors import mfa_configured
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import password_only_accounts
+from shift_manager.queue import privacy_journal, retention
 from shift_manager.queue.models import (
     BUILT_IN_CATEGORY_NAMES,
     Interaction,
@@ -68,7 +69,9 @@ def expire_unserved_batch(location_id):
     ids = list(
         entries.filter(arrival_day__lt=day).order_by("pk").values_list("pk", flat=True)[:200]
     )
-    return unserved.filter(pk__in=ids).update(inactive_reason=QueueEntry.InactiveReason.EXPIRED)
+    selected = unserved.filter(pk__in=ids)
+    retention.erase_arrival_names(selected)
+    return selected.update(inactive_reason=QueueEntry.InactiveReason.EXPIRED)
 
 
 def entries_for(user, location_id, *, now=None):
@@ -177,6 +180,11 @@ def change_queue_disposition(user, location_id, *, entry_id, action):
     ).first()
     if entry is None:
         raise QueueConflict(_("That ticket cannot be changed from its current state."))
+    if action == QueueEvent.Action.CANCEL:
+        try:
+            retention.erase_arrival_names([entry])
+        except privacy_journal.JournalError as error:
+            raise QueueConflict(_("Visit details are temporarily unavailable.")) from error
     entry.inactive_reason = resulting
     fields = ["inactive_reason"]
     if action == QueueEvent.Action.RESTORE:
