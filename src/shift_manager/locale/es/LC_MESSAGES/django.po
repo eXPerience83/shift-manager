@@ -707,6 +707,12 @@ msgstr "Los datos de atención no están disponibles temporalmente."
 msgid "Store shortcuts"
 msgstr "Accesos directos de la tienda"
 
+msgid "Unassigned follow-ups"
+msgstr "Seguimientos sin asignar"
+
+msgid "No unassigned follow-ups."
+msgstr "No hay seguimientos sin asignar."
+
 msgid "Pending follow-ups"
 msgstr "Seguimientos pendientes"
 

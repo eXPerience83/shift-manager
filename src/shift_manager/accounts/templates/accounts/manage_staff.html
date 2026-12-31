@@ -7,6 +7,9 @@
   <p class="muted">{{ store.organization.name }}</p>
   <div class="actions">
     <a class="button primary" href="{% url 'invite-agent' store.pk %}">{% translate "Create activation link" %}</a>
+    {% if show_unassigned %}
+      <a class="button" href="{% url 'unassigned-follow-ups' store.pk %}">{% translate "Unassigned follow-ups" %}</a>
+    {% endif %}
     <a class="button" href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
   </div>
 </header>
