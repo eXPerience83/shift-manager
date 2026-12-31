@@ -150,7 +150,7 @@ def export_my_visits(request, location_id):
     request.exception_reporter_filter = PrivateVisitReporter()
     initial, response = _export_my_visits(request, location_id)
     if initial is not None:
-        require_same_report_scope(request, location_id, initial, export=True)
+        require_same_report_scope(request, location_id, initial, personal=True, export=True)
     return response
 
 
@@ -162,7 +162,7 @@ def _export_my_visits(request, location_id):
         raise PermissionDenied
     if not privacy_journal.current():
         return None, HttpResponse(_("Visit details are temporarily unavailable."), status=503)
-    initial = report_scope(request, store.pk, export=True)
+    initial = report_scope(request, store.pk, personal=True, export=True)
 
     filters = ExportDateForm(request.POST)
     if not filters.is_valid():

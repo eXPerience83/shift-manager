@@ -468,9 +468,17 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
 def my_visits(request, location_id, interaction_id=None, *, task_only=False):
     request.exception_reporter_filter = PrivateVisitReporter()
     try:
-        initial, response = _my_visits(request, location_id, interaction_id, task_only=task_only)
-        if initial is not None:
-            require_same_report_scope(request, location_id, initial)
+        pending = interaction_id is None and request.GET.get("pending") == "1"
+        initial = None
+        if not pending and not task_only:
+            _location(request.user, location_id, roles=[LocationGrant.Role.AGENT])
+            if not privacy_journal.current():
+                return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+            # Release the short authorization locks before rendering personal history.
+            initial = report_scope(request, location_id, personal=True)
+        response = _my_visits(request, location_id, interaction_id, task_only=task_only)
+        if initial is not None and response.status_code in (200, 400):
+            require_same_report_scope(request, location_id, initial, personal=True)
         return response
     except DatabaseError:
         return HttpResponse(_("The visit could not be loaded or updated. Try again."), status=503)
@@ -486,7 +494,7 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
         request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=reads_details
     )
     if reads_details and not privacy_journal.current():
-        return None, HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
     organization = (
         Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
         if writing
@@ -499,9 +507,7 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
     context = {"store": store, "store_timezone": ZoneInfo(store.timezone_name)}
     now = timezone.now()
     pending = interaction_id is None and request.GET.get("pending") == "1"
-    initial = None
     if not pending and not task_only:
-        initial = report_scope(request, store.pk)
         interventions = interventions.filter(agent=request.user)
     if interaction_id is None:
         if pending and "follow_up" in hidden:
@@ -580,7 +586,7 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
         )
         response = render(request, "queue/my_visits.html", context, status=400 if invalid else 200)
         require_current_visit_policy(organization)
-        return initial, response
+        return response
 
     origin, return_url = visit_return(store, hidden, request.GET)
     if task_only:
@@ -638,8 +644,8 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
                     setattr(details, name, value)
                 details.save(update_fields=updates.keys())
                 if origin:
-                    return None, redirect(return_url)
-                return None, redirect("my-visit", location_id, interaction_id)
+                    return redirect(return_url)
+                return redirect("my-visit", location_id, interaction_id)
             status = 400
     elif writing:
         raise Http404
@@ -681,4 +687,4 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
     )
     response = render(request, "queue/my_visit.html", context, status=status)
     require_current_visit_policy(organization)
-    return initial, response
+    return response
