@@ -113,6 +113,20 @@ class ReportProof(models.Model):
         return f"Report proof for user {self.user_id} in organization {self.organization_id}"
 
 
+class ReportPolicyEvent(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    previous_mode = models.PositiveSmallIntegerField()
+    previous_minutes = models.PositiveSmallIntegerField()
+    mode = models.PositiveSmallIntegerField()
+    minutes = models.PositiveSmallIntegerField()
+    revision = models.PositiveBigIntegerField()
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Report policy event for organization {self.organization_id}"
+
+
 class AgentMFAPolicyEvent(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)

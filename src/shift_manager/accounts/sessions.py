@@ -1,8 +1,11 @@
 """Require a live, MFA-verified session wherever Django exposes a user."""
 
-from django.contrib.auth import SESSION_KEY, logout
+from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY, logout
+from django.contrib.sessions.models import Session
+from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Exists, Min, OuterRef, Q
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 
 from shift_manager.accounts.factors import mfa_configured
 from shift_manager.accounts.models import (
@@ -80,6 +83,36 @@ def session_limits(user):
     if limits["privileged"] or limits["idle"] is None:
         return IDLE_SECONDS, ABSOLUTE_SECONDS
     return limits["idle"] * 60, limits["absolute"] * 60
+
+
+def current_session_user(request):
+    """Recheck the persisted session while holding the user lock inside a transaction."""
+    user = (
+        User.objects.select_for_update(no_key=True)
+        .filter(pk=request.user.pk, is_active=True)
+        .first()
+    )
+    if user is None or user.assignment_revision != request.user.assignment_revision:
+        raise PermissionDenied
+    session = Session.objects.filter(
+        session_key=request.session.session_key, expire_date__gt=timezone.now()
+    ).first()
+    if session is None:
+        raise PermissionDenied
+    data = session.get_decoded()
+    marker = data.get(VERIFIED)
+    if (
+        data.get(SESSION_KEY) != str(user.pk)
+        or not constant_time_compare(data.get(HASH_SESSION_KEY, ""), user.get_session_auth_hash())
+        or not marker
+        or not session_factor_is_valid(user, marker)
+    ):
+        raise PermissionDenied
+    idle, absolute = session_limits(user)
+    now = session_time()
+    if not (0 <= now - marker["start"] < absolute and 0 <= now - marker["seen"] < idle):
+        raise PermissionDenied
+    return user
 
 
 class MFASessionMiddleware:

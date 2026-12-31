@@ -1260,3 +1260,18 @@ msgstr "Descargas y exportaciones"
 
 msgid "Reports, history and exports"
 msgstr "Informes, historial y exportaciones"
+
+msgid "Report verification"
+msgstr "Verificación de informes"
+
+msgid "Validity in minutes"
+msgstr "Validez en minutos"
+
+msgid "New authenticator code"
+msgstr "Nuevo código de autenticación"
+
+msgid "This policy applies to reports only. It does not change sign-in requirements."
+msgstr "Esta política solo se aplica a los informes. No cambia los requisitos de acceso."
+
+msgid "Save report policy"
+msgstr "Guardar política de informes"

@@ -13,20 +13,25 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
 
+from shift_manager.accounts.factors import verify_factor
 from shift_manager.accounts.models import (
     MAX_AGENT_ABSOLUTE_MINUTES,
     MAX_AGENT_IDLE_MINUTES,
+    MAX_REPORT_MINUTES,
     MAX_TRUSTED_DEVICE_DAYS,
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
     Factor,
     Location,
     Organization,
+    ReportPolicyEvent,
+    ReportProof,
     User,
 )
-from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.accounts.sessions import VERIFIED, current_session_user, session_time
 from shift_manager.queue.models import ServiceCategory, VisitPrivacyAudit
 
 
@@ -239,6 +244,97 @@ def agent_mfa_policy(request, organization_id):
     return render(
         request,
         "accounts/agent_mfa_policy.html",
+        {"form": form, "organization": organization},
+        status=400 if writing else 200,
+    )
+
+
+class ReportPolicyForm(forms.Form):
+    mode = forms.TypedChoiceField(
+        label=gettext_lazy("Report verification"),
+        choices=Organization.ReportMode.choices,
+        coerce=int,
+    )
+    minutes = forms.IntegerField(
+        label=gettext_lazy("Validity in minutes"), min_value=1, max_value=MAX_REPORT_MINUTES
+    )
+    revision = forms.IntegerField(widget=forms.HiddenInput, min_value=0)
+    code = forms.RegexField(
+        r"^[0-9]{6}$",
+        label=gettext_lazy("New authenticator code"),
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "one-time-code", "inputmode": "numeric", "maxlength": 6}
+        ),
+    )
+
+
+def _locked_report_policy(request, organization_id, revision):
+    user = current_session_user(request)
+    if not user.is_superuser:
+        raise Http404
+    organization = get_object_or_404(
+        Organization.objects.select_for_update(no_key=True), pk=organization_id
+    )
+    require_recent_platform_factor(request)
+    if revision != organization.report_revision:
+        raise PermissionDenied
+    return organization
+
+
+@sensitive_variables()
+def _save_report_policy(request, organization_id, data):
+    # Consume the step independently, then recheck the session, role and settings
+    # after any concurrent change. A rejected write cannot restore the code.
+    with transaction.atomic():
+        _locked_report_policy(request, organization_id, data["revision"])
+    generation = verify_factor(request.user, data["code"], recovery=False)
+    if generation is None or str(generation) != request.session[VERIFIED]["generation"]:
+        return False
+    with transaction.atomic():
+        organization = _locked_report_policy(request, organization_id, data["revision"])
+        previous = (organization.report_mode, organization.report_minutes)
+        if previous == (data["mode"], data["minutes"]):
+            return True
+        organization.report_mode = data["mode"]
+        organization.report_minutes = data["minutes"]
+        organization.report_revision += 1
+        organization.save(update_fields=["report_mode", "report_minutes", "report_revision"])
+        ReportPolicyEvent.objects.create(
+            actor=request.user,
+            organization=organization,
+            previous_mode=previous[0],
+            previous_minutes=previous[1],
+            mode=organization.report_mode,
+            minutes=organization.report_minutes,
+            revision=organization.report_revision,
+        )
+        ReportProof.objects.filter(organization=organization).delete()
+    return True
+
+
+@sensitive_post_parameters()
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+def report_policy(request, organization_id):
+    require_platform_admin(request)
+    organization = get_object_or_404(Organization, pk=organization_id)
+    writing = request.method == "POST"
+    form = ReportPolicyForm(
+        request.POST if writing else None,
+        initial={
+            "mode": organization.report_mode,
+            "minutes": organization.report_minutes,
+            "revision": organization.report_revision,
+        },
+    )
+    if writing and form.is_valid():
+        if _save_report_policy(request, organization_id, form.cleaned_data):
+            return redirect("report-policy", organization_id=organization_id)
+        form.add_error(None, _("The code could not be verified."))
+    return render(
+        request,
+        "accounts/report_policy.html",
         {"form": form, "organization": organization},
         status=400 if writing else 200,
     )

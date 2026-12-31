@@ -19,13 +19,16 @@ from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
+    Factor,
     Location,
     LocationGrant,
     Organization,
+    ReportPolicyEvent,
     ReportProof,
     TrustedDevice,
     User,
 )
+from shift_manager.accounts.recovery import RecoveryError, _reconcile_report_policy
 from shift_manager.accounts.sessions import VERIFIED, session_limits, session_time
 from shift_manager.accounts.trusted_devices import DEVICE_COOKIE
 from shift_manager.queue.report_access import (
@@ -559,3 +562,98 @@ def test_unenrolled_login_cannot_invoke_report_step_up_directly(agent):
     url = reverse("verify-report", args=[store.pk])
     assert client.post(url, {"code": "000000"}, secure=True).status_code == 403
     assert not ReportProof.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_policy_requires_superadmin_fresh_factor_and_current_revision(agent, monkeypatch):
+    user, _, store = agent
+    org = store.organization
+    url = reverse("report-policy", args=[org.pk])
+    data = {"mode": 2, "minutes": 10, "revision": 0, "code": "000000"}
+    unauthorized = verified_client(user)
+    assert unauthorized.get(url, secure=True).status_code == 404
+    assert unauthorized.post(url, data, secure=True).status_code == 404
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    stale = verified_client(root, age=301)
+    assert stale.post(url, data, secure=True).status_code == 403
+    seed, recovery = enroll(root)
+    client = Client()
+    client.force_login(root)
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    session = client.session
+    session[VERIFIED] = {
+        "start": session_time(),
+        "seen": session_time(),
+        "generation": str(Factor.objects.get(user=root).generation),
+    }
+    session.save()
+    assert client.get(url, secure=True).status_code == 200
+    assert client.post(url, {**data, "code": recovery[0]}, secure=True).status_code == 400
+    for invalid in [{"mode": 0}, {"mode": 4}, {"minutes": 0}, {"minutes": 31}]:
+        assert client.post(url, {**data, **invalid}, secure=True).status_code == 400
+    assert not ReportPolicyEvent.objects.exists()
+    ReportProof.objects.create(
+        user=user,
+        organization=org,
+        session_digest="a" * 64,
+        scope_digest="b" * 64,
+        issued_at=now,
+        expires_at=now + timedelta(minutes=15),
+    )
+    data["code"] = pyotp.TOTP(seed).at(now)
+    assert client.post(url, data, secure=True).url == url
+    assert not ReportProof.objects.exists()
+    org.refresh_from_db()
+    assert (org.report_mode, org.report_minutes, org.report_revision) == (2, 10, 1)
+    assert org.agent_mfa_required
+    event = ReportPolicyEvent.objects.get(actor=root, organization=org)
+    assert (event.previous_mode, event.previous_minutes) == (3, 15)
+    assert (event.mode, event.minutes, event.revision) == (2, 10, 1)
+    assert client.post(url, data, secure=True).status_code == 403
+    assert client.post(url, {**data, "revision": 1}, secure=True).status_code == 400
+    now += timedelta(seconds=30)
+    data.update(revision=1, code=pyotp.TOTP(seed).at(now))
+    assert client.post(url, data, secure=True).url == url
+    assert ReportPolicyEvent.objects.count() == 1
+
+
+@pytest.mark.parametrize(
+    ("archived", "current", "expected"),
+    [
+        ((3, 15, 2), (1, 25, 4), (3, 15, 5)),
+        ((1, 10, 4), (2, 20, 4), (2, 10, 5)),
+        ((1, 30, 0), (3, 1, 1), (3, 1, 2)),
+    ],
+)
+def test_restore_keeps_strictest_report_policy(archived, current, expected):
+    organization = Organization(
+        report_mode=archived[0], report_minutes=archived[1], report_revision=archived[2]
+    )
+    _reconcile_report_policy(
+        organization,
+        {"report_mode": current[0], "report_minutes": current[1], "report_revision": current[2]},
+    )
+    assert (
+        organization.report_mode,
+        organization.report_minutes,
+        organization.report_revision,
+    ) == expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"report_mode": 0},
+        {"report_mode": True},
+        {"report_minutes": 31},
+        {"report_minutes": None},
+        {"report_revision": 1},
+        {"report_revision": 2**63 - 1},
+    ],
+)
+def test_restore_rejects_missing_or_older_report_policy(change):
+    organization = Organization(report_revision=2)
+    reference = {"report_mode": 3, "report_minutes": 15, "report_revision": 2}
+    with pytest.raises(RecoveryError):
+        _reconcile_report_policy(organization, {**reference, **change})
