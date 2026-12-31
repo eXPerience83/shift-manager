@@ -11,7 +11,7 @@
           <option value="{{ grant.pk|unlocalize }}">{{ grant.user.username }}</option>
         {% endfor %}
       </select>
-      <ul class="ticket-list">
+      <ul class="ticket-list assignment-list">
         {% for number in page %}
           <li><label><input type="checkbox" name="{{ kind }}" value="{{ number|unlocalize }}"> {% if kind == "tasks" %}{% blocktranslate %}Task {{ number }}{% endblocktranslate %}{% else %}{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}{% endif %}</label></li>
         {% endfor %}

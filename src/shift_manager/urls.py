@@ -137,16 +137,6 @@ urlpatterns = [
         "catalogs/<int:organization_id>/<int:category_id>/", catalog.catalog, name="edit-category"
     ),
     path("queue/", queue_views.locations, name="queue-locations"),
-    path(
-        "coordination/<int:organization_id>/",
-        coordination.territory_coordination,
-        name="territory-coordination",
-    ),
-    path(
-        "coordination/<int:organization_id>/verify/",
-        coordination.verify_coordination,
-        name="verify-coordination",
-    ),
     path("queue/<int:location_id>/", queue_views.location_queue, name="location-queue"),
     path("queue/<int:location_id>/snapshot/", queue_views.snapshot, name="queue-snapshot"),
     path("queue/<int:location_id>/staff/", staff.manage_staff, name="manage-staff"),
@@ -198,11 +188,6 @@ urlpatterns = [
         name="my-visit",
     ),
     path("queue/<int:location_id>/reports/", reports.daily_report, name="daily-report"),
-    path(
-        "queue/<int:location_id>/coordination/",
-        coordination.coordination,
-        name="coordination",
-    ),
     path(
         "queue/<int:location_id>/reports/verify/",
         report_access.verify_report,
