@@ -790,7 +790,14 @@ async function verifyInvitation(browser, origin, admin) {
   smokeStage = "admin: issue an invitation after all captures";
   await admin.locator("main").getByRole("link", { name: "Create activation link" }).click();
   await admin.locator("main input[name=username]").fill("synthetic-invitee");
-  await admin.getByRole("button", { name: "Create activation link" }).click();
+  const [issued] = await Promise.all([
+    admin.waitForResponse((response) => response.request().method() === "POST"),
+    admin.getByRole("button", { name: "Create activation link" }).click(),
+  ]);
+  const sentOrigin = issued.request().headers().origin;
+  const source = sentOrigin === origin ? "same" : sentOrigin === "null" ? "null" : "other";
+  smokeStage = `admin: invitation submission status ${issued.status()}, origin ${source}`;
+  assert.equal(issued.status(), 200);
   const link = new URL((await admin.locator("main .number").textContent()).trim());
   assert(link.origin === origin && link.pathname === "/activate/" && !link.search);
   assert(/^#[A-Za-z0-9_-]{43}$/.test(link.hash));
