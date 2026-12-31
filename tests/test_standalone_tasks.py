@@ -28,7 +28,7 @@ from shift_manager.queue.models import (
     VisitPrivacyCheckpoint,
 )
 from shift_manager.queue.service import QueueConflict
-from shift_manager.queue.standalone import create_task, resolve_task
+from shift_manager.queue.standalone import create_task, reschedule_task, resolve_task
 
 journal = journal_fixture
 
@@ -384,3 +384,46 @@ def test_task_visibility_denies_expired_or_restricted_items_before_cleanup(assig
     with pytest.raises(PermissionDenied):
         resolve_task(assignment.user, store.pk, task.pk, 0)
     assert StandaloneTaskDetails.objects.filter(task=task).exists()
+
+
+@pytest.mark.django_db
+def test_reschedule_preserves_original_lifetime_and_requires_current_assignment(
+    assignment, journal, monkeypatch
+):
+    task = new_task(assignment)
+    store = assignment.location
+    agent = assignment.user
+    now = task.created_at + timedelta(days=14)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    details = StandaloneTaskDetails.objects.create(
+        task=task, notes="Synthetic", phone="+12025550123"
+    )
+    schedule = {"next_contact": "2024-02-29", "contact_time": "12:45"}
+    warning = reschedule_task(agent, store.pk, task.pk, 0, schedule)
+    assert "confirm_expiry" in warning.errors
+    assert not StandaloneTaskEvent.objects.exists()
+    schedule["confirm_expiry"] = warning.fields["confirm_expiry"].choices[0][0]
+    assert reschedule_task(agent, store.pk, task.pk, 0, schedule).is_valid()
+    details.refresh_from_db()
+    assert details.next_contact == date(2024, 2, 29) and details.contact_time == time(12, 45)
+    assert details.notes == "Synthetic" and details.phone == "+12025550123"
+    with pytest.raises(QueueConflict):
+        reschedule_task(agent, store.pk, task.pk, 0, {})
+    with pytest.raises(QueueConflict):
+        resolve_task(agent, store.pk, task.pk, 0)
+    assert reschedule_task(agent, store.pk, task.pk, 1, {}).is_valid()
+    details.refresh_from_db()
+    assert details.next_contact is None and details.contact_time is None
+    assert list(StandaloneTaskEvent.objects.values_list("action", flat=True)) == [
+        "scheduled",
+        "scheduled",
+    ]
+    store.organization.hidden_visit_fields = ["next_contact"]
+    store.organization.save(update_fields=["hidden_visit_fields"])
+    with pytest.raises(PermissionDenied):
+        reschedule_task(agent, store.pk, task.pk, 2, schedule)
+    store.organization.hidden_visit_fields = []
+    store.organization.save(update_fields=["hidden_visit_fields"])
+    now = datetime(2024, 2, 28, 23, tzinfo=UTC)
+    with pytest.raises(PermissionDenied):
+        reschedule_task(agent, store.pk, task.pk, 2, {})

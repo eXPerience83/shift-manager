@@ -211,27 +211,9 @@ class VisitForm(TaskContactValidation, forms.ModelForm):
         return data
 
 
-class StandaloneTaskForm(TaskContactValidation, forms.Form):
-    """Validate an independent task without creating a visit or intervention."""
+class TaskScheduleForm(forms.Form):
+    """Use the original retention clock for both creation and rescheduling."""
 
-    customer_type = VisitDetails._meta.get_field("customer_type").formfield(
-        label=FIELD_LABELS["customer_type"]
-    )
-    customer_name = VisitDetails._meta.get_field("customer_name").formfield(
-        label=FIELD_LABELS["customer_name"]
-    )
-    document_type = VisitDetails._meta.get_field("document_type").formfield(
-        label=FIELD_LABELS["document_type"]
-    )
-    document_number = VisitDetails._meta.get_field("document_number").formfield(
-        label=FIELD_LABELS["document_number"]
-    )
-    phone = VisitDetails._meta.get_field("phone").formfield(label=FIELD_LABELS["phone"])
-    notes = VisitNotesField(
-        max_length=VISIT_NOTES_MAX_LENGTH,
-        label=FIELD_LABELS["notes"],
-        widget=forms.Textarea(attrs={"rows": 3, "data-character-limit": VISIT_NOTES_MAX_LENGTH}),
-    )
     next_contact = forms.DateField(
         required=False,
         label=FIELD_LABELS["next_contact"],
@@ -255,15 +237,6 @@ class StandaloneTaskForm(TaskContactValidation, forms.Form):
             self.hidden_visit_fields.add("contact_time")
         for name in self.hidden_visit_fields:
             self.fields.pop(name, None)
-        if "notes" in self.fields:
-            self.fields["notes"].widget.attrs.pop("maxlength", None)
-        if "document_type" in self.fields:
-            allowed = visible_document_types(self.hidden_visit_fields)
-            self.fields["document_type"].choices = [
-                (value, label)
-                for value, label in self.fields["document_type"].choices
-                if not value or value in allowed
-            ]
 
     def clean(self):
         data = super().clean()
@@ -273,8 +246,6 @@ class StandaloneTaskForm(TaskContactValidation, forms.Form):
             raise ValidationError(
                 _("Follow-up is unavailable with the current visit field settings.")
             )
-        self.clean_identifiers(data)
-        self.require_action(data)
         day = data.get("next_contact")
         if data.get("contact_time") and not day:
             self.add_error("contact_time", _("Choose a date before setting a time."))
@@ -290,6 +261,57 @@ class StandaloneTaskForm(TaskContactValidation, forms.Form):
                     % {"day": self.expiry.isoformat()},
                 )
                 self.add_error("confirm_expiry", _("Review the contact date."))
+        return data
+
+
+class StandaloneTaskForm(TaskContactValidation, TaskScheduleForm):
+    """Validate an independent task without creating a visit or intervention."""
+
+    field_order = [
+        "customer_type",
+        "customer_name",
+        "document_type",
+        "document_number",
+        "phone",
+        "notes",
+        "next_contact",
+        "contact_time",
+    ]
+    customer_type = VisitDetails._meta.get_field("customer_type").formfield(
+        label=FIELD_LABELS["customer_type"]
+    )
+    customer_name = VisitDetails._meta.get_field("customer_name").formfield(
+        label=FIELD_LABELS["customer_name"]
+    )
+    document_type = VisitDetails._meta.get_field("document_type").formfield(
+        label=FIELD_LABELS["document_type"]
+    )
+    document_number = VisitDetails._meta.get_field("document_number").formfield(
+        label=FIELD_LABELS["document_number"]
+    )
+    phone = VisitDetails._meta.get_field("phone").formfield(label=FIELD_LABELS["phone"])
+    notes = VisitNotesField(
+        max_length=VISIT_NOTES_MAX_LENGTH,
+        label=FIELD_LABELS["notes"],
+        widget=forms.Textarea(attrs={"rows": 3, "data-character-limit": VISIT_NOTES_MAX_LENGTH}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "notes" in self.fields:
+            self.fields["notes"].widget.attrs.pop("maxlength", None)
+        if "document_type" in self.fields:
+            allowed = visible_document_types(self.hidden_visit_fields)
+            self.fields["document_type"].choices = [
+                (value, label)
+                for value, label in self.fields["document_type"].choices
+                if not value or value in allowed
+            ]
+
+    def clean(self):
+        data = super().clean()
+        self.clean_identifiers(data)
+        self.require_action(data)
         return data
 
 
