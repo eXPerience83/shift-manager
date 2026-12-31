@@ -9,7 +9,13 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
-from shift_manager.accounts.models import Location, Organization, User, VisitExportRestriction
+from shift_manager.accounts.models import (
+    Location,
+    LocationGrant,
+    Organization,
+    User,
+    VisitExportRestriction,
+)
 from shift_manager.accounts.permissions import grants_for
 from shift_manager.accounts.sessions import (
     VERIFIED,
@@ -27,7 +33,7 @@ def _current_user(request):
         .filter(pk=request.user.pk, is_active=True)
         .first()
     )
-    if user is None:
+    if user is None or user.assignment_revision != request.user.assignment_revision:
         raise PermissionDenied
     session = Session.objects.filter(
         session_key=request.session.session_key, expire_date__gt=timezone.now()
@@ -51,13 +57,15 @@ def _current_user(request):
 
 
 @transaction.atomic
-def report_scope(request, location_id, *, export=False):
+def report_scope(request, location_id, *, personal=False, export=False):
     """Compare the same authorization facts on both sides of report generation."""
     user = _current_user(request)
     store = Location.objects.select_for_update(no_key=True).get(pk=location_id)
     organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
     grants = tuple(grants_for(user).filter(location=store).order_by("pk").values_list("pk", "role"))
-    if not grants or (export and VisitExportRestriction.denies(organization.pk, store.pk, user.pk)):
+    if not grants or (personal and not any(role == LocationGrant.Role.AGENT for _, role in grants)):
+        raise PermissionDenied
+    if export and VisitExportRestriction.denies(organization.pk, store.pk, user.pk):
         raise PermissionDenied
     if not privacy_journal.current():
         raise PermissionDenied
@@ -76,6 +84,6 @@ def report_scope(request, location_id, *, export=False):
     )
 
 
-def require_same_report_scope(request, location_id, initial, *, export=False):
-    if report_scope(request, location_id, export=export) != initial:
+def require_same_report_scope(request, location_id, initial, *, personal=False, export=False):
+    if report_scope(request, location_id, personal=personal, export=export) != initial:
         raise PermissionDenied
