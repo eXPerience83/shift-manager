@@ -79,7 +79,7 @@
             {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
           </select>
           {% if show_arrival_name %}
-            <label for="arrival-name">{% translate "Arrival name (optional)" %}</label>
+            <label for="arrival-name">{% translate "Name (optional)" %}</label>
             <input id="arrival-name" name="customer_name" type="text" maxlength="160" data-queue-focus="arrival-name">
           {% endif %}
           <div class="actions">

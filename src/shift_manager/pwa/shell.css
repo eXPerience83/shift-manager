@@ -524,6 +524,17 @@ main {
   gap: 0.45rem;
   min-width: 0;
 }
+.queue-create:has(#arrival-name) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+}
+.queue-create label[for="arrival-name"] {
+  grid-column: 2;
+  grid-row: 1;
+}
+.queue-create .actions {
+  grid-column: 1 / -1;
+}
 .queue-create select,
 .queue-create input {
   min-width: 0;
