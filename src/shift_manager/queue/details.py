@@ -23,7 +23,7 @@ from django.views.decorators.http import require_http_methods
 from shift_manager.accounts.models import LocationGrant, Organization, User, VisitExportRestriction
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 from shift_manager.queue import privacy_journal
-from shift_manager.queue.field_policy import effective_hidden_fields
+from shift_manager.queue.field_policy import effective_hidden_fields, require_current_visit_policy
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
     PENDING_PERIODS,
@@ -548,7 +548,9 @@ def _my_visits(request, location_id, interaction_id):
                 )
             ),
         )
-        return render(request, "queue/my_visits.html", context, status=400 if invalid else 200)
+        response = render(request, "queue/my_visits.html", context, status=400 if invalid else 200)
+        require_current_visit_policy(organization)
+        return response
 
     origin, return_url = visit_return(store, hidden, request.GET)
     selected = get_object_or_404(interventions, pk=interaction_id)
@@ -623,4 +625,6 @@ def _my_visits(request, location_id, interaction_id):
         legacy_follow_up=legacy_follow_up,
         show_category="category" not in hidden,
     )
-    return render(request, "queue/my_visit.html", context, status=status)
+    response = render(request, "queue/my_visit.html", context, status=status)
+    require_current_visit_policy(organization)
+    return response

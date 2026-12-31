@@ -20,7 +20,7 @@ from django.views.decorators.http import require_http_methods
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.details import PrivateVisitReporter
-from shift_manager.queue.field_policy import effective_hidden_fields
+from shift_manager.queue.field_policy import effective_hidden_fields, require_current_visit_policy
 from shift_manager.queue.follow_up import CONTACT_DATE, pending_interventions
 from shift_manager.queue.models import Interaction
 from shift_manager.queue.search import filter_visits
@@ -143,9 +143,11 @@ def _weekly_agenda(request, location_id, team):
             searching=searching,
             search=search,
         )
-    return render(
+    response = render(
         request,
         "queue/agenda.html",
         context,
         status=400 if searching and not search.is_valid() else 200,
     )
+    require_current_visit_policy(organization)
+    return response

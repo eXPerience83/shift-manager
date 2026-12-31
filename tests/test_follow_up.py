@@ -1,10 +1,11 @@
 """Verify that reminders and actions use the same synthetic visit eligibility."""
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from django.db import DatabaseError
+from django.db import DatabaseError, connections
 from django.urls import reverse
 from django.views.debug import ExceptionReporter
 from test_visit_details import scenario as scenario
@@ -753,3 +754,61 @@ def test_pending_and_reports_keep_export_on_history_only(scenario, monkeypatch):
     history_response = client.get(history, secure=True)
     assert f'action="{export}"'.encode() in history_response.content
     assert b"Transferred interventions are excluded." in history_response.content
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["my-visits", "my-follow-up-agenda", "pending", "my-visit"])
+@pytest.mark.parametrize("change", ["notes", "retention"])
+def test_visit_reads_reject_results_after_policy_change(scenario, monkeypatch, route, change):
+    from shift_manager.queue import agenda, details
+
+    store, _, actor, _ = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    admin = sign_in(User.objects.create_user(username="synthetic-root", is_superuser=True))
+    client = sign_in(actor)
+    _, final = saved_follow_up(
+        store, actor, now - timedelta(days=40), follow_up=True, next_contact=now.date()
+    )
+    path = reverse("visit-fields", args=[store.organization_id])
+    detail = reverse("my-visit", args=[store.pk, final.pk])
+    if route == "my-visit":
+        url, request, data = detail, client.get, {}
+        marker = b"Confirm synthetic delivery"
+    else:
+        url = reverse("my-visits" if route == "pending" else route, args=[store.pk])
+        if route == "pending":
+            url += "?pending=1"
+        request, data = client.post, {"customer": "delivery"}
+        marker = detail.encode()
+    assert marker in request(url, data, secure=True).content
+
+    def change_policy():
+        try:
+            if change == "retention":
+                return admin.post(
+                    reverse("visit-retention", args=[store.organization_id]),
+                    {"visit_retention_months": "1"},
+                    secure=True,
+                ).status_code
+            visible = [name for name in details.FIELD_LABELS if name != "notes"]
+            return admin.post(path, {"visible": visible}, secure=True).status_code
+        finally:
+            connections.close_all()
+
+    view = agenda if route == "my-follow-up-agenda" else details
+    original = view.render
+
+    def before_render(*args, **kwargs):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(change_policy).result(timeout=10) == 302
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(view, "render", before_render)
+    actual = request(url, data, secure=True)
+    assert actual.status_code == 403
+    assert marker not in actual.content
+    assert b"delivery" not in actual.content
+    monkeypatch.setattr(view, "render", original)
+    after = request(url, data, secure=True)
+    assert after.status_code == 200 and marker not in after.content
