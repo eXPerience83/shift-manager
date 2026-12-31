@@ -1,5 +1,7 @@
 """Recheck the live authorization boundary before delivering a materialized report."""
 
+from datetime import timedelta
+from json import dumps
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY
@@ -7,12 +9,16 @@ from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.utils import timezone
-from django.utils.crypto import constant_time_compare
+from django.utils.crypto import constant_time_compare, salted_hmac
+from django.views.decorators.debug import sensitive_variables
 
+from shift_manager.accounts.factors import verify_factor
 from shift_manager.accounts.models import (
+    Factor,
     Location,
     LocationGrant,
     Organization,
+    ReportProof,
     User,
     VisitExportRestriction,
 )
@@ -87,3 +93,73 @@ def report_scope(request, location_id, *, personal=False, export=False):
 def require_same_report_scope(request, location_id, initial, *, personal=False, export=False):
     if report_scope(request, location_id, personal=personal, export=export) != initial:
         raise PermissionDenied
+
+
+def _proof_binding(request, location_id):
+    # Re-read the live grant set and factor, including restrictions of a device session.
+    store = Location.objects.select_for_update(no_key=True).get(pk=location_id)
+    user = _current_user(request)
+    organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
+    grants = tuple(grants_for(user).order_by("pk").values_list("pk", "location_id", "role"))
+    if not any(store_id == store.pk for _, store_id, _ in grants):
+        raise PermissionDenied
+    generation = Factor.objects.filter(user=user).values_list("generation", flat=True).first()
+    if generation is None or organization.report_mode == Organization.ReportMode.NONE:
+        raise PermissionDenied
+    session_digest = salted_hmac(
+        "queue.report-session", request.session.session_key, algorithm="sha256"
+    ).hexdigest()
+    scope = (
+        session_digest,
+        user.pk,
+        user.assignment_revision,
+        str(generation),
+        organization.pk,
+        organization.report_mode,
+        organization.report_minutes,
+        organization.report_revision,
+        grants,
+    )
+    digest = salted_hmac("queue.report-scope", dumps(scope), algorithm="sha256").hexdigest()
+    return organization, generation, session_digest, digest
+
+
+@sensitive_variables("code")
+def issue_report_proof(request, location_id, code):
+    # Finish the verifier transaction before attempting to persist a proof.
+    # A failed write must never return the one-use TOTP step to the caller.
+    with transaction.atomic():
+        initial = _proof_binding(request, location_id)
+    if verify_factor(request.user, code, recovery=False) != initial[1]:
+        return False
+    with transaction.atomic():
+        organization, generation, session_digest, digest = _proof_binding(request, location_id)
+        if initial[1:] != (generation, session_digest, digest):
+            raise PermissionDenied
+        now = timezone.now()
+        ReportProof.objects.update_or_create(
+            user=request.user,
+            organization=organization,
+            session_digest=session_digest,
+            defaults={
+                "issued_at": now,
+                "expires_at": now + timedelta(minutes=organization.report_minutes),
+                "scope_digest": digest,
+            },
+        )
+    return True
+
+
+@transaction.atomic
+def report_proof_valid(request, location_id):
+    organization, _, session_digest, digest = _proof_binding(request, location_id)
+    now = timezone.now()
+    return ReportProof.objects.filter(
+        user=request.user,
+        organization=organization,
+        session_digest=session_digest,
+        scope_digest=digest,
+        issued_at__lte=now,
+        issued_at__gt=now - timedelta(minutes=organization.report_minutes),
+        expires_at__gt=now,
+    ).exists()

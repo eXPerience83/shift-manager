@@ -259,6 +259,7 @@ def test_migration_rejects_conflicting_assignments_and_guards_revocation_rollbac
     executor = MigrationExecutor(connection)
     historical = executor.loader.project_state([old]).apps.get_model("accounts", "LocationGrant")
     duplicate = None
+    Organization.objects.update(report_mode=1)
     try:
         executor.migrate([old])
         duplicate = historical.objects.create(
@@ -283,6 +284,67 @@ def test_migration_rejects_conflicting_assignments_and_guards_revocation_rollbac
     finally:
         # The dependent queue migration can precede the refused accounts downgrade.
         MigrationExecutor(connection).migrate(executor.loader.graph.leaf_nodes())
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_policy_migration_preserves_existing_defaults_and_guards_downgrade():
+    previous = ("accounts", "0016_exclusive_commercial_grant")
+    current = ("accounts", "0017_report_verification")
+    executor = MigrationExecutor(connection)
+    try:
+        executor.migrate([previous])
+        old_apps = executor.loader.project_state([previous]).apps
+        old_organization = old_apps.get_model("accounts", "Organization").objects.create(
+            name="Existing synthetic organization"
+        )
+        MigrationExecutor(connection).migrate([current])
+        apps = MigrationExecutor(connection).loader.project_state([current]).apps
+        organizations = apps.get_model("accounts", "Organization").objects
+        proofs = apps.get_model("accounts", "ReportProof").objects
+        user = apps.get_model("accounts", "User").objects.create(username="synthetic-proof")
+        existing = organizations.get(pk=old_organization.pk)
+        fresh = organizations.create(name="New synthetic organization")
+        assert (existing.report_mode, existing.report_minutes, existing.report_revision) == (
+            1,
+            15,
+            0,
+        )
+        assert (fresh.report_mode, fresh.report_minutes, fresh.report_revision) == (3, 15, 0)
+
+        for field, invalid_values in (("report_mode", (0, 4)), ("report_minutes", (0, 31))):
+            for value in invalid_values:
+                with pytest.raises(IntegrityError), transaction.atomic():
+                    organizations.filter(pk=existing.pk).update(**{field: value})
+        for value in (1, 30):
+            organizations.filter(pk=existing.pk).update(report_minutes=value)
+            assert organizations.get(pk=existing.pk).report_minutes == value
+        organizations.filter(pk=existing.pk).update(report_minutes=15)
+
+        organizations.filter(pk=fresh.pk).update(report_mode=1)
+        for changes in ({"report_mode": 2}, {"report_minutes": 14}, {"report_revision": 1}):
+            organizations.filter(pk=existing.pk).update(**changes)
+            with pytest.raises(IrreversibleError, match="report authorization policy or proofs"):
+                MigrationExecutor(connection).migrate([previous])
+            organizations.filter(pk=existing.pk).update(
+                report_mode=1, report_minutes=15, report_revision=0
+            )
+        now = timezone.now()
+        proof = proofs.create(
+            organization_id=existing.pk,
+            user_id=user.pk,
+            session_digest="a" * 64,
+            scope_digest="b" * 64,
+            issued_at=now,
+            expires_at=now + timedelta(minutes=15),
+        )
+        with pytest.raises(IrreversibleError, match="report authorization policy or proofs"):
+            MigrationExecutor(connection).migrate([previous])
+        assert proofs.filter(pk=proof.pk).exists()
+        proof.delete()
+        MigrationExecutor(connection).migrate([previous])
+    finally:
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes())
 
 
 def test_in_flight_session_cannot_inherit_new_store(assignments, monkeypatch):
