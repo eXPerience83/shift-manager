@@ -112,7 +112,7 @@ N04 in #289 compares current Spanish singular messages and contexts with the com
 
 ### N01 · creation retries
 
-[#291](https://github.com/eXPerience83/shift-manager/pull/291) covers lost responses after commit, concurrent submissions and distinct forms with identical input. The [integration record](https://github.com/eXPerience83/shift-manager/issues/117#issuecomment-8230866947) includes scope, expiry, category changes, polling, session renewal, historical rows and rollback protection. The [independent review](https://github.com/eXPerience83/shift-manager/pull/291#issuecomment-8230784217) records the exact security and migration scope.
+[#291](https://github.com/eXPerience83/shift-manager/pull/291) covers lost responses after commit, concurrent submissions and distinct forms with identical input. The [integration record](https://github.com/eXPerience83/shift-manager/issues/117#issuecomment-8230866947) includes scope, expiry, category changes, polling, session renewal, historical rows and rollback protection. The [independent review](https://github.com/eXPerience83/shift-manager/pull/291#issuecomment-8230784217) records the exact security and migration scope. [#295](https://github.com/eXPerience83/shift-manager/pull/295#issuecomment-8238520171) tests a populated creation operation in both isolated restores. The original ticket remains in the queue. The authenticated view shows one waiting ticket after retry.
 
 ### C · product regression
 
