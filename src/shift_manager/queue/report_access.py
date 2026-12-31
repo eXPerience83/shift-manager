@@ -59,8 +59,8 @@ def _current_user(request):
 @transaction.atomic
 def report_scope(request, location_id, *, personal=False, export=False):
     """Compare the same authorization facts on both sides of report generation."""
-    user = _current_user(request)
     store = Location.objects.select_for_update(no_key=True).get(pk=location_id)
+    user = _current_user(request)
     organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
     grants = tuple(grants_for(user).filter(location=store).order_by("pk").values_list("pk", "role"))
     if not grants or (personal and not any(role == LocationGrant.Role.AGENT for _, role in grants)):
