@@ -2314,6 +2314,17 @@ async function verifyFollowUpNavigation(page, queueUrl) {
   assert.notEqual(await date.inputValue(), selectedDay);
   await page.locator(".agenda-days button").first().click();
   await verifyFilter();
+  const otherDay = await date.inputValue();
+  await date.fill(selectedDay);
+  await page.getByRole("button", { name: "Search visits" }).click();
+  await ticket.waitFor();
+  assert.equal(await date.inputValue(), selectedDay);
+  await verifyFilter();
+  await date.fill(otherDay);
+  await page.locator(".agenda-date button").click();
+  await page.getByText("No follow-ups scheduled for this day.").waitFor();
+  assert.equal(await date.inputValue(), otherDay);
+  await verifyFilter();
   await date.fill(selectedDay);
   await page.locator(".agenda-date button").click();
   await ticket.waitFor();

@@ -369,6 +369,10 @@ def test_personal_agenda_search_pages_use_post_and_keep_safe_day(scenario, monke
     first = client.post(url, payload, secure=True)
     assert first.context["contacts"].paginator.count == 26
     assert b'form="visit-search" name="page" value="2"' in first.content
+    assert (
+        f'type="submit" formaction="{first.context["base_url"]}">Search visits</button>'.encode()
+        in first.content
+    )
     second = client.post(url, payload | {"page": 2}, secure=True)
     assert list(second.context["contacts"]) == [(final.pk, final.entry.number)]
     assert b'origin=agenda&amp;day=2028-02-29"' in second.content

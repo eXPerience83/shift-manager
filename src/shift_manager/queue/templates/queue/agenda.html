@@ -9,7 +9,7 @@
 </header>
 
 <div class="agenda-layout">
-{% if searching %}{% include 'queue/visit_search.html' %}{% endif %}
+{% if searching %}{% include 'queue/visit_search.html' with search_target=base_url %}{% endif %}
 <section class="panel stack agenda-week" aria-labelledby="week-heading">
   <h2 id="week-heading">{% blocktranslate with count=total %}Pending this week: {{ count }}{% endblocktranslate %}</h2>
   <p>{{ days.0.0|date:"j M Y" }} – {{ days|last|first|date:"j M Y" }}</p>
