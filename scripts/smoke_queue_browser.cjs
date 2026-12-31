@@ -1618,6 +1618,7 @@ async function verifyQueuePriority(page, queueUrl) {
   const primary = page.locator(".queue-overview .primary");
   const category = page.getByLabel("Category", { exact: true });
   const create = button("Create ticket");
+  const arrival = page.locator("#arrival-name");
   const callNext = button("Call next");
   const walkIn = button("Serve walk-in");
   const resume = page.getByRole("link", { name: /^Resume ticket / });
@@ -1645,7 +1646,7 @@ async function verifyQueuePriority(page, queueUrl) {
   await primary.and(create).waitFor();
   assert.equal(await category.inputValue(), "");
   assert.equal(await callNext.count(), 0);
-  await checkLayout(360, 800, [category, create, walkIn]);
+  await checkLayout(360, 800, [category, arrival, create, walkIn]);
   const longCategory = category
     .locator("option")
     .filter({ hasText: /extended category description/ });
@@ -1694,7 +1695,7 @@ async function verifyQueuePriority(page, queueUrl) {
     [1024, 768],
     [1440, 900],
   ]) {
-    await checkLayout(width, height, [callNext, category, create, walkIn]);
+    await checkLayout(width, height, [callNext, category, arrival, create, walkIn]);
   }
 
   smokeStage = "B02 ordinary fragment polling";
