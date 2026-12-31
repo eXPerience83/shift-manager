@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.views.debug import ExceptionReporter
 from queue_support import enqueue_synthetic, start_synthetic
 from test_follow_up import saved_follow_up
+from test_visit_details import sign_in
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
@@ -56,11 +57,19 @@ def test_unassigned_inbox_is_store_scoped_and_exposes_only_ticket_numbers(local_
     inbox = reverse("unassigned-follow-ups", args=[store.pk])
     roster = reverse("manage-staff", args=[store.pk])
     assert inbox in client.get(roster, secure=True).text
+    agent_client = sign_in(agent)
+    assert agent_client.get(inbox, secure=True).status_code == 403
+    coordinator = User.objects.create_user(username="synthetic-coordinator")
+    LocationGrant.objects.create(
+        location=store, user=coordinator, role=LocationGrant.Role.COORDINATOR
+    )
+    assert sign_in(coordinator).get(inbox, secure=True).status_code == 403
     assert list(client.get(inbox, secure=True).context["page"]) == []
     assert (
         client.post(reverse("revoke-agent", args=[store.pk, grant.pk]), secure=True).status_code
         == 302
     )
+    assert agent_client.get(inbox, secure=True).status_code == 403
     response = client.get(inbox, secure=True, headers={"Accept-Language": "es"})
     assert response.status_code == 200 and "no-store" in response.headers["Cache-Control"]
     assert "Seguimientos sin asignar" in response.text
@@ -81,7 +90,12 @@ def test_unassigned_inbox_is_store_scoped_and_exposes_only_ticket_numbers(local_
 
 
 @pytest.mark.django_db
-def test_unassigned_inbox_rechecks_grant_before_delivery(local_admin, monkeypatch):
+@pytest.mark.parametrize(
+    ("change", "expected"), [("grant", 403), ("policy", 403), ("journal", 503)]
+)
+def test_unassigned_inbox_rechecks_access_before_delivery(
+    local_admin, monkeypatch, change, expected
+):
     from shift_manager.queue import agenda
 
     client, manager = local_admin
@@ -90,16 +104,28 @@ def test_unassigned_inbox_rechecks_grant_before_delivery(local_admin, monkeypatc
     grant = LocationGrant.objects.create(
         location=store, user=manager, role=LocationGrant.Role.LOCATION_ADMIN
     )
+    agent = User.objects.create_user(username="synthetic-withdrawn")
+    saved_follow_up(store, agent, timezone.now(), follow_up=True)
     inbox = reverse("unassigned-follow-ups", args=[store.pk])
     original = agenda.render
 
-    def revoke_before_response(*args, **kwargs):
+    def change_before_response(*args, **kwargs):
         response = original(*args, **kwargs)
-        grant.delete()
+        assert list(args[2]["page"]) == [1]
+        if change == "grant":
+            grant.delete()
+        elif change == "policy":
+            Organization.objects.filter(pk=organization.pk).update(
+                hidden_visit_fields=["follow_up"]
+            )
+        else:
+            monkeypatch.setattr(agenda.privacy_journal, "current", lambda: False)
         return response
 
-    monkeypatch.setattr(agenda, "render", revoke_before_response)
-    assert client.get(inbox, secure=True).status_code == 403
+    monkeypatch.setattr(agenda, "render", change_before_response)
+    response = client.get(inbox, secure=True)
+    assert response.status_code == expected
+    assert b"Ticket 1" not in response.content
 
 
 @pytest.mark.django_db

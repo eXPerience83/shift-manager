@@ -52,6 +52,8 @@ def unassigned_follow_ups(request, location_id):
     page = Paginator(numbers, 25).get_page(request.GET.get("page"))
     response = render(request, "queue/unassigned_follow_ups.html", {"store": store, "page": page})
     require_current_visit_policy(organization)
+    if not privacy_journal.current():
+        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
     if not locations_for(request.user, roles=roles).filter(pk=store.pk).exists():
         raise PermissionDenied
     return response
