@@ -175,6 +175,41 @@ async function assertOfflineQueue(page, queueUrl) {
   assert.equal(await page.locator("form").count(), 0);
 }
 
+async function freshTotp(username, seed) {
+  // Start near the beginning of a TOTP period to leave time for submission.
+  const age = Math.floor(Date.now() / 1000) % 30;
+  const currentStep = Math.floor(Date.now() / 30_000);
+  if (age >= 20 || lastTotpStep.get(username) === currentStep) {
+    await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
+  }
+  const step = Math.floor(Date.now() / 30_000);
+  const code = execFileSync(
+    process.env.SHIFT_SMOKE_PYTHON || ".venv/bin/python",
+    ["-c", "import sys, pyotp; print(pyotp.TOTP(sys.stdin.read().strip()).now())"],
+    { input: seed, encoding: "utf8" },
+  ).trim();
+  lastTotpStep.set(username, step);
+  return code;
+}
+
+async function verifyReportAccess(page, queueUrl, response) {
+  const origin = new URL(queueUrl).origin;
+  const target = new URL(response.url());
+  assert.equal(target.origin, origin);
+  assert.equal(response.status(), 403);
+  await assertCredentialOrigin(page, origin, target.pathname);
+  const reportsUrl = new URL("reports/", queueUrl);
+  const verificationUrl = new URL("verify/", reportsUrl);
+  assert.equal(
+    await page.locator("main form").evaluate((form) => form.action),
+    verificationUrl.href,
+  );
+  const code = await freshTotp(required("SHIFT_SMOKE_USERNAME"), required("SHIFT_SMOKE_TOTP_SEED"));
+  await page.getByLabel(/^Code:?$/).fill(code);
+  await page.locator("main form").evaluate((form) => form.requestSubmit());
+  await page.waitForURL(reportsUrl.href);
+}
+
 async function signIn(page, origin, { username, password, seed, recovery }) {
   smokeStage = "authentication: load sign-in page";
   await page.goto(new URL("/sign-in/", origin).href);
@@ -191,19 +226,7 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
     await page.getByRole("checkbox", { name: /^Use a recovery code/ }).check();
   } else {
     smokeStage = "authentication: generate synthetic MFA code";
-    // Start near the beginning of a TOTP period to leave time for submission.
-    const age = Math.floor(Date.now() / 1000) % 30;
-    const currentStep = Math.floor(Date.now() / 30_000);
-    if (age >= 20 || lastTotpStep.get(username) === currentStep) {
-      await new Promise((resolve) => setTimeout(resolve, (31 - age) * 1000));
-    }
-    const step = Math.floor(Date.now() / 30_000);
-    code = execFileSync(
-      process.env.SHIFT_SMOKE_PYTHON || ".venv/bin/python",
-      ["-c", "import sys, pyotp; print(pyotp.TOTP(sys.stdin.read().strip()).now())"],
-      { input: seed, encoding: "utf8" },
-    ).trim();
-    lastTotpStep.set(username, step);
+    code = await freshTotp(username, seed);
   }
   smokeStage = "authentication: submit MFA challenge";
   await page.getByLabel(/^Code:?$/).fill(code);
@@ -2262,6 +2285,8 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
     const ticket = (await page.locator(".active-turn").textContent()).trim();
     const historyUrl = new URL("visits/", queueUrl).href;
     const history = await context.newPage();
+    const historyChallenge = await history.goto(historyUrl);
+    await verifyReportAccess(history, queueUrl, historyChallenge);
     await history.goto(historyUrl);
     const completed = history.getByRole("link", { name: ticket, exact: true });
     assert.equal(await completed.count(), 0);
@@ -2560,7 +2585,12 @@ async function verifyFollowUpNavigation(page, queueUrl) {
   assert.match(page.url(), /day=\d{4}-\d{2}-\d{2}&page=1$/);
 
   smokeStage = "B04 Reports to History with personal export";
+  const reportsUrl = new URL("reports/", queueUrl);
+  const challenge = page.waitForResponse(
+    (response) => response.url() === reportsUrl.href && response.request().method() === "GET",
+  );
   await navigation.getByRole("link", { name: "Reports" }).click();
+  await verifyReportAccess(page, queueUrl, await challenge);
   await page.getByRole("link", { name: "History" }).click();
   await page.getByRole("heading", { name: "Export my closed visits" }).waitFor();
   await page.goto(queueUrl);

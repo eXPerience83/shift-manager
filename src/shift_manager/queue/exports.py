@@ -28,7 +28,11 @@ from shift_manager.queue.details import FIELD_LABELS, ExportDateForm, PrivateVis
 from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import closure_expired_through
 from shift_manager.queue.models import Interaction, VisitDetails
-from shift_manager.queue.report_access import report_scope, require_same_report_scope
+from shift_manager.queue.report_access import (
+    report_scope,
+    require_same_report_scope,
+    with_report_challenge,
+)
 from shift_manager.queue.reports import local_day_interventions
 from shift_manager.queue.service import _location
 
@@ -146,6 +150,7 @@ def _spreadsheet_text(value):
 @never_cache
 @require_POST
 @login_required
+@with_report_challenge
 def export_my_visits(request, location_id):
     request.exception_reporter_filter = PrivateVisitReporter()
     initial, response = _export_my_visits(request, location_id)

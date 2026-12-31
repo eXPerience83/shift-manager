@@ -1,16 +1,24 @@
 """Recheck the live authorization boundary before delivering a materialized report."""
 
 from datetime import timedelta
+from functools import wraps
 from json import dumps
 from zoneinfo import ZoneInfo
 
+from django import forms
 from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY
+from django.contrib.auth.decorators import login_required
 from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
-from django.views.decorators.debug import sensitive_variables
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+from django.views.decorators.http import require_POST
 
 from shift_manager.accounts.factors import verify_factor
 from shift_manager.accounts.models import (
@@ -31,6 +39,64 @@ from shift_manager.accounts.sessions import (
 )
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.models import VisitPrivacyCheckpoint
+from shift_manager.queue.service import QUEUE_READ_ROLES, _location
+
+
+class ReportVerificationRequired(PermissionDenied):
+    def __init__(self, *, enrolled):
+        self.enrolled = enrolled
+
+
+class ReportCodeForm(forms.Form):
+    code = forms.RegexField(
+        r"^[0-9]{6}$",
+        label=gettext_lazy("Code"),
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "one-time-code", "inputmode": "numeric", "maxlength": 6}
+        ),
+    )
+
+
+def with_report_challenge(view):
+    @wraps(view)
+    def checked(request, location_id, *args, **kwargs):
+        try:
+            return view(request, location_id, *args, **kwargs)
+        except ReportVerificationRequired as required:
+            # Drop filters and submitted data. Never replay a search, edit or download.
+            return render(
+                request,
+                "queue/report_verification.html",
+                {
+                    "location_id": location_id,
+                    "form": ReportCodeForm() if required.enrolled else None,
+                },
+                status=403,
+            )
+
+    return checked
+
+
+@sensitive_post_parameters()
+@never_cache
+@require_POST
+@login_required
+def verify_report(request, location_id):
+    _location(request.user, location_id, roles=QUEUE_READ_ROLES)
+    form = ReportCodeForm(request.POST)
+    if form.is_valid():
+        try:
+            if issue_report_proof(request, location_id, form.cleaned_data["code"]):
+                return redirect("daily-report", location_id=location_id)
+        except ReportVerificationRequired as error:
+            raise PermissionDenied from error
+        form.add_error(None, _("The code could not be verified."))
+    return render(
+        request,
+        "queue/report_verification.html",
+        {"location_id": location_id, "form": form},
+        status=400,
+    )
 
 
 def _current_user(request):
@@ -78,7 +144,18 @@ def report_scope(request, location_id, *, personal=False, export=False):
     journal = (
         VisitPrivacyCheckpoint.objects.filter(pk=1).values_list("journal_id", "revision").first()
     )
+    proof = None
+    if organization.report_mode == Organization.ReportMode.ALL or (
+        export and organization.report_mode == Organization.ReportMode.FILES
+    ):
+        proof = _current_report_proof(request, user, store, organization)
+        if proof is None:
+            raise ReportVerificationRequired(enrolled=True)
     return (
+        organization.report_revision,
+        organization.report_mode,
+        organization.report_minutes,
+        proof,
         user.assignment_revision,
         grants,
         store.organization_id,
@@ -100,12 +177,18 @@ def _proof_binding(request, location_id):
     store = Location.objects.select_for_update(no_key=True).get(pk=location_id)
     user = _current_user(request)
     organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
+    return _binding(request, user, store, organization)
+
+
+def _binding(request, user, store, organization):
     grants = tuple(grants_for(user).order_by("pk").values_list("pk", "location_id", "role"))
     if not any(store_id == store.pk for _, store_id, _ in grants):
         raise PermissionDenied
     generation = Factor.objects.filter(user=user).values_list("generation", flat=True).first()
-    if generation is None or organization.report_mode == Organization.ReportMode.NONE:
+    if organization.report_mode == Organization.ReportMode.NONE:
         raise PermissionDenied
+    if generation is None:
+        raise ReportVerificationRequired(enrolled=False)
     session_digest = salted_hmac(
         "queue.report-session", request.session.session_key, algorithm="sha256"
     ).hexdigest()
@@ -150,16 +233,19 @@ def issue_report_proof(request, location_id, code):
     return True
 
 
-@transaction.atomic
-def report_proof_valid(request, location_id):
-    organization, _, session_digest, digest = _proof_binding(request, location_id)
+def _current_report_proof(request, user, store, organization):
+    _, _, session_digest, digest = _binding(request, user, store, organization)
     now = timezone.now()
-    return ReportProof.objects.filter(
-        user=request.user,
-        organization=organization,
-        session_digest=session_digest,
-        scope_digest=digest,
-        issued_at__lte=now,
-        issued_at__gt=now - timedelta(minutes=organization.report_minutes),
-        expires_at__gt=now,
-    ).exists()
+    return (
+        ReportProof.objects.filter(
+            user=user,
+            organization=organization,
+            session_digest=session_digest,
+            scope_digest=digest,
+            issued_at__lte=now,
+            issued_at__gt=now - timedelta(minutes=organization.report_minutes),
+            expires_at__gt=now,
+        )
+        .values_list("issued_at", "expires_at")
+        .first()
+    )

@@ -49,7 +49,11 @@ from shift_manager.queue.models import (
     VisitDetails,
     validate_carrier_snapshot,
 )
-from shift_manager.queue.report_access import report_scope, require_same_report_scope
+from shift_manager.queue.report_access import (
+    report_scope,
+    require_same_report_scope,
+    with_report_challenge,
+)
 from shift_manager.queue.search import filter_visits
 from shift_manager.queue.service import (
     QueueConflict,
@@ -465,6 +469,7 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 @login_required
+@with_report_challenge
 def my_visits(request, location_id, interaction_id=None, *, task_only=False):
     request.exception_reporter_filter = PrivateVisitReporter()
     try:

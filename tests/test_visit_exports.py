@@ -26,7 +26,7 @@ from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails
 @pytest.mark.django_db
 def test_export_scopes_restrictions_and_reviewed_consultation(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    parent = Organization.objects.create(name="Synthetic A")
+    parent = Organization.objects.create(name="Synthetic A", report_mode=1)
     other = Organization.objects.create(name="Synthetic B")
     first = Location.objects.create(organization=parent, name="Synthetic North")
     second = Location.objects.create(organization=parent, name="Synthetic South")
@@ -149,7 +149,7 @@ def test_export_scopes_restrictions_and_reviewed_consultation(settings):
 )
 def test_operational_grants_do_not_authorize_personal_search_detail_or_export(settings, role):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    parent = Organization.objects.create(name="Synthetic")
+    parent = Organization.objects.create(name="Synthetic", report_mode=1)
     store = Location.objects.create(organization=parent, name="Synthetic North")
     reviewer = User.objects.create_user(username="synthetic-reviewer")
     actor = User.objects.create_user(username="synthetic-agent")
@@ -186,7 +186,7 @@ def test_operational_grants_do_not_authorize_personal_search_detail_or_export(se
 def test_export_discards_response_and_attachment_after_grant_change(settings, monkeypatch):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     store = Location.objects.create(
-        organization=Organization.objects.create(name="Synthetic"), name="North"
+        organization=Organization.objects.create(name="Synthetic", report_mode=1), name="North"
     )
     actor = User.objects.create_user(username="synthetic-commercial")
     grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
@@ -217,7 +217,7 @@ def test_export_discards_response_and_attachment_after_grant_change(settings, mo
 def test_postgresql_serializes_export_and_new_store_restriction(settings, monkeypatch):
     assert connection.vendor == "postgresql"
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    parent = Organization.objects.create(name="Synthetic A")
+    parent = Organization.objects.create(name="Synthetic A", report_mode=1)
     store = Location.objects.create(organization=parent, name="Synthetic North")
     actor = User.objects.create_user(username="synthetic-commercial")
     root = User.objects.create_user(username="synthetic-root", is_superuser=True)
