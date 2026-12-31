@@ -26,7 +26,7 @@ from shift_manager.accounts.models import (
 )
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.queue import coordination
-from shift_manager.queue.coordination import _location_summary
+from shift_manager.queue.coordination import _historical_closures, _location_summary
 from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails
 from shift_manager.queue.report_access import (
     ReportVerificationRequired,
@@ -236,7 +236,15 @@ def test_territory_totals_require_both_boundaries_and_keep_direct_overlap(count)
         assert len(queries) == 1
         return {row["pk"]: row for row in rows}
 
+    def history():
+        scope = coordination_locations(actor, org)
+        with CaptureQueriesContext(connection) as queries:
+            groups = list(_historical_closures(scope, instant.date(), instant.date()))
+        assert len(queries) == 1
+        return {(row["known"], row["territory"]): row["closed"] for row in groups}
+
     rows = totals()
+    assert history() == {(True, territory.pk): 1}
     assert set(rows) == {s.pk for s in allocated}
     assert rows[first.pk]["closed"] == 1 and rows[first.pk]["waiting"] == 0
     assert "Synthetic hidden sentinel" not in repr(rows)
@@ -244,11 +252,20 @@ def test_territory_totals_require_both_boundaries_and_keep_direct_overlap(count)
     rows = totals()
     assert len(rows) == count
     assert rows[first.pk]["closed"] == 4 and rows[first.pk]["waiting"] == 1
+    assert history() == {(False, None): 2, (True, territory.pk): 2}
+    unassigned_event = TerritoryEvent.objects.create(
+        organization=org, actor=admin, location=first, previous=territory, action="move"
+    )
+    TerritoryEvent.objects.filter(pk=unassigned_event.pk).update(at=instant + timedelta(seconds=2))
+    first.territory = None
+    first.save(update_fields=["territory"])
+    assert history() == {(False, None): 2, (True, territory.pk): 1, (True, None): 1}
     TerritoryGrant.objects.filter(user=actor).delete()
     assert list(totals()) == [first.pk]
     assert totals()[first.pk]["closed"] == 4
     LocationGrant.objects.filter(user=actor, location=first).delete()
     assert not totals()
+    assert not history()
 
 
 @pytest.mark.django_db(transaction=True)
