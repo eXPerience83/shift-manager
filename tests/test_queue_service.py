@@ -765,6 +765,92 @@ def test_independent_transfers_share_the_same_organization_policy_lock(stores, s
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("action", ["claim", "restore", "absence", "cancel"])
+def test_midnight_is_rechecked_after_waiting_for_store_lock(stores, monkeypatch, action):
+    from shift_manager.queue import service
+
+    store, _, _ = stores
+    actor = staff("synthetic-worker", store)
+    before = datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
+    now = before
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    ticket = enqueue_synthetic(actor, store.pk)
+    QueueEntry.objects.filter(pk=ticket.pk).update(arrived_at=before)
+    if action == "restore":
+        change_queue_disposition(
+            actor, store.pk, entry_id=ticket.pk, action=QueueEvent.Action.ABSENT
+        )
+    attempted = Event()
+    original = service._location
+
+    def before_lock(*args, **kwargs):
+        attempted.set()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(service, "_location", before_lock)
+
+    def try_action():
+        close_old_connections()
+        try:
+            with pytest.raises(QueueConflict):
+                if action == "claim":
+                    start_service(actor, store.pk, entry_id=ticket.pk)
+                else:
+                    change_queue_disposition(
+                        actor,
+                        store.pk,
+                        entry_id=ticket.pk,
+                        action={
+                            "restore": QueueEvent.Action.RESTORE,
+                            "absence": QueueEvent.Action.ABSENT,
+                            "cancel": QueueEvent.Action.CANCEL,
+                        }[action],
+                    )
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            Location.objects.select_for_update(no_key=True).get(pk=store.pk)
+            pending = pool.submit(try_action)
+            assert attempted.wait(timeout=10)
+            now = before + timedelta(seconds=1)
+        pending.result(timeout=10)
+    assert not ticket.interactions.exists()
+    assert ticket.events.count() == int(action == "restore")
+    assert expire_unserved_batch(store.pk) == 1
+    assert expire_unserved_batch(store.pk) == 0
+
+
+@pytest.mark.django_db
+def test_unserved_cleanup_batches_do_not_consume_current_day_or_rewrite_operations(stores):
+    store, _, _ = stores
+    actor = staff("synthetic-worker", store)
+    expired_at = timezone.now() - timedelta(days=2)
+    entries = QueueEntry.objects.bulk_create(
+        QueueEntry(
+            location=store,
+            number=number,
+            created_by=actor,
+            arrived_at=expired_at,
+            creation_id=uuid4(),
+            creation_request="enqueue:1",
+        )
+        for number in range(1, 202)
+    )
+    current = enqueue_synthetic(actor, store.pk)
+    assert expire_unserved_batch(store.pk) == 200
+    assert expire_unserved_batch(store.pk) == 1
+    assert expire_unserved_batch(store.pk) == 0
+    assert list(entries_for(actor, store.pk)) == [current]
+    assert set(
+        QueueEntry.objects.filter(inactive_reason=QueueEntry.InactiveReason.EXPIRED).values_list(
+            "creation_id", flat=True
+        )
+    ) == {entry.creation_id for entry in entries}
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("competitor", ["completion", "recipient_revocation", "sender_revocation"])
 def test_postgresql_serializes_transfer_against_closure_and_revocation(
     stores, competitor, settings
