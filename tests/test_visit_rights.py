@@ -35,7 +35,7 @@ journal = _journal_fixture
 
 
 def records():
-    organization = Organization.objects.create(name="Synthetic organization")
+    organization = Organization.objects.create(name="Synthetic organization", report_mode=1)
     store = Location.objects.create(organization=organization, name="Synthetic store")
     agent = User.objects.create_user(username="synthetic-commercial")
     return organization, store, agent

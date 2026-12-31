@@ -28,7 +28,11 @@ from shift_manager.accounts.models import (
 )
 from shift_manager.accounts.sessions import VERIFIED, session_limits, session_time
 from shift_manager.accounts.trusted_devices import DEVICE_COOKIE
-from shift_manager.queue.report_access import issue_report_proof, report_proof_valid
+from shift_manager.queue.report_access import (
+    ReportVerificationRequired,
+    issue_report_proof,
+    report_scope,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -353,6 +357,14 @@ def test_trusted_request_does_not_inherit_grants_added_after_session_check(
     assert b"Completed visits" not in report.content
 
 
+def report_proof_valid(request, location_id):
+    try:
+        report_scope(request, location_id)
+    except ReportVerificationRequired:
+        return False
+    return True
+
+
 @pytest.mark.django_db(transaction=True)
 def test_report_proof_requires_a_new_factor_step_and_has_fixed_lifetime(device_agent, monkeypatch):
     user, credential, store, seed, recovery = device_agent
@@ -434,3 +446,116 @@ def test_report_proof_does_not_survive_scope_changes(device_agent, monkeypatch, 
         LocationGrant.objects.filter(location=store, user=user).delete()
         LocationGrant.objects.create(location=store, user=user, role=LocationGrant.Role.AGENT)
         assert not report_proof_valid(request, store.pk)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("mode", [1, 2, 3])
+def test_report_modes_gate_direct_routes_without_stopping_work(device_agent, monkeypatch, mode):
+    user, credential, store, seed, recovery = device_agent
+    Organization.objects.filter(pk=store.organization_id).update(report_mode=mode)
+    client = Client()
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert verify_totp(client, seed, remember=True).url == reverse("home")
+    daily = reverse("daily-report", args=[store.pk])
+    history = reverse("my-visits", args=[store.pk])
+    download = reverse("export-my-visits", args=[store.pk])
+    verification = reverse("verify-report", args=[store.pk])
+    day = {"day": now.date().isoformat()}
+    assert client.get(reverse("location-queue", args=[store.pk]), secure=True).status_code == 200
+    assert client.get(history + "?pending=1", secure=True).status_code == 200
+    assert (
+        client.get(reverse("my-follow-up-agenda", args=[store.pk]), secure=True).status_code == 200
+    )
+
+    before = 403 if mode == 3 else 200
+    assert client.get(daily, secure=True).status_code == before
+    assert client.head(history, secure=True).status_code == before
+    search = client.post(history, {"customer": "Synthetic term"}, secure=True)
+    assert search.status_code == before
+    if mode == 3:
+        assert b"Synthetic term" not in search.content
+        assert verification.encode() in search.content
+        detail = reverse("my-visit", args=[store.pk, 999])
+        assert client.get(detail + "?pending=1", secure=True).status_code == 403
+        assert client.post(detail, {"pending": "1"}, secure=True).status_code == 403
+    response = client.post(download, day, secure=True)
+    if mode == 1:
+        assert response.status_code == 200
+        assert client.post(verification, {"code": "000000"}, secure=True).status_code == 403
+        return
+    assert response.status_code == 403
+    assert "Content-Disposition" not in response
+    assert "no-store" in response["Cache-Control"]
+    assert client.get(verification, secure=True).status_code == 405
+    assert client.post(verification, {"code": recovery[0]}, secure=True).status_code == 400
+    assert (
+        client.post(verification, {"code": pyotp.TOTP(seed).at(now)}, secure=True).status_code
+        == 400
+    )
+    now += timedelta(seconds=30)
+    assert (
+        client.post(
+            verification, {"code": pyotp.TOTP(seed).at(now), "next": "/untrusted/"}, secure=True
+        ).url
+        == daily
+    )
+    assert client.post(download, day, secure=True).status_code == 200
+    assert client.get(history, secure=True).status_code == 200
+    assert client.get(daily, secure=True).status_code == 200
+    assert ReportProof.objects.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("target", ["daily-report", "my-visits", "export-my-visits"])
+def test_expiry_during_report_generation_discards_result(device_agent, monkeypatch, target):
+    user, credential, store, seed, recovery = device_agent
+    Organization.objects.filter(pk=store.organization_id).update(report_minutes=1)
+    client = Client()
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert client.post(
+        reverse("factor"), {"code": recovery[0], "recovery": "on"}, secure=True
+    ).url == reverse("home")
+    assert (
+        client.post(
+            reverse("verify-report", args=[store.pk]),
+            {"code": pyotp.TOTP(seed).at(now)},
+            secure=True,
+        ).status_code
+        == 302
+    )
+    from shift_manager.queue import report_access
+
+    original = report_access.report_scope
+
+    def check_after_expiry(*args, **kwargs):
+        nonlocal now
+        now += timedelta(minutes=1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(report_access, "report_scope", check_after_expiry)
+    url = reverse(target, args=[store.pk])
+    if target == "export-my-visits":
+        response = client.post(url, {"day": now.date().isoformat()}, secure=True)
+    else:
+        response = client.get(url, secure=True)
+    assert response.status_code == 403
+    assert "Content-Disposition" not in response
+    assert b"Completed visits" not in response.content
+    assert b"Verify access to reports" in response.content
+
+
+def test_unenrolled_login_cannot_invoke_report_step_up_directly(agent):
+    user, credential, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("home")
+    response = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert response.status_code == 403
+    assert b"Contact your administrator" in response.content
+    url = reverse("verify-report", args=[store.pk])
+    assert client.post(url, {"code": "000000"}, secure=True).status_code == 403
+    assert not ReportProof.objects.exists()

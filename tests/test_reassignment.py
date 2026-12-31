@@ -34,11 +34,14 @@ ROLE = LocationGrant.Role
 @pytest.fixture
 def assignments(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    organization = Organization.objects.create(name="Synthetic", agent_trusted_device_days=1)
+    organization = Organization.objects.create(
+        name="Synthetic", agent_trusted_device_days=1, report_mode=1
+    )
     source = Location.objects.create(organization=organization, name="Source")
     target = Location.objects.create(organization=organization, name="Target")
     outside = Location.objects.create(
-        organization=Organization.objects.create(name="Synthetic outside"), name="Target"
+        organization=Organization.objects.create(name="Synthetic outside", report_mode=1),
+        name="Target",
     )
     agent = User.objects.create_user(
         username="synthetic-commercial", password=secrets.token_urlsafe(24)

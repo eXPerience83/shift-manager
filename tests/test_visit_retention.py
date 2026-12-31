@@ -86,7 +86,7 @@ def test_expiry_calendar():
 @pytest.mark.django_db
 def test_retention_settings_require_superadmin_recent_mfa(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    organization = Organization.objects.create(name="Synthetic")
+    organization = Organization.objects.create(name="Synthetic", report_mode=1)
     root = User.objects.create_user(username="synthetic-root", is_superuser=True)
     manager = User.objects.create_user(username="synthetic-manager")
     store = Location.objects.create(organization=organization, name="Synthetic store")
@@ -112,7 +112,9 @@ def test_retention_settings_require_superadmin_recent_mfa(settings):
 
 @pytest.mark.django_db
 def test_preview_then_apply_uses_definitive_local_closure_and_rechecks_policy(journal):
-    organization = Organization.objects.create(name="Synthetic", visit_retention_months=1)
+    organization = Organization.objects.create(
+        name="Synthetic", visit_retention_months=1, report_mode=1
+    )
     other = Organization.objects.create(name="Other synthetic")
     madrid = Location.objects.create(
         organization=organization, name="Madrid", timezone_name="Europe/Madrid"
@@ -169,7 +171,7 @@ def test_preview_then_apply_uses_definitive_local_closure_and_rechecks_policy(jo
 @pytest.mark.django_db
 def test_rights_and_replay_hide_stale_data_from_all_ordinary_routes(settings, journal):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    organization = Organization.objects.create(name="Synthetic")
+    organization = Organization.objects.create(name="Synthetic", report_mode=1)
     outside = Organization.objects.create(name="Different synthetic")
     store = Location.objects.create(organization=organization, name="Synthetic store")
     agent = User.objects.create_user(username="synthetic-agent")
@@ -257,7 +259,7 @@ def test_downgrade_preserves_privacy_checkpoint_and_prevents_old_runtime_access(
 
 @pytest.mark.django_db
 def test_failed_database_write_requires_replay_of_durable_erasure(journal, monkeypatch):
-    organization = Organization.objects.create(name="Synthetic")
+    organization = Organization.objects.create(name="Synthetic", report_mode=1)
     store = Location.objects.create(organization=organization, name="Synthetic store")
     agent = User.objects.create_user(username="synthetic-agent")
     entry, _ = saved_visit(store, agent, timezone.now(), notes="Fictional interrupted operation")
@@ -287,7 +289,7 @@ def test_restore_before_closure_keeps_hold_and_allows_empty_completion(
     settings, journal, action, state
 ):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    organization = Organization.objects.create(name="Synthetic")
+    organization = Organization.objects.create(name="Synthetic", report_mode=1)
     store = Location.objects.create(organization=organization, name="Synthetic store")
     agent = User.objects.create_user(username="synthetic-agent")
     LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
@@ -342,7 +344,7 @@ def test_restore_before_closure_keeps_hold_and_allows_empty_completion(
 def test_postgresql_personal_operations_wait_for_erasure(settings, journal, monkeypatch, operation):
     assert connection.vendor == "postgresql"
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    organization = Organization.objects.create(name="Synthetic")
+    organization = Organization.objects.create(name="Synthetic", report_mode=1)
     store = Location.objects.create(organization=organization, name="Synthetic store")
     agent = User.objects.create_user(username="synthetic-agent")
     LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
