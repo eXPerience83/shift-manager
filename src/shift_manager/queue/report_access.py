@@ -9,6 +9,8 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Case, Exists, F, OuterRef, Q, Subquery, When
+from django.db.models.functions import Greatest
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -25,6 +27,8 @@ from shift_manager.accounts.models import (
     LocationGrant,
     Organization,
     ReportProof,
+    TerritoryEvent,
+    TerritoryGrant,
     VisitExportRestriction,
 )
 from shift_manager.accounts.permissions import grants_for
@@ -143,17 +147,69 @@ def _proof_binding(request, location_id):
     return _binding(request, user, store, organization)
 
 
+def coordination_locations(user, organization):
+    """Union of current coordinator grants for one organization, never general store access."""
+    direct = grants_for(user).filter(
+        location_id=OuterRef("pk"), role=LocationGrant.Role.COORDINATOR
+    )
+    if not user.is_authenticated or not user.is_active:
+        return Location.objects.none()
+    territorial = TerritoryGrant.objects.filter(
+        user=user,
+        user__assignment_revision=user.assignment_revision,
+        organization=organization,
+        territory_id=OuterRef("territory_id"),
+    )
+    events = TerritoryEvent.objects.filter(organization=organization).order_by("-pk")
+    moves = events.filter(action=TerritoryEvent.Action.MOVE, location_id=OuterRef("pk"))
+    grants = events.filter(
+        subject=user,
+        territory_id=OuterRef("territory_id"),
+        action__in=(TerritoryEvent.Action.GRANT, TerritoryEvent.Action.REVOKE),
+    )
+    return (
+        Location.objects.filter(organization=organization)
+        .annotate(
+            direct=Exists(direct),
+            territorial=Exists(territorial),
+            last_move=Subquery(moves.values("at")[:1]),
+            last_territory=Subquery(moves.values("territory_id")[:1]),
+            last_grant=Subquery(grants.values("at")[:1]),
+            last_action=Subquery(grants.values("action")[:1]),
+        )
+        .filter(
+            Q(direct=True)
+            | Q(
+                territorial=True,
+                last_territory=F("territory_id"),
+                last_action=TerritoryEvent.Action.GRANT,
+                last_move__isnull=False,
+                last_grant__isnull=False,
+            )
+        )
+        .annotate(
+            visible_since=Greatest("last_move", "last_grant"),
+            direct_location=Case(When(direct=True, then=F("pk"))),
+        )
+    )
+
+
 def _binding(request, user, store, organization):
     grants = tuple(grants_for(user).order_by("pk").values_list("pk", "location_id", "role"))
     if not any(store_id == store.pk for _, store_id, _ in grants):
         raise PermissionDenied
+    return _scope_binding(request, user, organization, grants)
+
+
+def _scope_binding(request, user, organization, grants, *, coordination=False):
     generation = Factor.objects.filter(user=user).values_list("generation", flat=True).first()
     if organization.report_mode == Organization.ReportMode.NONE:
         raise PermissionDenied
     if generation is None:
         raise ReportVerificationRequired(enrolled=False)
+    purpose = "queue.coordination-session" if coordination else "queue.report-session"
     session_digest = salted_hmac(
-        "queue.report-session", request.session.session_key, algorithm="sha256"
+        purpose, request.session.session_key, algorithm="sha256"
     ).hexdigest()
     scope = (
         session_digest,
@@ -172,14 +228,19 @@ def _binding(request, user, store, organization):
 
 @sensitive_variables("code")
 def issue_report_proof(request, location_id, code):
+    return _issue_proof(request, code, lambda: _proof_binding(request, location_id))
+
+
+@sensitive_variables("code")
+def _issue_proof(request, code, binding):
     # Finish the verifier transaction before attempting to persist a proof.
     # A failed write must never return the one-use TOTP step to the caller.
     with transaction.atomic():
-        initial = _proof_binding(request, location_id)
+        initial = binding()
     if verify_factor(request.user, code, recovery=False) != initial[1]:
         return False
     with transaction.atomic():
-        organization, generation, session_digest, digest = _proof_binding(request, location_id)
+        organization, generation, session_digest, digest = binding()
         if initial[1:] != (generation, session_digest, digest):
             raise PermissionDenied
         now = timezone.now()
@@ -197,7 +258,11 @@ def issue_report_proof(request, location_id, code):
 
 
 def _current_report_proof(request, user, store, organization):
-    _, _, session_digest, digest = _binding(request, user, store, organization)
+    return _read_proof(user, _binding(request, user, store, organization))
+
+
+def _read_proof(user, binding):
+    organization, _, session_digest, digest = binding
     now = timezone.now()
     return (
         ReportProof.objects.filter(
@@ -212,3 +277,84 @@ def _current_report_proof(request, user, store, organization):
         .values_list("issued_at", "expires_at")
         .first()
     )
+
+
+def _coordination_authority(request, organization_id):
+    user = current_session_user(request)
+    organization = (
+        Organization.objects.select_for_update(no_key=True).filter(pk=organization_id).first()
+    )
+    if organization is None:
+        raise PermissionDenied
+    scope = coordination_locations(user, organization)
+    rows = tuple(
+        scope.order_by("pk").values_list(
+            "pk",
+            "name",
+            "timezone_name",
+            "territory_id",
+            "territory_revision",
+            "direct",
+            "territorial",
+            "visible_since",
+        )
+    )
+    if not rows or not privacy_journal.current():
+        raise PermissionDenied
+    grants = tuple(
+        grants_for(user)
+        .filter(location__organization=organization, role=LocationGrant.Role.COORDINATOR)
+        .order_by("pk")
+        .values_list("pk", "location_id")
+    )
+    territories = tuple(
+        TerritoryGrant.objects.filter(user=user, organization=organization)
+        .order_by("pk")
+        .values_list("pk", "territory_id", "territory__revision")
+    )
+    scope_id = (
+        "coordination",
+        grants,
+        territories,
+        tuple((*row[:-1], row[-1].isoformat() if row[-1] else None) for row in rows),
+    )
+    return organization, user, rows, scope_id
+
+
+def _coordination_binding(request, organization_id):
+    organization, user, _, scope_id = _coordination_authority(request, organization_id)
+    if organization.report_mode != Organization.ReportMode.ALL:
+        raise PermissionDenied
+    return _scope_binding(request, user, organization, scope_id, coordination=True)
+
+
+@sensitive_variables("code")
+def issue_coordination_proof(request, organization_id, code):
+    return _issue_proof(request, code, lambda: _coordination_binding(request, organization_id))
+
+
+@transaction.atomic
+def coordination_scope(request, organization_id):
+    organization, user, rows, scope_id = _coordination_authority(request, organization_id)
+    proof = None
+    if organization.report_mode == Organization.ReportMode.ALL:
+        proof = _read_proof(
+            user, _scope_binding(request, user, organization, scope_id, coordination=True)
+        )
+        if proof is None:
+            raise ReportVerificationRequired(enrolled=True)
+    journal = (
+        VisitPrivacyCheckpoint.objects.filter(pk=1).values_list("journal_id", "revision").first()
+    )
+    identity = (
+        user.assignment_revision,
+        scope_id,
+        organization.report_mode,
+        organization.report_revision,
+        organization.report_minutes,
+        organization.hidden_visit_fields,
+        organization.visit_retention_months,
+        journal,
+        proof,
+    )
+    return identity, rows

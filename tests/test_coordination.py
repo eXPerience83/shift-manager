@@ -1,14 +1,20 @@
 """Synthetic coverage of the private coordination calculation."""
 
+import secrets
 from datetime import UTC, date, datetime, timedelta
 
+import pyotp
 import pytest
 from cryptography.fernet import Fernet
+from django.core.exceptions import PermissionDenied
 from django.db import connection
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from test_visit_details import sign_in
 
+from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
     Location,
     LocationGrant,
@@ -20,8 +26,15 @@ from shift_manager.accounts.models import (
 )
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.queue import coordination
-from shift_manager.queue.coordination import _coordination_locations, _location_summary
+from shift_manager.queue.coordination import _location_summary
 from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails
+from shift_manager.queue.report_access import (
+    ReportVerificationRequired,
+    coordination_locations,
+    coordination_scope,
+    issue_coordination_proof,
+    report_scope,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -209,7 +222,7 @@ def test_territory_totals_require_both_boundaries_and_keep_direct_overlap(count)
     QueueEntry.objects.create(location=first, number=5, created_by=agent, arrived_at=instant)
 
     def totals():
-        scope = _coordination_locations(actor, org)
+        scope = coordination_locations(actor, org)
         with CaptureQueriesContext(connection) as queries:
             rows = list(
                 _location_summary(
@@ -236,3 +249,53 @@ def test_territory_totals_require_both_boundaries_and_keep_direct_overlap(count)
     assert totals()[first.pk]["closed"] == 4
     LocationGrant.objects.filter(user=actor, location=first).delete()
     assert not totals()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_territory_report_proof_requires_active_authority_and_a_new_step(settings, monkeypatch):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    credential = secrets.token_urlsafe(24)
+    actor = User.objects.create_user(username="synthetic-coordinator", password=credential)
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic East")
+    territory = Territory.objects.create(organization=organization, name="Central")
+    store.territory = territory
+    store.save(update_fields=["territory"])
+    TerritoryGrant.objects.create(organization=organization, user=actor, territory=territory)
+    TerritoryEvent.objects.create(
+        organization=organization, actor=root, subject=actor, territory=territory, action="grant"
+    )
+    TerritoryEvent.objects.create(
+        organization=organization, actor=root, location=store, territory=territory, action="move"
+    )
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    seed, _ = enroll(actor)
+    client = Client()
+    assert client.post(
+        reverse("sign-in"), {"username": actor.username, "password": credential}, secure=True
+    ).url == reverse("factor")
+    code = pyotp.TOTP(seed).at(now)
+    assert client.post(reverse("factor"), {"code": code}, secure=True).url == reverse("home")
+    request = client.get(reverse("home"), secure=True).wsgi_request
+    with pytest.raises(ReportVerificationRequired):
+        coordination_scope(request, organization.pk)
+    assert not issue_coordination_proof(request, organization.pk, code)
+    now += timedelta(seconds=30)
+    assert issue_coordination_proof(request, organization.pk, pyotp.TOTP(seed).at(now))
+    _, rows = coordination_scope(request, organization.pk)
+    assert len(rows) == 1 and rows[0][0] == store.pk
+    with pytest.raises(PermissionDenied):
+        report_scope(request, store.pk)
+    with pytest.raises(PermissionDenied):
+        coordination_scope(request, organization.pk + 1000)
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.COORDINATOR)
+    with pytest.raises(ReportVerificationRequired):
+        report_scope(request, store.pk)
+    with pytest.raises(ReportVerificationRequired):
+        coordination_scope(request, organization.pk)
+    LocationGrant.objects.filter(user=actor).delete()
+    TerritoryGrant.objects.filter(user=actor).delete()
+    with pytest.raises(PermissionDenied):
+        coordination_scope(request, organization.pk)

@@ -7,7 +7,6 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import (
-    Case,
     Count,
     DateField,
     DateTimeField,
@@ -18,19 +17,21 @@ from django.db.models import (
     Q,
     Subquery,
     Value,
-    When,
 )
-from django.db.models.functions import Cast, Coalesce, Greatest
+from django.db.models.functions import Cast, Coalesce
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from shift_manager.accounts.models import Location, LocationGrant, TerritoryEvent, TerritoryGrant
+from shift_manager.accounts.models import LocationGrant
 from shift_manager.accounts.permissions import grants_for, locations_for
 from shift_manager.queue.models import Interaction, QueueEntry
-from shift_manager.queue.report_access import report_scope, with_report_challenge
+from shift_manager.queue.report_access import (
+    report_scope,
+    with_report_challenge,
+)
 from shift_manager.queue.reports import ReportFilters
 from shift_manager.queue.service import _location
 
@@ -97,53 +98,6 @@ def _location_summary(locations, start, end, now, *, derived=False):
             waiting=Coalesce(Subquery(waiting), 0),
             active=Coalesce(Subquery(active), 0),
             closed=Coalesce(Subquery(closed), 0),
-        )
-    )
-
-
-def _coordination_locations(user, organization):
-    """Union of current coordinator grants for one organization, never general store access."""
-    direct = grants_for(user).filter(
-        location_id=OuterRef("pk"), role=LocationGrant.Role.COORDINATOR
-    )
-    if not user.is_authenticated or not user.is_active:
-        return Location.objects.none()
-    territorial = TerritoryGrant.objects.filter(
-        user=user,
-        user__assignment_revision=user.assignment_revision,
-        organization=organization,
-        territory_id=OuterRef("territory_id"),
-    )
-    events = TerritoryEvent.objects.filter(organization=organization).order_by("-pk")
-    moves = events.filter(action=TerritoryEvent.Action.MOVE, location_id=OuterRef("pk"))
-    grants = events.filter(
-        subject=user,
-        territory_id=OuterRef("territory_id"),
-        action__in=(TerritoryEvent.Action.GRANT, TerritoryEvent.Action.REVOKE),
-    )
-    return (
-        Location.objects.filter(organization=organization)
-        .annotate(
-            direct=Exists(direct),
-            territorial=Exists(territorial),
-            last_move=Subquery(moves.values("at")[:1]),
-            last_territory=Subquery(moves.values("territory_id")[:1]),
-            last_grant=Subquery(grants.values("at")[:1]),
-            last_action=Subquery(grants.values("action")[:1]),
-        )
-        .filter(
-            Q(direct=True)
-            | Q(
-                territorial=True,
-                last_territory=F("territory_id"),
-                last_action=TerritoryEvent.Action.GRANT,
-                last_move__isnull=False,
-                last_grant__isnull=False,
-            )
-        )
-        .annotate(
-            visible_since=Greatest("last_move", "last_grant"),
-            direct_location=Case(When(direct=True, then=F("pk"))),
         )
     )
 
