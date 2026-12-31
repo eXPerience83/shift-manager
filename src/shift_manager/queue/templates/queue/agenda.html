@@ -62,8 +62,8 @@
   {% else %}
     {% if not searching %}{% include 'queue/visit_search.html' %}{% endif %}
     <ul class="location-list">
-      {% for intervention_id, number, agent_id in contacts %}
-        <li><a class="button agenda-contact" href="{% if agent_id == user.pk %}{% url 'my-visit' store.pk intervention_id %}{% else %}{% url 'my-follow-up' store.pk intervention_id %}{% endif %}?origin=agenda&amp;day={{ day|date:'Y-m-d' }}{% if not searching %}&amp;page={{ contacts.number|unlocalize }}{% endif %}">{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</a></li>
+      {% for intervention_id, number in contacts %}
+        <li><a class="button agenda-contact" href="{% url 'my-follow-up' store.pk intervention_id %}?origin=agenda&amp;day={{ day|date:'Y-m-d' }}{% if not searching %}&amp;page={{ contacts.number|unlocalize }}{% endif %}">{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</a></li>
       {% empty %}
         <li>{% translate "No follow-ups scheduled for this day." %}</li>
       {% endfor %}

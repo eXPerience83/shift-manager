@@ -177,9 +177,7 @@ def _weekly_agenda(request, location_id, team):
             ],
         )
     else:
-        results = selected.order_by("entry__number", "pk").values_list(
-            "pk", "entry__number", "agent_id"
-        )
+        results = selected.order_by("entry__number", "pk").values_list("pk", "entry__number")
         page = (request.POST if searching else request.GET).get("page")
         context.update(
             contacts=Paginator(results, 25).get_page(page),
