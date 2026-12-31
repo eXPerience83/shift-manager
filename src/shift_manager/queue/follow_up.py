@@ -4,6 +4,7 @@ from calendar import monthrange
 from datetime import date
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
@@ -20,7 +21,7 @@ from shift_manager.accounts.models import LocationGrant
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.identifiers import FOREIGN_DOCUMENT_TYPES, visible_document_types
-from shift_manager.queue.models import Interaction, VisitDetails
+from shift_manager.queue.models import Interaction, StandaloneTask, VisitDetails
 from shift_manager.queue.service import Role, _location
 
 CONTACT_DATE = "entry__details__next_contact"
@@ -146,7 +147,42 @@ def has_unresolved_assignment_work(user_id, store):
                 Q(closure_day__gt=expired)
                 | ~Q(entry__details__privacy=VisitDetails.Privacy.ORDINARY)
             )
-    return follow_ups.exists()
+    if follow_ups.exists():
+        return True
+    tasks = StandaloneTask.objects.filter(
+        location=store,
+        assignee__location=store,
+        assignee__user_id=user_id,
+        assignee__role=Role.AGENT,
+        status=StandaloneTask.Status.OPEN,
+    )
+    if months and expired:
+        tasks = tasks.filter(
+            Q(created_on__gt=expired) | ~Q(details__privacy=VisitDetails.Privacy.ORDINARY)
+        )
+    return tasks.exists()
+
+
+def ordinary_tasks(store, organization, now):
+    """Apply the independent task lifetime before search, counts or assignment."""
+    if store.organization_id != organization.pk:
+        raise PermissionDenied
+    tasks = StandaloneTask.objects.filter(
+        location=store,
+        origin_zone=store.timezone_name,
+        created_at__lte=now,
+        status=StandaloneTask.Status.OPEN,
+        details__privacy=VisitDetails.Privacy.ORDINARY,
+    )
+    if "follow_up" in effective_hidden_fields(organization):
+        return tasks.none()
+    if months := organization.visit_retention_months:
+        day = now.astimezone(ZoneInfo(store.timezone_name)).date()
+        if expired := closure_expired_through(day, months):
+            tasks = tasks.filter(created_on__gt=expired)
+    elif settings.RECOVERY_PROFILE != "synthetic":
+        return tasks.none()
+    return tasks
 
 
 def ordinary_interventions(interventions, store, organization, now):
