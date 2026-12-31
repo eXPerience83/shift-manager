@@ -1,7 +1,9 @@
 """Exercise the organization MFA policy through the actual sign-in boundary."""
 
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 from unittest.mock import patch
 
 import pyotp
@@ -9,7 +11,7 @@ import pytest
 from cryptography.fernet import Fernet
 from django.contrib.auth import SESSION_KEY
 from django.core.exceptions import PermissionDenied
-from django.db import DatabaseError
+from django.db import DatabaseError, connections
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -661,3 +663,73 @@ def test_restore_rejects_missing_or_older_report_policy(change):
     reference = {"report_mode": 3, "report_minutes": 15, "report_revision": 2}
     with pytest.raises(RecoveryError):
         _reconcile_report_policy(organization, {**reference, **change})
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_challenge_serializes_one_step_for_a_trusted_session(device_agent, monkeypatch):
+    user, credential, store, seed, _ = device_agent
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert verify_totp(client, seed, remember=True).url == reverse("home")
+    client.post(reverse("sign-out"), secure=True)
+    assert sign_in(client, user, credential).url == reverse("home")
+    assert "trusted_device" in client.session[VERIFIED]
+    daily = reverse("daily-report", args=[store.pk])
+    assert client.get(daily, secure=True).status_code == 403
+    now += timedelta(seconds=30)
+    verification = reverse("verify-report", args=[store.pk])
+    code = pyotp.TOTP(seed).at(now)
+    barrier = Barrier(2, timeout=10)
+
+    def verify():
+        browser = Client()
+        browser.cookies.update(client.cookies)
+        try:
+            barrier.wait()
+            return browser.post(verification, {"code": code}, secure=True).status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(verify) for _ in range(2)]
+        assert sorted(future.result(timeout=15) for future in futures) == [302, 400]
+    assert ReportProof.objects.filter(user=user).count() == 1
+    assert client.get(daily, secure=True).status_code == 200
+    client.post(reverse("sign-out"), secure=True)
+    assert sign_in(client, user, credential).url == reverse("home")
+    assert client.get(daily, secure=True).status_code == 403
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_policy_change_during_verification_does_not_issue_a_proof(device_agent, monkeypatch):
+    user, credential, store, seed, recovery = device_agent
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert client.post(
+        reverse("factor"), {"code": recovery[0], "recovery": "on"}, secure=True
+    ).url == reverse("home")
+    from shift_manager.queue import report_access
+
+    original = report_access.verify_factor
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+
+    def change_after_factor(*args, **kwargs):
+        generation = original(*args, **kwargs)
+        Organization.objects.filter(pk=store.organization_id).update(
+            report_revision=1, report_minutes=1
+        )
+        return generation
+
+    url = reverse("verify-report", args=[store.pk])
+    data = {"code": pyotp.TOTP(seed).at(now)}
+    with monkeypatch.context() as override:
+        override.setattr(report_access, "verify_factor", change_after_factor)
+        assert client.post(url, data, secure=True).status_code == 403
+    assert not ReportProof.objects.exists()
+    assert client.post(url, data, secure=True).status_code == 400
+    now += timedelta(seconds=30)
+    assert client.post(url, {"code": pyotp.TOTP(seed).at(now)}, secure=True).status_code == 302
+    assert ReportProof.objects.get().expires_at == now + timedelta(minutes=1)
