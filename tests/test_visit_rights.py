@@ -29,6 +29,7 @@ from shift_manager.queue.models import (
     Interaction,
     QueueEntry,
     QueueEvent,
+    ServiceCategory,
     VisitDetails,
     VisitPrivacyAudit,
     VisitPrivacyCheckpoint,
@@ -36,7 +37,9 @@ from shift_manager.queue.models import (
 from shift_manager.queue.service import (
     QueueConflict,
     change_queue_disposition,
+    enqueue,
     expire_unserved_batch,
+    start_service,
 )
 
 journal = _journal_fixture
@@ -634,3 +637,40 @@ def test_arrival_erase_fails_closed_when_journal_or_details_are_ambiguous(journa
     assert not waiting.inactive_reason and not waiting.events.exists()
     assert VisitDetails.objects.get(entry=waiting).customer_name == "Fictional waiting"
     assert VisitPrivacyCheckpoint.objects.get().revision == 0
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("final_name", ["", "Fictional corrected"])
+def test_finish_does_not_restore_a_removed_arrival_name(journal, settings, final_name):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, actor = records()
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    reason = ServiceCategory.objects.create(organization=organization, name="Synthetic reason")
+    client = sign_in(actor)
+    original = "Fictional arrival"
+    ticket = enqueue(actor, store.pk, category=str(reason.pk), customer_name=original)
+    active = start_service(actor, store.pk, entry_id=ticket.pk)
+    route = reverse("close-visit-details", args=[store.pk, ticket.pk, active.pk])
+    page = client.get(route, secure=True)
+    assert page.context["form"]["customer_name"].value() == original
+    response = client.post(
+        route,
+        {"revision": page.context["revision"], "category": reason.pk, "customer_name": final_name},
+        secure=True,
+    )
+    assert response.status_code == 302
+    assert VisitPrivacyCheckpoint.objects.get().revision == 1
+    assert list(VisitDetails.objects.values_list("customer_name", flat=True)) == (
+        [final_name] if final_name else []
+    )
+    # Restore a snapshot with the original name while the service was active.
+    VisitDetails.objects.filter(entry=ticket).delete()
+    Interaction.objects.filter(pk=active.pk).update(ended_at=None)
+    VisitDetails.objects.create(entry=ticket, customer_name=original)
+    VisitPrivacyCheckpoint.objects.update(revision=0)
+    assert client.get(route, secure=True).status_code == 503
+    resume(1)
+    restored = client.get(route, secure=True)
+    assert restored.status_code == 200 and original not in restored.text
+    assert not VisitDetails.objects.filter(entry=ticket).exists()
+    assert Interaction.objects.get(pk=active.pk).ended_at is None
