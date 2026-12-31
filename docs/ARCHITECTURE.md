@@ -42,7 +42,7 @@ These are target requirements. Check [implementation status](HANDOFF.md) and [as
 | DEC-18 | Persistent drafts conditional on later privacy and security approval |
 | DEC-19 | Transfer eligibility follows effective authentication policy |
 | DEC-20 | Explicitly authorized own historical totals within same organization only |
-| DEC-21 | Optional arrival name conditional on approved lifecycle |
+| DEC-21 | Optional arrival name under P07 |
 | DEC-22 | Queue, Agenda, Pending follow-ups and Reports navigation |
 | DEC-23 | Search authorized note text |
 | DEC-24 | Flexible DEMO 1 and DEMO 2 checkpoints |
@@ -56,7 +56,9 @@ stateDiagram-v2
     [*] --> Activa: Atención inmediata categorizada
     Espera --> Activa: FIFO o selección manual
     Espera --> Ausente: Marcar ausencia
-    Ausente --> Espera: Recuperar al final de cola
+    Ausente --> Espera: Recuperar al final de cola dentro del día local
+    Ausente --> Cancelada: Fin del día local
+    Espera --> Cancelada: Fin del día local
     Espera --> Cancelada: Cancelación autorizada
     Activa --> Activa: Transferencia atómica
     Activa --> Finalizada: Finalizar con motivo válido
@@ -93,9 +95,9 @@ Commit permission, ownership, revision, validation, journal checks, reason, foll
 
 Recheck each transfer under lock using the login policy, active account, usable credentials, same-store commercial grant, required factors and availability. Preserve mandatory privileged MFA on mixed accounts. Atomically end the source intervention and create its successor on the same visit. Only committed authorized data follows ownership.
 
-Block reassignment until active work and pending follow-ups are resolved or lawfully reassigned. Audit old and new grants, revoke former access and invalidate stale sessions or scope. Deny former queue, agenda, details, personal data and detailed exports. Only explicitly enabled own totals within the same organization survive. Never aggregate across organizations.
+Preserve active-service safeguards during reassignment. Apply the store continuity contract below to pending work. Audit old and new grants, revoke former access and invalidate stale sessions or scope. Deny former queue, agenda, details, personal data and detailed exports. Only explicitly enabled own totals within the same organization survive. Never aggregate across organizations.
 
-Apply C01 before matching, ordering, filtering, counting, rendering and exporting. Preserve rights, restriction, erasure and retention across recovery. Keep identifiers out of logs, URLs and caches. Arrival name requires P07 and stays off public displays.
+Apply C01 before matching, ordering, filtering, counting, rendering and exporting. Preserve rights, restriction, erasure and retention across recovery. Keep identifiers out of logs, URLs and caches. Public displays show ticket numbers only.
 
 ## Concurrency and migration safety
 
@@ -115,9 +117,33 @@ Distinguish compiled/shipped capability, distribution policy, instance/organizat
 
 MFA is not an optional security bypass: privileged MFA, sessions, revocation and recovery stay core. Existing authorized policy can make agent MFA optional. Review whether a user-facing configuration grouping is useful without creating a switch that disables required protections. SMTP is optional, initially off; disabling mail must preserve emergency recovery and disable dependent email verification/reset safely. Agenda is the first capability candidate; search by supported identifier, name and authorized free text (e.g. product in a note), with scoped queries, hidden-field/retention checks, bounded results and no personal search terms in logs, URL or client caches. Existing pending items must remain resolvable even when new writes are disabled.
 
-## Planned MFA policy refinement (owner-approved requirement, 2026-12-19)
+## Report MFA and CSV
 
-The P1 E01-MFA requirement in #8/#108 permits independent login MFA and report MFA settings (login only, reports only, both, neither only where the existing baseline permits it). Mandatory privileged-role MFA, recovery and session controls remain core. Only superadmins may change settings, with server-side authorization, sensitive-action reauthentication and audit. Reports-only mode permits eligible ordinary login but requires recent MFA for obtaining reports, including server-side generation, downloads, CSV and direct endpoints; trusted-device status alone cannot bypass the required report step-up. Define the recency window and exact report-view boundary in security design before implementation. Preserve role, store and field visibility, enrollment, session revocation and protected recovery. This is a planned contract, not implemented behavior or changed access policy.
+The [report policy](https://github.com/eXPerience83/shift-manager/issues/8#issuecomment-8255683612) is independent of login MFA.
+Only a superadministrator may change either setting after sensitive-action
+reauthentication and with an audit record. Preserve privileged MFA and recovery.
+The three report modes are:
+
+1. No additional report verification.
+2. Require it for file generation, download and export, including CSV and direct equivalents.
+3. Require it for report and history queries, search, aggregates and detail, as well as mode 2.
+
+New production configurations default to mode 3. Preserve existing behavior
+through an explicit migration. Any synthetic demonstration exception needs
+isolated authorization. The default report proof lasts 15 minutes. Only the superadministrator can
+configure its duration within a reviewed finite range. Navigation
+never extends it. A trusted device cannot satisfy this separate check.
+
+Keep the queue, active service, agenda and authorized task resolution available.
+Where a detail route is shared, return only the authorized operational fields
+needed for the task. Recheck access, privacy and the required proof before
+delivering results. Before implementation, independently review exact binding
+to session, policy, factor and scope, enrollment, recovery and expiry.
+
+The [CSV decision](https://github.com/eXPerience83/shift-manager/issues/108#issuecomment-8255757847) keeps one human-readable format.
+Use authorized UI labels in the selected language, including customer and
+document types. Keep a single format without a technical export selector. Preserve structure, blanks, field policy, retention,
+spreadsheet protection and revocation checks.
 
 ## Application and capability versioning
 
@@ -157,17 +183,85 @@ P01 is resolved: compact operational panel, with a collapsible desktop sidebar a
 
 These decisions approve the design direction, not the sixteen detailed layouts, implementation, physical acceptance or deployment. Detailed designs and the Block B assignment plan require a separate owner approval before implementation.
 
+## DEMO 2 product decisions · 2026-12-31
+
+These contracts govern the upcoming slices. Implementation and acceptance
+are tracked in [EXECUTION_PLAN.md](EXECUTION_PLAN.md).
+
+### C07.2 · Store continuity
+
+[Pending work](https://github.com/eXPerience83/shift-manager/issues/109#issuecomment-8255566898) stays in its originating store
+after withdrawal or transfer. Planned moves may resolve or assign it first.
+Urgent revocation cannot wait for pending tasks. Use an unassigned inbox per
+store. Its authorized manager may explicitly assign one or many tasks to
+eligible agents of that store. Expose only the metadata needed to assign.
+Preserve the creator and intervention attribution. Audit reassignment and the
+eventual resolver. Deny former-store access and prevent customer details from
+following the agent or becoming visible to managers by virtue of assignment.
+
+### C07.3 · Territories
+
+[Territories](https://github.com/eXPerience83/shift-manager/issues/109#issuecomment-8256343096) are a P1 DEMO 2 target after C07.2.
+Only superadministrators manage a single optional level per organization and
+assign each store to zero or one territory. Coordinators may combine grants
+to territories in the same organization with direct store grants. Preserve
+independent grants, store administrator scope and one store per agent.
+Grouping, filtering and aggregates use effective scope. Territory membership
+adds no customer-detail permission. Review migrations, server authorization,
+store moves and revocation independently before implementation. Keep the
+hierarchy flat.
+
+### P07 · Arrival and expiry
+
+[Arrival name](https://github.com/eXPerience83/shift-manager/issues/117#issuecomment-8255810402) is optional. Prefill the name and
+selected category or reason when service starts. Preserve mandatory category
+and closure rules. Allow editing or removal of the name under field policy.
+Keep one authorized record with normal privacy and retention. Cancellation erases the name. Absence permits recovery only within
+the same store-local day. At the day boundary deny expired data immediately
+and automatically expire unserved waiting and absent tickets, erasing names
+even if cleanup runs later. Preserve only authorized non-identifying counts.
+Keep active service, scheduled tasks and operation idempotency intact. Never
+count expiry as a closure or restore erased names. Overnight exceptions remain
+outside this scope.
+
+### P08 · Standalone follow-ups
+
+[New task](https://github.com/eXPerience83/shift-manager/issues/111#issuecomment-8255981441) starts from Agenda or Pending follow-ups.
+Require a valid phone or supported document and a meaningful next action.
+Name is optional and recommended. Date and time are optional. Dated tasks
+appear in Agenda in store-local time, undated tasks in Pending. Preserve
+overdue, current, upcoming, rescheduling and resolution flows. Apply the
+same store continuity, rights, visibility, retention and recovery rules even
+when Agenda is disabled. Only explicitly authorized actors may resolve or reassign a task. Keep task
+attribution separate from tickets, visits, interventions and service statistics.
+
+### P09–P11 · Identity
+
+[P09](https://github.com/eXPerience83/shift-manager/issues/110#issuecomment-8256064778) retains Shift Manager, the localized
+functional descriptor, technical identifiers and URLs. Keep a generic fallback
+and wrap long visible names safely. Only superadministrators
+change visible identity. [P10](https://github.com/eXPerience83/shift-manager/issues/110#issuecomment-8256109250) keeps public
+pages, login, favicon, manifest and installed PWA instance-wide. Authenticated
+views use the authorized organization's name, logo and colors with instance
+fallback. Preserve personal themes, palette preferences and contrast. Derive
+organization from verified scope. Isolate caches and restores. No store overrides.
+
+[P11](https://github.com/eXPerience83/shift-manager/issues/110#issuecomment-8256279549) admits PNG and JPEG, with WebP conditional
+on safe support. Review the decoder, dependency terms, byte, dimension and
+pixel limits before use. Validate actual content, reject malformed, animated
+or active files including SVG, arbitrary uploads and remote URLs. Normalize,
+optimize and strip metadata. Keep the
+horizontal web logo and square app icon independently previewable, replaceable
+and resettable. Preserve proportions and produce suitable favicon and PWA
+sizes. Keep mutable branding separate from package revision. The uploader
+is responsible for usage rights. The application validates file safety.
+
 ## Pending owner decisions
 
-P01–P02 are resolved above. P03–P06 are resolved by the visibility, identification, reassignment and aggregate rules above. The following gates remain open.
+P01–P06 remain resolved. P07–P11 are resolved above. These gates remain open.
 
 | ID | Decision | Before |
 |---|---|---|
-| P07 | Arrival name purpose, expiry, absence and cancellation | C05 |
-| P08 | Standalone task model | C06 |
-| P09 | Product name | C09 |
-| P10 | Organization-wide identity defaults confirmed; personal theme preferences retained. Resolve remaining design details; per-store overrides are feasibility only. | C09 |
-| P11 | Formats and decoder | C09 |
 | P12 | Weekly summary scope | D05 |
 | P13 | Stable version | E11 |
 | P14 | RPO, RTO, retention and backup policy | E07 acceptance |
