@@ -1354,3 +1354,15 @@ msgstr "Guardar política de acceso"
 
 msgid "Unknown territory"
 msgstr "Territorio desconocido"
+
+msgid "This task has expired."
+msgstr "Esta tarea ha vencido."
+
+msgid "Confirm date"
+msgstr "Confirmar fecha"
+
+msgid "The task expires on %(day)s before this contact. Confirm to continue."
+msgstr "La tarea vence el %(day)s antes de este contacto. Confirma la fecha para continuar."
+
+msgid "Review the contact date."
+msgstr "Revisa la fecha de contacto."
