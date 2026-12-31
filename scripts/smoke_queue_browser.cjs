@@ -1524,10 +1524,24 @@ async function verifyQueuePriority(page, queueUrl) {
     }
   });
   assert.deepEqual(prevented, [false, true], "Prevent a second submit in the same tab");
-  assert.equal((await created).status(), 302);
+  const submission = await created;
+  assert.equal(submission.status(), 302);
+  await callNext.waitFor();
+  const firstTicket = await boardNumbers();
+  assert.equal(firstTicket.length, 1);
+
+  smokeStage = "N01: replay the same creation after an ambiguous response";
+  const replay = await page.request.post(queueUrl, {
+    form: Object.fromEntries(new URLSearchParams(submission.request().postData())),
+    headers: { Origin: new URL(queueUrl).origin },
+    maxRedirects: 0,
+  });
+  assert.equal(replay.status(), 302);
+  await page.reload();
   await callNext.waitFor();
   const waiting = await boardNumbers();
-  assert.equal(waiting.length, 1);
+  assert.deepEqual(waiting, firstTicket);
+  smokeStage = "B02 waiting queue layout";
   assert.equal(await category.inputValue(), "");
   await primary.and(callNext).waitFor();
   for (const [width, height] of [
