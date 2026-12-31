@@ -22,6 +22,8 @@ class User(AbstractUser):
     """Authentication identity, independent of operational permissions."""
 
     assignment_revision = models.PositiveBigIntegerField(default=0)
+    # A missing or replaced factor must never silently undo a required login step.
+    login_mfa_required = models.BooleanField(default=False)
 
 
 class Palette(models.TextChoices):
@@ -353,7 +355,15 @@ class RecoveryCheckpoint(models.Model):
 
 class FactorEvent(models.Model):
     user = models.ForeignKey(User, on_delete=models.PROTECT)
-    action = models.CharField(max_length=8, choices=[("enrolled", "Enrolled"), ("reset", "Reset")])
+    action = models.CharField(
+        max_length=8,
+        choices=[
+            ("enrolled", "Enrolled"),
+            ("reset", "Reset"),
+            ("reports", "Reports only"),
+            ("promoted", "Login required"),
+        ],
+    )
     at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

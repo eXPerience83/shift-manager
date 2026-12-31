@@ -866,8 +866,8 @@ msgstr "Obligatorio"
 msgid "Optional"
 msgstr "Opcional"
 
-msgid "Administrators and accounts with an enrolled factor always use MFA."
-msgstr "Los perfiles administrativos y las cuentas con un factor registrado siempre usan MFA."
+msgid "Administrators and accounts requiring login MFA always use it."
+msgstr "Los administradores y las cuentas que requieren MFA para iniciar sesión siempre lo utilizan."
 
 msgid "Save MFA policy"
 msgstr "Guardar política de MFA"

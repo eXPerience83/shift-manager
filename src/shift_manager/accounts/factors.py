@@ -9,13 +9,22 @@ from uuid import uuid4
 import pyotp
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from django.views.decorators.debug import sensitive_variables
 
-from shift_manager.accounts.models import Factor, FactorEvent, LoginWindow, RecoveryCode, User
+from shift_manager.accounts.models import (
+    Factor,
+    FactorEvent,
+    LoginWindow,
+    RecoveryCode,
+    ReportProof,
+    TrustedDevice,
+    User,
+)
+from shift_manager.accounts.permissions import password_only_accounts
 
 
 @lru_cache(maxsize=1)
@@ -58,7 +67,38 @@ def _digest(code):
 def enroll(user, *, seed=None, verified_step=-1):
     """Replace the existing factor and invalidate its sessions and recovery codes."""
     user = User.objects.select_for_update().get(pk=user.pk, is_active=True)
-    seed = seed or pyotp.random_base32()
+    user.login_mfa_required = True
+    user.save(update_fields=["login_mfa_required"])
+    return _store_factor(user, seed or pyotp.random_base32(), verified_step, report_only=False)
+
+
+@sensitive_variables()
+@transaction.atomic
+def enroll_report_factor(user, *, seed, code):
+    """Complete an explicitly verified report-only enrollment. Never replace a factor."""
+    user = User.objects.select_for_update().get(pk=user.pk, is_active=True)
+    if not password_only_accounts().filter(pk=user.pk, factor__isnull=True).exists():
+        raise PermissionDenied
+    now = timezone.now()
+    if not re.fullmatch("[0-9]{6}", code) or not pyotp.TOTP(seed).verify(code, for_time=now):
+        raise PermissionDenied
+    return _store_factor(user, seed, int(now.timestamp()) // 30, report_only=True)
+
+
+def promote_login_mfa(user):
+    """Call under the subject lock, in the same transaction as the privilege change."""
+    if user.login_mfa_required or not Factor.objects.filter(user=user).exists():
+        return
+    user.login_mfa_required = True
+    user.assignment_revision += 1
+    user.save(update_fields=["login_mfa_required", "assignment_revision"])
+    FactorEvent.objects.create(user=user, action="promoted")
+    TrustedDevice.objects.filter(user=user).delete()
+    ReportProof.objects.filter(user=user).delete()
+
+
+@sensitive_variables()
+def _store_factor(user, seed, verified_step, *, report_only):
     credentials = [secrets.token_urlsafe(24) for _ in range(8)]
     factor, created = Factor.objects.update_or_create(
         user=user,
@@ -74,7 +114,10 @@ def enroll(user, *, seed=None, verified_step=-1):
     RecoveryCode.objects.bulk_create(
         RecoveryCode(factor=factor, digest=_digest(code)) for code in credentials
     )
-    FactorEvent.objects.create(user=user, action="enrolled" if created else "reset")
+    action = "reports" if report_only else "enrolled" if created else "reset"
+    FactorEvent.objects.create(user=user, action=action)
+    TrustedDevice.objects.filter(user=user).delete()
+    ReportProof.objects.filter(user=user).delete()
     return seed, credentials
 
 
