@@ -2639,10 +2639,8 @@ async function verifyIndependentTask(page, queueUrl) {
   await page.getByText("Synthetic independent action", { exact: true }).waitFor();
   smokeStage = "C06 resolve from the selected day";
   await page.getByRole("button", { name: "Mark follow-up resolved" }).click();
-  await page
-    .locator("main")
-    .getByRole("heading", { name: /Pending this day/ })
-    .waitFor();
+  await page.waitForURL((url) => url.searchParams.get("day") === day);
+  await page.getByText("Pending this day: 0", { exact: true }).waitFor();
   assert.equal(await task.count(), 0);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(queueUrl);
