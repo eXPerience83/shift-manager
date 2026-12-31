@@ -1119,7 +1119,7 @@ async function verifyAdminAcceptance(browser, origin) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("link", { name: "Unassigned follow-ups" }).click();
     const assignment = page.locator("main form").filter({ has: page.locator("#recipient") });
-    const independent = page.locator("main form").filter({ has: page.locator("#recipient-tasks") });
+    const independent = page.getByRole("form", { name: "Independent tasks" });
     assert.equal(await assignment.getByRole("checkbox").count(), 2);
     assert.doesNotMatch(
       await page.locator("main").textContent(),
@@ -1169,7 +1169,7 @@ async function verifyAdminAcceptance(browser, origin) {
     await independent.locator("#recipient-tasks").selectOption({ label: "synthetic-single-agent" });
     const independentTask = independent.getByRole("checkbox", { name: /^Task \d+$/ });
     await independentTask.check();
-    await independent.getByRole("button", { name: "Assign selected follow-ups" }).click();
+    await independent.getByRole("button", { name: "Assign selected tasks" }).click();
     await page.getByText("No unassigned follow-ups.").waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     for (const language of ["es", "en"]) {

@@ -1381,3 +1381,6 @@ msgstr "Crear tarea"
 
 msgid "The task has changed. Check the current details."
 msgstr "La tarea ha cambiado. Revisa los datos actuales."
+
+msgid "Assign selected tasks"
+msgstr "Asignar las tareas seleccionadas"
