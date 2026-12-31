@@ -34,7 +34,11 @@ from shift_manager.accounts.models import (  # noqa: E402
     LocationGrant,
     Organization,
     RecoveryCheckpoint,
+    ReportProof,
     StaffInvitation,
+    Territory,
+    TerritoryEvent,
+    TerritoryGrant,
     TrustedDevice,
     User,
     VisitExportRestriction,
@@ -47,9 +51,12 @@ from shift_manager.queue.models import (  # noqa: E402
     Interaction,
     QueueEntry,
     ServiceCategory,
+    StandaloneTask,
+    StandaloneTaskDetails,
     VisitDetails,
 )
 from shift_manager.queue.service import enqueue  # noqa: E402
+from shift_manager.queue.standalone import create_task  # noqa: E402
 
 PASSWORD = "Synthetic-login-only-for-restore-19"  # noqa: S105
 DIRECTORY = Path(os.environ.get("SHIFT_MANAGER_REHEARSAL_DIR", "/run/rehearsal"))
@@ -147,6 +154,7 @@ def prepare():
         organization = Organization.objects.create(
             name="Fictitious organization",
             agent_mfa_required=False,
+            visit_retention_months=1,
             agent_idle_minutes=30,
             agent_absolute_minutes=720,
             agent_trusted_device_days=7,
@@ -195,6 +203,37 @@ def prepare():
             expires_at=timezone.now() + timedelta(hours=1),
         )
         state["store"], state["other"] = store.pk, other.pk
+        contact = {"notes": "Synthetic independent action", "phone": "+12025550123"}
+        state["tasks"] = [create_task(current_agent, store.pk, contact)[0] for _ in range(3)]
+        assert all(state["tasks"])
+        territory = Territory.objects.create(organization=organization, name="Synthetic territory")
+        store.territory = territory
+        store.territory_revision = 1
+        store.save(update_fields=["territory", "territory_revision"])
+        TerritoryEvent.objects.create(
+            organization=organization,
+            actor=root,
+            location=store,
+            territory=territory,
+            action="move",
+        )
+        TerritoryGrant.objects.create(organization=organization, territory=territory, user=inviter)
+        TerritoryEvent.objects.create(
+            organization=organization,
+            actor=root,
+            subject=inviter,
+            territory=territory,
+            action="grant",
+        )
+        now = timezone.now()
+        ReportProof.objects.create(
+            user=current_agent,
+            organization=organization,
+            session_digest="a" * 64,
+            scope_digest="b" * 64,
+            issued_at=now,
+            expires_at=now + timedelta(minutes=15),
+        )
         state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
         carrier = Carrier.objects.create(organization=organization, name="Synthetic network")
         VisitDetails.objects.filter(entry_id__in=state["visits"]).update(
@@ -277,6 +316,18 @@ def advance(state):
         )
         for entry, action in ((restricted, "restrict"), (blocked, "block"), (erased, "erase")):
             assert retention.protect(organization, entry, action) == "applied"
+        corrected_task, restricted_task, erased_task = state["tasks"]
+        assert (
+            retention.protect_task(
+                organization,
+                corrected_task,
+                "rectify",
+                proposed={"notes": "Synthetic corrected action"},
+            )
+            == "applied"
+        )
+        assert retention.protect_task(organization, restricted_task, "restrict") == "applied"
+        assert retention.protect_task(organization, erased_task, "erase") == "applied"
         with privacy_journal.journal() as db:
             _, state["revision"] = privacy_journal.head(db)
         call_command("recover_access", "capture", recovery_id=state["recovery"], output=REFERENCE)
@@ -498,6 +549,22 @@ def verify_restore(state):
         apply_reference(REFERENCE, state["digest"])
         restored_organization = Location.objects.get(pk=state["store"]).organization
         assert restored_organization.agent_mfa_required
+        assert not ReportProof.objects.exists()
+        assert TerritoryEvent.objects.count() == 2
+        assert (
+            TerritoryGrant.objects.get().territory_id
+            == Location.objects.get(pk=state["store"]).territory_id
+        )
+        corrected_task, restricted_task, erased_task = state["tasks"]
+        details = StandaloneTaskDetails.objects.get(task_id=corrected_task)
+        assert details.notes == "Synthetic corrected action"
+        assert details.task.assignee.user == user("current")
+        assert (
+            StandaloneTaskDetails.objects.get(task_id=restricted_task).privacy
+            == VisitDetails.Privacy.RESTRICTED
+        )
+        assert not StandaloneTaskDetails.objects.filter(task_id=erased_task).exists()
+        assert StandaloneTask.objects.get(pk=erased_task).status == StandaloneTask.Status.ERASED
         assert restored_organization.agent_idle_minutes == 1
         assert restored_organization.agent_absolute_minutes == 60
         for label, limits in (("archive", (2, 90)), ("defaults", (15, 480))):
