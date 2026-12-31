@@ -84,12 +84,12 @@ def test_reassignment_requires_platform_mfa_and_refuses_pending_work(assignments
     visit.save(update_fields=["ended_at"])
     details = VisitDetails.objects.create(entry=ticket, follow_up=True, follow_up_grant=grant)
     assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 409
-    details.follow_up = False
     details.follow_up_grant = None
-    details.save(update_fields=["follow_up", "follow_up_grant"])
+    details.save(update_fields=["follow_up_grant"])
     assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 302
     assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 404
     assert VisitDetails.objects.get(entry=ticket).pk == details.pk
+    assert VisitDetails.objects.get(entry=ticket).follow_up
     assert Interaction.objects.get(entry=ticket).agent_id == grant.user_id
 
 

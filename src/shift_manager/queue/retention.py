@@ -131,12 +131,15 @@ def _update_details(records, action, fields=None):
     if action == "rectify":
         records = records.exclude(privacy=Privacy.BLOCKED)
         if "follow_up" in fields:
-            entry_id = records.values_list("entry_id", flat=True).first()
-            if entry_id is None:
+            current = records.values_list("entry_id", "follow_up_unverified").first()
+            if current is None:
                 return 0
+            entry_id, unverified = current
             fields = {
                 **fields,
-                "follow_up_grant": _original_grant(entry_id) if fields["follow_up"] else None,
+                "follow_up_grant": (
+                    _original_grant(entry_id) if fields["follow_up"] and not unverified else None
+                ),
             }
         return records.update(**fields)
     if action == "release":

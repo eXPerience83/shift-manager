@@ -22,6 +22,7 @@ from shift_manager.accounts.models import (
     Organization,
     User,
 )
+from shift_manager.accounts.recovery import _reconcile_follow_ups
 from shift_manager.queue import privacy_journal, retention
 from shift_manager.queue.follow_up import pending_interventions
 from shift_manager.queue.models import (
@@ -492,6 +493,28 @@ def test_rectification_does_not_restore_withdrawn_follow_up_access(journal, sett
     retention.protect(organization, visit.pk, "rectify", proposed={"follow_up": True})
     detail = VisitDetails.objects.get(entry=visit)
     assert detail.follow_up and detail.follow_up_grant_id is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("reference", [{}, {"pending_follow_ups": ["a" * 64]}])
+def test_unproven_recovery_assignment_survives_correction_and_replay(journal, settings, reference):
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    visit, _ = saved_visit(store, agent, timezone.now(), follow_up=True)
+    _reconcile_follow_ups(reference)
+    for flag in (False, True):
+        assert (
+            retention.protect(organization, visit.pk, "rectify", proposed={"follow_up": flag})
+            == "applied"
+        )
+    details = VisitDetails.objects.get(entry=visit)
+    assert details.follow_up and details.follow_up_grant_id is None
+    assert details.follow_up_unverified
+    VisitPrivacyCheckpoint.objects.update(revision=0)
+    resume(2)
+    details.refresh_from_db()
+    assert details.follow_up and details.follow_up_grant_id is None
 
 
 @pytest.mark.django_db

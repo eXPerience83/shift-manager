@@ -379,6 +379,7 @@ def test_assign_individual_and_batch_with_private_inbox_and_audit(assignment_cas
     client, manager, store, entries, grant = assignment_case
     inbox = reverse("unassigned-follow-ups", args=[store.pk])
     path = reverse("assign-follow-ups", args=[store.pk])
+    VisitDetails.objects.filter(entry=entries[0]).update(follow_up_unverified=True)
     response = client.get(inbox, secure=True)
     assert list(response.context["page"]) == [1, 2, 3]
     assert list(response.context["recipients"]) == [grant]
