@@ -300,13 +300,16 @@ def test_territory_never_supplies_store_authority_or_personal_report_proof(scena
         "my-follow-up-agenda",
         "store-follow-up-agenda",
         "unassigned-follow-ups",
+        "new-task",
         "daily-report",
         "coordination",
     ):
         response = client.get(reverse(endpoint, args=[store.pk]), secure=True)
         assert response.status_code == 403, endpoint
         assert store.name not in response.text
-    for endpoint in ("export-my-visits", "verify-report"):
+    for method in (client.get, client.post):
+        assert method(reverse("my-task", args=[store.pk, 1]), secure=True).status_code == 403
+    for endpoint in ("export-my-visits", "verify-report", "new-task"):
         response = client.post(reverse(endpoint, args=[store.pk]), secure=True)
         assert response.status_code == 403, endpoint
     assert (
