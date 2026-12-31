@@ -106,10 +106,13 @@ def test_audited_move_revokes_sessions_and_detailed_old_scope(assignments, same_
     VisitDetails.objects.create(entry=ticket, notes="Synthetic closed visit")
     history = reverse("my-visits", args=[source.pk])
     detail = reverse("my-visit", args=[source.pk, closed.pk])
+    agenda = reverse("my-follow-up-agenda", args=[source.pk])
+    search = {"customer": "Synthetic closed"}
     report = reverse("daily-report", args=[source.pk])
     export = reverse("export-my-visits", args=[source.pk])
     day = {"day": timezone.localdate(closed.ended_at).isoformat()}
     assert b"Synthetic closed visit" in old_session.get(detail, secure=True).content
+    assert detail.encode() in old_session.post(history, search, secure=True).content
     assert old_session.get(report, day, secure=True).context["timings"]["count"] == 1
     assert b"Synthetic closed visit" in old_session.post(export, day, secure=True).content
     assert (
@@ -140,14 +143,20 @@ def test_audited_move_revokes_sessions_and_detailed_old_scope(assignments, same_
         history,
         history + "?pending=1",
         detail,
-        reverse("my-follow-up-agenda", args=[source.pk]),
+        agenda,
     ):
         assert new_session.get(url, secure=True).status_code == 403
-    assert new_session.post(history, {"customer": "Synthetic"}, secure=True).status_code == 403
+    for url in (history, history + "?pending=1", agenda):
+        denied = new_session.post(url, search, secure=True)
+        assert denied.status_code == 403
+        assert detail.encode() not in denied.content
     assert new_session.post(export, day, secure=True).status_code == 403
     assert new_session.get(report, day, secure=True).status_code == 403
     new_queue = reverse("location-queue", args=[destination.pk])
     assert new_session.get(new_queue, secure=True).status_code == 200
+    new_history = reverse("my-visits", args=[destination.pk])
+    results = new_session.post(new_history, search, secure=True)
+    assert results.status_code == 200 and results.context["page"].paginator.count == 0
     new_report = new_session.get(reverse("daily-report", args=[destination.pk]), day, secure=True)
     assert new_report.context["timings"]["count"] == 0
     assert LocationGrant.objects.get(user=agent, role=ROLE.AGENT).location_id == destination.pk
