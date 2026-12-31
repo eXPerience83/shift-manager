@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from django.db import DatabaseError
 from django.urls import reverse
+from django.views.debug import ExceptionReporter
 from test_visit_details import scenario as scenario
 from test_visit_details import sign_in, visit_reason
 from test_visit_retention import saved_visit
@@ -320,6 +321,37 @@ def test_document_search_respects_effective_visibility_on_all_personal_lists(
                 assert result.context["total"] == result.context["day_total"] == int(visible)
             else:
                 assert result.context["page"].paginator.count == int(visible)
+
+
+@pytest.mark.django_db
+def test_search_failures_keep_personal_terms_out_of_logs_and_reports(scenario, monkeypatch, caplog):
+    store, _, actor, _ = scenario
+    client = sign_in(actor)
+    client.raise_request_exception = False
+    term = "synthetic-private-search"
+
+    def unavailable(*args, **kwargs):
+        raise DatabaseError(f"Failed lookup for {term}")
+
+    def unexpected(*args, **kwargs):
+        raise RuntimeError("Synthetic search failure")
+
+    for route in ("my-visits", "my-follow-up-agenda"):
+        url = reverse(route, args=[store.pk])
+        monkeypatch.setattr("shift_manager.queue.search.VisitSearchForm.is_valid", unavailable)
+        failed = client.post(url, {"customer": term}, secure=True)
+        assert failed.status_code == 503
+        assert term.encode() not in failed.content
+        assert "no-store" in failed["Cache-Control"]
+
+        monkeypatch.setattr("shift_manager.queue.search.VisitSearchForm.is_valid", unexpected)
+        error = client.post(url, {"customer": term}, secure=True)
+        assert error.status_code == 500
+        reporter = ExceptionReporter(error.wsgi_request, *error.exc_info)
+        assert term not in reporter.get_traceback_text()
+        assert term not in reporter.get_traceback_html()
+    assert any(record.name == "django.request" for record in caplog.records)
+    assert term not in caplog.text
 
 
 @pytest.mark.django_db
