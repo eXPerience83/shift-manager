@@ -1342,8 +1342,5 @@ msgstr "Se cierran las sesiones y se retiran los dispositivos de confianza. La v
 msgid "Save sign-in policy"
 msgstr "Guardar política de acceso"
 
-msgid "Waiting and in-service counts are current. Closures use each store’s local dates."
-msgstr "La espera y la atención reflejan el estado actual. Los cierres usan la fecha local de cada tienda."
-
-msgid "Arrival name (optional)"
-msgstr "Nombre al llegar (opcional)"
+msgid "Name (optional)"
+msgstr "Nombre (opcional)"
