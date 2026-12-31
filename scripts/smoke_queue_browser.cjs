@@ -192,7 +192,7 @@ async function freshTotp(username, seed) {
   return code;
 }
 
-async function verifyReportAccess(page, queueUrl, response) {
+async function verifyReportAccess(page, queueUrl, response, prefix = "") {
   const origin = new URL(queueUrl).origin;
   const target = new URL(response.url());
   assert.equal(target.origin, origin);
@@ -204,7 +204,10 @@ async function verifyReportAccess(page, queueUrl, response) {
     await page.locator("main form").evaluate((form) => form.action),
     verificationUrl.href,
   );
-  const code = await freshTotp(required("SHIFT_SMOKE_USERNAME"), required("SHIFT_SMOKE_TOTP_SEED"));
+  const code = await freshTotp(
+    required(`SHIFT_SMOKE_${prefix}USERNAME`),
+    required(`SHIFT_SMOKE_${prefix}TOTP_SEED`),
+  );
   await page.getByLabel(/^Code:?$/).fill(code);
   await page.locator("main form").evaluate((form) => form.requestSubmit());
   await page.waitForURL(reportsUrl.href);
@@ -439,6 +442,31 @@ async function verifyAdministrativeSurfaces(browser, queueUrl) {
           assert([403, 404].includes((await page.request.get(staffUrl.href)).status()));
         }
         await follow(nav, "Reports");
+        const summary = page.getByRole("link", { name: "Store coordination", exact: true });
+        if (role === "COORDINATOR") {
+          smokeStage = "C08: authorized coordination summary";
+          const denied = await page.goto(new URL("coordination/", queueUrl).href);
+          await verifyReportAccess(page, queueUrl, denied, "COORDINATOR_");
+          await follow(page.locator("main"), "Store coordination");
+          const storesInScope = page.locator("main .location-list > li");
+          assert.equal(await storesInScope.count(), 2);
+          const search = page.getByLabel("Search stores");
+          await search.fill("Synthetic Store 02");
+          await page.getByRole("button", { name: "View report" }).click();
+          await storesInScope
+            .first()
+            .getByRole("heading", { name: "Synthetic Store 02" })
+            .waitFor();
+          assert.equal(await storesInScope.count(), 1);
+          await storesInScope
+            .first()
+            .getByRole("link", { name: /Open queue/ })
+            .click();
+          assert.equal(await page.locator(".active-store-name").innerText(), "Synthetic Store 02");
+        } else {
+          assert.equal(await summary.count(), 0);
+          assert.equal((await page.goto(new URL("coordination/", queueUrl).href)).status(), 403);
+        }
         assert(
           [403, 404].includes((await page.goto(new URL("/organizations/", origin).href)).status()),
         );
