@@ -24,7 +24,7 @@ RUN --network=none go build -mod=readonly -trimpath -buildvcs=true -ldflags '-d 
          if [ -f "$(go env GOMODCACHE)/golang.org/x/sys@v0.1.0/$file" ]; then cp "$(go env GOMODCACHE)/golang.org/x/sys@v0.1.0/$file" /out/notices/x-sys/; fi; \
        done
 
-FROM postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+FROM postgres:19.0-trixie@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
 # Keep the official entrypoint, PGDATA, user and database engine unchanged.
 # Use the same signed dated archives as the application image.
 RUN --mount=type=bind,from=gosu-builder,source=/etc/ssl/certs/ca-certificates.crt,target=/tmp/shift-ca-certificates.crt,ro \
