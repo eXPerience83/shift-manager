@@ -5,11 +5,14 @@ import secrets
 import pytest
 from cryptography.fernet import Fernet
 from django.contrib.auth import SESSION_KEY
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
-from django.test import Client
+from django.http import Http404
+from django.test import Client, RequestFactory
 from django.urls import reverse
+from test_platform_admin import sign_in as verified_client
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
@@ -17,11 +20,18 @@ from shift_manager.accounts.models import (
     LocationGrant,
     Organization,
     Territory,
+    TerritoryEvent,
     TerritoryGrant,
     User,
 )
 from shift_manager.accounts.recovery import RecoveryError, _reconcile_territories
 from shift_manager.accounts.sessions import ABSOLUTE_SECONDS, IDLE_SECONDS, session_limits
+from shift_manager.accounts.territories import (
+    TerritoryConflict,
+    assign_location,
+    change_territory_grant,
+    save_territory,
+)
 from shift_manager.accounts.trusted_devices import DEVICE_COOKIE, new_device
 
 
@@ -176,3 +186,79 @@ def test_recovery_keeps_only_exact_grants_and_rejects_changed_membership(scenari
     with pytest.raises(RecoveryError), transaction.atomic():
         _reconcile_territories(reference, {user.pk})
     assert TerritoryGrant.objects.get(user=user).pk == grant.pk
+
+
+def administrator(actor, *, age=0):
+    client = verified_client(actor, age=age)
+    request = RequestFactory().post("/", secure=True)
+    request.user, request.session = actor, client.session
+    return request
+
+
+@pytest.mark.django_db
+def test_territory_changes_keep_direct_scope_and_invalidate_affected_subjects(scenario):
+    from shift_manager.accounts.permissions import locations_for
+
+    user, _, organization, store, direct, first = scenario
+    other = User.objects.create_user(username="synthetic-other")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    request = administrator(root)
+    second = save_territory(request, organization.pk, "Synthetic second")
+    enroll(user)
+    user.refresh_from_db()
+    device, _ = new_device(user, user.factor.generation)
+    enroll(other)
+    change_territory_grant(request, organization.pk, first.pk, user.pk, 0, grant=True)
+    assert not type(device).objects.filter(pk=device.pk).exists()
+    change_territory_grant(request, organization.pk, second.pk, other.pk, 0, grant=True)
+    assign_location(request, organization.pk, store.pk, first.pk, 0)
+    assign_location(request, organization.pk, store.pk, second.pk, 1)
+    with pytest.raises(TerritoryConflict):
+        assign_location(request, organization.pk, store.pk, first.pk, 0)
+    with pytest.raises(TerritoryConflict):
+        change_territory_grant(request, organization.pk, first.pk, user.pk, 0, grant=False)
+    store.refresh_from_db()
+    assert store.territory_id == second.pk and store.territory_revision == 2
+    user.refresh_from_db()
+    other.refresh_from_db()
+    assert user.assignment_revision == 3 and other.assignment_revision == 2
+    assert list(locations_for(user, roles=[LocationGrant.Role.AGENT])) == [store]
+    assert not locations_for(other, roles=[LocationGrant.Role.COORDINATOR]).exists()
+    assert LocationGrant.objects.filter(pk=direct.pk, user=user).exists()
+    first.refresh_from_db()
+    change_territory_grant(request, organization.pk, first.pk, user.pk, first.revision, grant=False)
+    assert not TerritoryGrant.objects.filter(user=user).exists()
+    assert list(TerritoryEvent.objects.order_by("pk").values_list("action", flat=True)) == [
+        "create",
+        "grant",
+        "grant",
+        "move",
+        "move",
+        "revoke",
+    ]
+    assert TerritoryEvent.objects.filter(actor=root).count() == 6
+
+
+@pytest.mark.django_db
+def test_territory_changes_require_recent_superadmin_and_same_organization(scenario):
+    user, _, organization, store, _, territory = scenario
+    outsider = Organization.objects.create(name="Outside")
+    external = Territory.objects.create(organization=outsider, name="Synthetic other")
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    invalid = administrator(user)
+    with pytest.raises(Http404):
+        save_territory(invalid, organization.pk, "Synthetic denied")
+    old = administrator(root, age=301)
+    with pytest.raises(PermissionDenied):
+        assign_location(old, organization.pk, store.pk, territory.pk, 0)
+    request = administrator(root)
+    with pytest.raises(Http404):
+        assign_location(request, organization.pk, store.pk, external.pk, 0)
+    with pytest.raises(Http404):
+        change_territory_grant(request, organization.pk, external.pk, user.pk, 0, grant=True)
+    with pytest.raises(PermissionDenied):
+        change_territory_grant(request, organization.pk, territory.pk, root.pk, 0, grant=True)
+    assert not TerritoryGrant.objects.exists()
+    assert not TerritoryEvent.objects.exists()
+    store.refresh_from_db()
+    assert store.territory_id is None and store.territory_revision == 0
