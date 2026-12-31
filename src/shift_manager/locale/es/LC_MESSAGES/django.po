@@ -1302,3 +1302,9 @@ msgstr "Traspasos realizados"
 
 msgid "Final closures"
 msgstr "Cierres definitivos"
+
+msgid "Store coordination"
+msgstr "Coordinación de tiendas"
+
+msgid "Waiting and in-service counts are current. Closures use each store’s local dates."
+msgstr "La espera y la atención reflejan el estado actual. Los cierres usan la fecha local de cada tienda."

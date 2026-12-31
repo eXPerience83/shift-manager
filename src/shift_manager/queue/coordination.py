@@ -1,5 +1,9 @@
 """Private aggregate calculation for an already authorized set of locations."""
 
+from zoneinfo import ZoneInfo
+
+from django import forms
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import (
@@ -14,12 +18,17 @@ from django.db.models import (
     Value,
 )
 from django.db.models.functions import Cast, Coalesce
+from django.shortcuts import render
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.accounts.permissions import grants_for, locations_for
 from shift_manager.queue.models import Interaction, QueueEntry
-from shift_manager.queue.report_access import report_scope
+from shift_manager.queue.report_access import report_scope, with_report_challenge
+from shift_manager.queue.reports import ReportFilters
 from shift_manager.queue.service import _location
 
 
@@ -98,15 +107,40 @@ def _direct_scope(request, location_id):
     return identity, locations
 
 
-def direct_summary(request, location_id, start, end):
-    """Check the coordinator's current direct scope before and after the aggregate query."""
-    if not 0 <= (end - start).days < 31:
-        raise PermissionDenied
+class CoordinationFilters(ReportFilters):
+    own = None
+    store_name = forms.CharField(label=_("Search stores"), required=False, max_length=120)
+
+
+@never_cache
+@require_safe
+@login_required
+@with_report_challenge
+def coordination(request, location_id):
+    """Offer only direct coordinator totals from one authorized organization."""
+    store = _location(request.user, location_id, roles=[LocationGrant.Role.COORDINATOR])
     initial = _direct_scope(request, location_id)
-    stores = locations_for(request.user, roles=[LocationGrant.Role.COORDINATOR]).filter(
-        pk__in=[row[1] for row in initial[1]]
-    )
-    rows = list(_location_summary(stores, start, end, timezone.now()).order_by("name", "pk"))
+    now = timezone.now()
+    today = now.astimezone(ZoneInfo(store.timezone_name)).date()
+    form = CoordinationFilters(request.GET or None, initial={"day": today.isoformat()})
+    context = {"store": store, "form": form}
+    status = 400 if form.is_bound and not form.is_valid() else 200
+    if status == 200:
+        filters = form.cleaned_data if form.is_bound else {}
+        start = filters.get("day") or today
+        end = filters.get("end_day") or start
+        locations = locations_for(request.user, roles=[LocationGrant.Role.COORDINATOR]).filter(
+            pk__in=[row[1] for row in initial[1]],
+            organization_id=store.organization_id,
+        )
+        if name := filters.get("store_name"):
+            locations = locations.filter(name__icontains=name)
+        context.update(
+            day=start,
+            end_day=end,
+            rows=list(_location_summary(locations, start, end, now).order_by("name", "pk")),
+        )
+    response = render(request, "queue/coordination.html", context, status=status)
     if _direct_scope(request, location_id) != initial:
         raise PermissionDenied
-    return rows
+    return response
