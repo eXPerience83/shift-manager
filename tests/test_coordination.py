@@ -9,10 +9,18 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from test_visit_details import sign_in
 
-from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.models import (
+    Location,
+    LocationGrant,
+    Organization,
+    Territory,
+    TerritoryEvent,
+    TerritoryGrant,
+    User,
+)
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.queue import coordination
-from shift_manager.queue.coordination import _location_summary
+from shift_manager.queue.coordination import _coordination_locations, _location_summary
 from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails
 
 pytestmark = pytest.mark.django_db
@@ -153,3 +161,78 @@ def test_direct_scope_rechecks_role_report_policy_and_organization(settings, mon
     denied = client.get(url, day, secure=True)
     assert denied.status_code == 403 and "Synthetic South" not in denied.text
     assert [row["pk"] for row in client.get(url, day, secure=True).context["rows"]] == [primary.pk]
+
+
+@pytest.mark.parametrize("count", [1, 34])
+def test_territory_totals_require_both_boundaries_and_keep_direct_overlap(count):
+    org = Organization.objects.create(name="Synthetic")
+    outside = Organization.objects.create(name="Outside")
+    actor = User.objects.create_user(username="synthetic-coordinator")
+    admin = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    agent = User.objects.create_user(username="synthetic-agent")
+    territory = Territory.objects.create(organization=org, name="Synthetic East")
+    allocated = [
+        Location.objects.create(organization=org, name=f"Store {i:02}", territory=territory)
+        for i in range(count)
+    ]
+    other = Location.objects.create(organization=outside, name="Outside store")
+    LocationGrant.objects.create(user=actor, location=other, role=LocationGrant.Role.COORDINATOR)
+    unassigned = Location.objects.create(organization=org, name="Unassigned")
+    LocationGrant.objects.create(
+        user=actor, location=unassigned, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    TerritoryGrant.objects.create(organization=org, user=actor, territory=territory)
+    instant = datetime(2026, 12, 31, 12, tzinfo=UTC)
+    grant = TerritoryEvent.objects.create(
+        organization=org, actor=admin, subject=actor, territory=territory, action="grant"
+    )
+    TerritoryEvent.objects.filter(pk=grant.pk).update(at=instant)
+    for index, store in enumerate(allocated):
+        move = TerritoryEvent.objects.create(
+            organization=org, actor=admin, location=store, territory=territory, action="move"
+        )
+        TerritoryEvent.objects.filter(pk=move.pk).update(at=instant + timedelta(seconds=index + 1))
+
+    first = allocated[0]
+    for number, second in enumerate((-1, 0, 1, 2), 1):
+        ended = instant + timedelta(seconds=second)
+        entry = QueueEntry.objects.create(
+            location=first,
+            number=number,
+            created_by=agent,
+            arrived_at=instant - timedelta(minutes=5),
+        )
+        Interaction.objects.create(
+            entry=entry, agent=agent, started_at=entry.arrived_at, ended_at=ended
+        )
+        VisitDetails.objects.create(entry=entry, notes="Synthetic hidden sentinel")
+    QueueEntry.objects.create(location=first, number=5, created_by=agent, arrived_at=instant)
+
+    def totals():
+        scope = _coordination_locations(actor, org)
+        with CaptureQueriesContext(connection) as queries:
+            rows = list(
+                _location_summary(
+                    scope,
+                    instant.date(),
+                    instant.date(),
+                    instant + timedelta(minutes=1),
+                    derived=True,
+                )
+            )
+        assert len(queries) == 1
+        return {row["pk"]: row for row in rows}
+
+    rows = totals()
+    assert set(rows) == {s.pk for s in allocated}
+    assert rows[first.pk]["closed"] == 1 and rows[first.pk]["waiting"] == 0
+    assert "Synthetic hidden sentinel" not in repr(rows)
+    LocationGrant.objects.create(user=actor, location=first, role=LocationGrant.Role.COORDINATOR)
+    rows = totals()
+    assert len(rows) == count
+    assert rows[first.pk]["closed"] == 4 and rows[first.pk]["waiting"] == 1
+    TerritoryGrant.objects.filter(user=actor).delete()
+    assert list(totals()) == [first.pk]
+    assert totals()[first.pk]["closed"] == 4
+    LocationGrant.objects.filter(user=actor, location=first).delete()
+    assert not totals()
