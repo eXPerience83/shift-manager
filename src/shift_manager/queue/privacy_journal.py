@@ -77,7 +77,7 @@ def initialize():
             db.execute("CREATE TABLE metadata (id TEXT NOT NULL, correction_key TEXT)")
             db.execute(OPERATIONS_SCHEMA)
             db.execute(OPERATIONS_INDEX)
-            db.execute("PRAGMA user_version=1")
+            _add_task_identity(db)
             db.execute("INSERT INTO metadata (id) VALUES (?)", (uuid4().hex,))
         directory = os.open(path.parent, os.O_DIRECTORY)
         try:
@@ -90,25 +90,38 @@ def initialize():
         ) from error
 
 
+def _add_task_identity(db):
+    # Existing visits have no recorded store. Preserve their original ciphertext identity.
+    db.execute(
+        "ALTER TABLE privacy_operations ADD COLUMN kind TEXT NOT NULL DEFAULT 'visit' "
+        "CHECK (kind IN ('visit', 'task'))"
+    )
+    db.execute(
+        "ALTER TABLE privacy_operations ADD COLUMN location INTEGER "
+        "CHECK ((kind = 'visit' AND location IS NULL) OR "
+        "(kind = 'task' AND typeof(location) = 'integer' AND location > 0))"
+    )
+    db.execute("PRAGMA user_version=2")
+
+
 def upgrade(db):
-    version = db.execute("PRAGMA user_version").fetchone()[0]
-    if version == 1:
-        return
-    if version != 0:
-        raise JournalError("The privacy journal schema is unsupported.")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("PRAGMA user_version").fetchone()[0] == 1:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version == 2:
             return
-        db.execute("ALTER TABLE metadata ADD COLUMN correction_key TEXT")
-        db.execute(OPERATIONS_SCHEMA)
-        db.execute(OPERATIONS_INDEX)
-        db.execute(
-            "INSERT INTO privacy_operations (revision, organization, entry, arrived_at, action) "
-            "SELECT revision, organization, entry, arrived_at, action FROM operations"
-        )
-        db.execute("DROP TABLE operations")
-        db.execute("PRAGMA user_version=1")
+        if version == 0:
+            db.execute("ALTER TABLE metadata ADD COLUMN correction_key TEXT")
+            db.execute(OPERATIONS_SCHEMA)
+            db.execute(OPERATIONS_INDEX)
+            db.execute(
+                "INSERT INTO privacy_operations (revision, organization, entry, arrived_at, action) "
+                "SELECT revision, organization, entry, arrived_at, action FROM operations"
+            )
+            db.execute("DROP TABLE operations")
+        elif version != 1:
+            raise JournalError("The privacy journal schema is unsupported.")
+        _add_task_identity(db)
 
 
 def _cipher(db, *, bind=False):
@@ -135,7 +148,7 @@ def decrypt_patch(db, identity, payload):
     except InvalidToken, ValueError, TypeError:
         raise JournalError("The journal correction could not be verified.") from None
     if reference != list(identity) or not isinstance(fields, dict):
-        raise JournalError("The journal correction is for a different visit.")
+        raise JournalError("The journal correction is for a different record.")
     return fields
 
 
@@ -143,7 +156,7 @@ def head(db):
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version == 0:
         query = "SELECT id, (SELECT COALESCE(MAX(revision), 0) FROM operations) FROM metadata"
-    elif version == 1:
+    elif version in (1, 2):
         query = (
             "SELECT id, (SELECT COALESCE(MAX(revision), 0) FROM privacy_operations) FROM metadata"
         )
@@ -198,21 +211,42 @@ def current():
 
 def append(db, organization_id, entries, action, *, fields=None):
     references = [(organization_id, entry.pk, entry.arrived_at.isoformat()) for entry in entries]
+    return _append(db, references, action, fields, kind="visit", location=None)
+
+
+def append_tasks(db, organization_id, tasks, action, *, fields=None):
+    locations = {task.location_id for task in tasks}
+    if len(locations) != 1 or any(
+        task.location.organization_id != organization_id for task in tasks
+    ):
+        raise JournalError("Tasks must belong to a single store in the organization.")
+    location = locations.pop()
+    references = [(organization_id, task.pk, task.created_at.isoformat()) for task in tasks]
+    return _append(db, references, action, fields, kind="task", location=location)
+
+
+def _append(db, references, action, fields, *, kind, location):
     with db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version != 2:
+            raise JournalError("Upgrade the privacy journal before writing.")
         payload = None
         if fields is not None:
             (reference,) = references
+            if kind == "task":
+                reference = (kind, location, *reference)
             value = json.dumps([reference, fields], separators=(",", ":")).encode()
             payload = _cipher(db, bind=True).encrypt(value)
         db.executemany(
-            "INSERT INTO privacy_operations (organization, entry, arrived_at, action, payload) "
-            "VALUES (?, ?, ?, ?, ?)",
-            [(*reference, action, payload) for reference in references],
+            "INSERT INTO privacy_operations (organization, entry, arrived_at, action, payload, kind, location) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(*reference, action, payload, kind, location) for reference in references],
         )
         if action == "erase":
             db.executemany(
                 "UPDATE privacy_operations SET payload = NULL "
-                "WHERE organization = ? AND entry = ? AND arrived_at = ? AND action = 'rectify'",
-                references,
+                "WHERE organization = ? AND entry = ? AND arrived_at = ? AND action = 'rectify' "
+                "AND kind = ? AND location IS ?",
+                [(*reference, kind, location) for reference in references],
             )
     return head(db)[1]

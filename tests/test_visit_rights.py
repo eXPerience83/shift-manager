@@ -429,7 +429,7 @@ def test_previous_journal_format_preserves_its_identity_and_revision(tmp_path, s
     assert VisitDetails.objects.get(entry=visit).privacy == VisitDetails.Privacy.RESTRICTED
     with privacy_journal.journal() as db:
         assert privacy_journal.head(db) == (identity, 1)
-        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
 
         # The previous reader and writer both depend on this table. It must
         # disappear on upgrade so downgrading won't bypass correction replay.
