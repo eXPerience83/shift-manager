@@ -1000,6 +1000,7 @@ async function verifyAdminAcceptance(browser, origin) {
     const permitted = {
       organizations: /^\/organizations\/$/,
       stores: /^\/organizations\/\d+\/$/,
+      territories: /^\/organizations\/\d+\/territories\/$/,
       roles: /^\/organizations\/\d+\/stores\/\d+\/roles\/$/,
       roster: /^\/queue\/\d+\/staff\/$/,
       timezone: /^\/organizations\/\d+\/$/,
@@ -1186,6 +1187,33 @@ async function verifyAdminAcceptance(browser, origin) {
       const storesUrl = admin.url();
       passed("Organization with 34 synthetic stores");
       await capture(admin, "stores", "en", "system", { width: 1440, height: 900 });
+      smokeStage = "C07.3: scoped territory management";
+      await admin.getByRole("link", { name: "Territories" }).click();
+      await admin.locator("#territory-name").fill("Synthetic North");
+      await admin.getByRole("button", { name: "Add territory" }).click();
+      await admin.getByRole("heading", { name: "Synthetic North" }).waitFor();
+      const stores = admin.locator("main select[name=territory]");
+      assert.equal(await stores.count(), 34);
+      await stores.first().selectOption({ label: "Synthetic North" });
+      await admin.getByRole("button", { name: "Apply", exact: true }).first().click();
+      await admin.locator("main select[name=territory] option[selected]").first().waitFor({
+        state: "attached",
+      });
+      assert.equal(
+        await stores.first().evaluate((field) => field.selectedOptions[0].text),
+        "Synthetic North",
+      );
+      assert.equal(await stores.last().inputValue(), "0");
+      for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 1440, height: 900 },
+      ]) {
+        await admin.setViewportSize(viewport);
+        assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await capture(admin, "territories", "en", "system", viewport);
+      }
+      await admin.goto(storesUrl);
+      passed("Territory setup and assignment of one of 34 stores");
       smokeStage = "C09: scoped display name and preview";
       await admin.getByRole("link", { name: "Organization identity" }).click();
       const visualName = "Synthetic international service and customer assistance department";
