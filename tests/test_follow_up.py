@@ -160,6 +160,14 @@ def test_task_projection_revokes_access_when_details_become_hidden(scenario):
     assert page.status_code == 200
     assert "Confirm synthetic delivery" not in page.text and "+12025550123" not in page.text
     assert client.post(task, {"action": "reschedule"}, secure=True).status_code == 400
+    pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
+    listing = client.get(pending, secure=True)
+    assert "review=1" in listing.text and task not in listing.text
+    review = client.get(pending + "&review=1", secure=True)
+    assert task in review.text and "Confirm synthetic delivery" not in review.text
+    assert (
+        client.post(pending + "&review=1", {"customer": "delivery"}, secure=True).status_code == 404
+    )
     store.organization.hidden_visit_fields = ["follow_up"]
     store.organization.save(update_fields=["hidden_visit_fields"])
     assert client.get(task, secure=True).status_code == 404
