@@ -43,6 +43,7 @@ from shift_manager.accounts.recovery import CUTOVER_PREFIX, _cutover  # noqa: E4
 from shift_manager.accounts.trusted_devices import new_device  # noqa: E402
 from shift_manager.queue import privacy_journal, retention  # noqa: E402
 from shift_manager.queue.models import (  # noqa: E402
+    Carrier,
     Interaction,
     QueueEntry,
     ServiceCategory,
@@ -195,6 +196,13 @@ def prepare():
         )
         state["store"], state["other"] = store.pk, other.pk
         state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
+        carrier = Carrier.objects.create(organization=organization, name="Synthetic network")
+        VisitDetails.objects.filter(entry_id__in=state["visits"]).update(
+            carrier=f"name:{carrier.name}"
+        )
+        carrier.name = "Renamed network"
+        carrier.active = False
+        carrier.save(update_fields=["name", "active"])
         category = ServiceCategory.objects.create(
             organization=organization, name="Synthetic reason"
         )
@@ -263,7 +271,7 @@ def advance(state):
                 organization,
                 rectified,
                 "rectify",
-                proposed={"customer_name": "Fictitious corrected"},
+                proposed={"customer_name": "Fictitious corrected", "carrier": "unknown"},
             )
             == "applied"
         )
@@ -644,10 +652,15 @@ def verify_restore(state):
             snapshot.status_code == 200 and b"<strong data-waiting>1</strong>" in snapshot.content
         )
         rectified, restricted, blocked, erased = state["visits"]
-        assert VisitDetails.objects.get(entry_id=rectified).customer_name == "Fictitious corrected"
         assert (
-            VisitDetails.objects.get(entry_id=restricted).privacy == VisitDetails.Privacy.RESTRICTED
+            Carrier.objects.get(organization=store.organization, name="Renamed network").active
+            is False
         )
+        corrected = VisitDetails.objects.get(entry_id=rectified)
+        assert corrected.customer_name == "Fictitious corrected" and corrected.carrier == "unknown"
+        held = VisitDetails.objects.get(entry_id=restricted)
+        assert held.privacy == VisitDetails.Privacy.RESTRICTED
+        assert held.carrier_label() == "Synthetic network"
         assert VisitDetails.objects.get(entry_id=blocked).privacy == VisitDetails.Privacy.BLOCKED
         assert not VisitDetails.objects.filter(entry_id=erased).exists()
         require_error("visit_privacy", "expire-daily")
