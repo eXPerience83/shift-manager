@@ -73,14 +73,18 @@
         <form class="add-ticket queue-create panel" method="post" autocomplete="off" data-queue-write>
           {% csrf_token %}
           <input type="hidden" name="operation" value="{{ creation_operation }}" data-creation-scope="{{ creation_scope }}">
-          <label for="category">{% translate "Category" %}</label>
-          <select id="category" name="category" data-queue-focus="category" required>
-            <option value="">{% translate "Choose a category" %}</option>
-            {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
-          </select>
+          <div class="creation-field">
+            <label for="category">{% translate "Category" %}</label>
+            <select id="category" name="category" data-queue-focus="category" required>
+              <option value="">{% translate "Choose a category" %}</option>
+              {% for category in categories %}<option value="{{ category.option_value|unlocalize }}">{{ category.display_name }}</option>{% endfor %}
+            </select>
+          </div>
           {% if show_arrival_name %}
-            <label for="arrival-name">{% translate "Name (optional)" %}</label>
-            <input id="arrival-name" name="customer_name" type="text" maxlength="160" data-queue-focus="arrival-name">
+            <div class="creation-field">
+              <label for="arrival-name">{% translate "Name (optional)" %}</label>
+              <input id="arrival-name" name="customer_name" type="text" maxlength="160" data-queue-focus="arrival-name">
+            </div>
           {% endif %}
           <div class="actions">
             <button{% if can_start and not next_ticket %} class="primary"{% endif %} type="submit" name="action" value="enqueue" data-queue-focus="enqueue">{% translate "Create ticket" %}</button>
