@@ -16,13 +16,16 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.models import MAX_AGENT_ABSOLUTE_MINUTES
 from shift_manager.accounts.permissions import grants_for, locations_for
+from shift_manager.queue import privacy_journal
+from shift_manager.queue.details import PrivateVisitReporter
 from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import reminder
-from shift_manager.queue.models import QueueEntry, QueueEvent, ServiceCategory
+from shift_manager.queue.models import QueueEntry, QueueEvent, ServiceCategory, VisitDetails
 from shift_manager.queue.service import (
     QUEUE_CREATE_ROLES,
     QUEUE_READ_ROLES,
@@ -59,6 +62,9 @@ class QueueCommand(forms.Form):
     recipient = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     operation = forms.CharField(required=False, max_length=128)
     category = forms.CharField(required=False, max_length=19)
+    customer_name = forms.CharField(
+        required=False, max_length=VisitDetails._meta.get_field("customer_name").max_length
+    )
 
 
 @never_cache
@@ -75,10 +81,12 @@ def locations(request):
     return render(request, "queue/locations.html", {"locations": stores})
 
 
+@sensitive_post_parameters()
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 @login_required
 def location_queue(request, location_id):
+    request.exception_reporter_filter = PrivateVisitReporter()
     captured_at = timezone.now()
     entries = entries_for(request.user, location_id, now=captured_at)
     locations = locations_for(request.user, roles=QUEUE_READ_ROLES)
@@ -90,6 +98,8 @@ def location_queue(request, location_id):
         if form.is_valid():
             try:
                 active_visit = _run_command(request, store.pk, form.cleaned_data)
+            except DatabaseError:
+                status, problem = 503, gettext("The visit could not be saved. Try again.")
             except QueueConflict as error:
                 status, problem = 409, str(error)
             except ValidationError:
@@ -188,6 +198,11 @@ def _queue_context(
         "can_serve": can_serve,
         "can_start": can_serve and not agent_is_busy(user.pk),
         "show_category": "category" not in effective_hidden_fields(store.organization),
+        "show_arrival_name": (
+            can_create
+            and "customer_name" not in effective_hidden_fields(store.organization)
+            and privacy_journal.current()
+        ),
         "categories": (
             ServiceCategory.objects.filter(
                 organization_id=store.organization_id, active=True
@@ -207,6 +222,8 @@ def _creation_signer(request, location_id):
 def _run_command(request, location_id, command):
     user = request.user
     action = command["action"]
+    if command["customer_name"] and action not in ("enqueue", "immediate"):
+        raise ValidationError("Invalid creation operation.")
     if action in ("enqueue", "immediate"):
         try:
             # A live session can outlast one cookie as other tabs renew activity.
@@ -224,7 +241,13 @@ def _run_command(request, location_id, command):
     category = command["category"]
     match action:
         case "enqueue":
-            enqueue(user, location_id, category=category, operation_id=operation_id)
+            enqueue(
+                user,
+                location_id,
+                category=category,
+                operation_id=operation_id,
+                customer_name=command["customer_name"],
+            )
         case "start":
             return start_service(user, location_id, entry_id=entry)
         case "immediate":
@@ -235,6 +258,7 @@ def _run_command(request, location_id, command):
                 entry_id=entry,
                 category=category,
                 operation_id=operation_id,
+                customer_name=command["customer_name"],
             )
         case "finish":
             if entry is None:
