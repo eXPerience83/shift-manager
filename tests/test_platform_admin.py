@@ -610,6 +610,8 @@ def test_identity_recovery_uses_the_current_reference_or_generic_fallback(organi
 
 @pytest.mark.django_db(transaction=True)
 def test_identity_migration_blocks_discarding_custom_names(organizations):
+    # The fixture predates the later report policy migration.
+    Organization.objects.update(report_mode=1)
     previous = ("accounts", "0016_exclusive_commercial_grant")
     executor = MigrationExecutor(connection)
     leaf_targets = executor.loader.graph.leaf_nodes()

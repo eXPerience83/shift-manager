@@ -35,7 +35,7 @@ def test_csv_matches_visible_choice_labels(
     settings, language, customer, document, business, passport
 ):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    parent = Organization.objects.create(name="Synthetic")
+    parent = Organization.objects.create(name="Synthetic", report_mode=1)
     store = Location.objects.create(
         organization=parent, name="Synthetic North", timezone_name="UTC"
     )
