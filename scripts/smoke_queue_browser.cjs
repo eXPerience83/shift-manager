@@ -921,7 +921,12 @@ async function verifyCarrierSnapshot(browser, origin, admin, queueUrl) {
     await admin.getByLabel("Active").uncheck();
     await admin.getByRole("button", { name: "Save carrier" }).click();
     await admin.getByRole("link", { name: /Synthetic carrier Inactive/ }).waitFor();
+    const reportsUrl = new URL("reports/", queueUrl);
+    const challenge = page.waitForResponse(
+      (response) => response.url() === reportsUrl.href && response.request().method() === "GET",
+    );
     await page.locator(".sidebar nav").getByRole("link", { name: "Reports", exact: true }).click();
+    await verifyReportAccess(page, queueUrl, await challenge, "PEER_");
     await page.getByRole("link", { name: "History" }).click();
     await page.getByRole("link", { name: /^Ticket \d+$/ }).click();
     await page.getByText("Synthetic carrier", { exact: true }).waitFor();
