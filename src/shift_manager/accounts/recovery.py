@@ -3,6 +3,7 @@
 import re
 import secrets
 from hashlib import sha256
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
 from django.contrib.sessions.models import Session
@@ -31,7 +32,8 @@ from shift_manager.accounts.models import (
 )
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import has_unresolved_assignment_work
-from shift_manager.queue.models import VisitDetails
+from shift_manager.queue.models import StandaloneTask, VisitDetails
+from shift_manager.queue.retention import expires_on
 
 
 class RecoveryError(Exception):
@@ -155,7 +157,7 @@ def capture(recovery_id, *, initialize=False):
             if row[field] is not None:
                 row[field] = row[field].isoformat()
     return {
-        "version": 2,
+        "version": 3,
         "initialize": initialize,
         "id": recovery_id,
         "journal": settings.VISIT_PRIVACY_JOURNAL_ID,
@@ -186,7 +188,85 @@ def capture(recovery_id, *, initialize=False):
         "restrictions": restrictions,
         "pending_invitations": _pending_invitation_reference(),
         "pending_follow_ups": sorted(_follow_up_proofs().values()),
+        "standalone_tasks": _task_authority(),
     }
+
+
+def _task_authority():
+    """Bind standalone task lifetime and authority without exporting any contact values."""
+    rows = []
+    tasks = StandaloneTask.objects.select_related(
+        "location__organization", "assignee__user", "details"
+    )
+    for task in tasks.order_by("pk").iterator():
+        store = task.location
+        try:
+            local = task.created_at.astimezone(ZoneInfo(store.timezone_name)).date()
+        except (ValueError, ZoneInfoNotFoundError) as error:
+            raise RecoveryError("The task origin cannot be verified.") from error
+        if task.origin_zone != store.timezone_name or task.created_on != local:
+            raise RecoveryError("The task creation boundary cannot be verified.")
+        grant = task.assignee
+        if grant and (
+            grant.location_id != store.pk
+            or grant.role != LocationGrant.Role.AGENT
+            or not grant.user.is_active
+        ):
+            raise RecoveryError("The task holder cannot be verified.")
+        terminal = task.status in (StandaloneTask.Status.EXPIRED, StandaloneTask.Status.ERASED)
+        details = getattr(task, "details", None)
+        if terminal != (details is None):
+            raise RecoveryError("The task and protected details do not agree.")
+        rows.append(
+            {
+                "id": task.pk,
+                "origin": fingerprint(
+                    repr(
+                        (
+                            store.organization_id,
+                            store.pk,
+                            task.created_at.isoformat(),
+                            task.created_on.isoformat(),
+                            task.origin_zone,
+                            task.created_by_id,
+                        )
+                    )
+                ),
+                "status": task.status,
+                "revision": task.revision,
+                "privacy": details.privacy if details is not None else None,
+                "holder": [grant.pk, grant.user_id] if grant else None,
+            }
+        )
+    return rows
+
+
+def _reconcile_tasks(reference):
+    rows = reference.get("standalone_tasks")
+    if not isinstance(rows, list) or any(
+        not isinstance(row, dict) or type(row.get("id")) is not int for row in rows
+    ):
+        raise RecoveryError("Supply the current standalone task authority.")
+    current = {row["id"]: row for row in rows}
+    if len(current) != len(rows):
+        raise RecoveryError("Duplicate standalone task identity.")
+    for row in _task_authority():
+        proof = current.get(row["id"])
+        if proof != row:
+            raise RecoveryError("The restored task authority or state differs from the reference.")
+    now = timezone.now()
+    for task in (
+        StandaloneTask.objects.filter(details__privacy=VisitDetails.Privacy.ORDINARY)
+        .select_related("location__organization")
+        .iterator()
+    ):
+        months = task.location.organization.visit_retention_months
+        if (
+            not months
+            or expires_on(task.created_on, months)
+            <= now.astimezone(ZoneInfo(task.origin_zone)).date()
+        ):
+            raise RecoveryError("Review task expiry before admitting the restored database.")
 
 
 def _follow_up_proofs():
@@ -475,7 +555,7 @@ def reconcile(reference, digest):
     if (
         not valid_id(recovery_id)
         or type(reference["version"]) is not int
-        or reference["version"] not in (1, 2)
+        or reference["version"] not in (1, 2, 3)
         or reference["id"] != recovery_id
         or reference["journal"] != settings.VISIT_PRIVACY_JOURNAL_ID
         or reference["revision"] > int(settings.VISIT_PRIVACY_MIN_REVISION)
@@ -493,8 +573,10 @@ def reconcile(reference, digest):
         return None
     if database_id:
         raise RecoveryError("This database already has a recovery approval. Use a fresh target.")
-    if reference["version"] != 2:
-        raise RecoveryError("Capture a new version 2 reference with current session policies.")
+    if reference["version"] != 3:
+        raise RecoveryError(
+            "Capture a new version 3 reference with current task and session policies."
+        )
     if reference["initialize"] and not _uninitialized():
         raise RecoveryError("The initialization reference requires a fresh, empty database.")
     agents = set()
@@ -508,6 +590,7 @@ def reconcile(reference, digest):
     locations = set(Location.objects.values_list("pk", flat=True))
     _reconcile_grants(reference, active, locations)
     _reconcile_follow_ups(reference)
+    _reconcile_tasks(reference)
     _reconcile_exports(reference, identities, locations)
     # A backup can predate an operator tightening the sign-in policy.
     Organization.objects.filter(agent_mfa_required=False).update(

@@ -14,6 +14,7 @@ from test_visit_retention import journal as journal_fixture
 from test_visit_retention import resume
 
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
+from shift_manager.accounts.recovery import RecoveryError, _reconcile_tasks, _task_authority
 from shift_manager.queue import privacy_journal, retention
 from shift_manager.queue.models import (
     Interaction,
@@ -224,12 +225,16 @@ def test_task_expiry_uses_origin_day_preserves_holds_and_replays(assignment, jou
     assert privacy_journal.current()
 
     # Simulate the earlier database with the later journal preserved.
-    StandaloneTask.objects.filter(pk=open_task.pk).update(status="open", assignee=assignment)
+    authority = _task_authority()
+    StandaloneTask.objects.filter(pk=open_task.pk).update(
+        status="open", assignee=assignment, revision=0
+    )
     StandaloneTaskDetails.objects.create(task=open_task, notes="Synthetic stale detail")
     VisitPrivacyCheckpoint.objects.update(revision=0)
     resume(2)
     open_task.refresh_from_db()
-    assert open_task.assignee_id is None and open_task.status != StandaloneTask.Status.OPEN
+    assert open_task.assignee_id is None and open_task.status == StandaloneTask.Status.EXPIRED
+    assert _task_authority() == authority
     assert not StandaloneTaskDetails.objects.filter(task=open_task).exists()
     assert StandaloneTaskDetails.objects.filter(task=held).exists()
 
@@ -292,3 +297,34 @@ def test_task_rights_preserve_holds_and_release_cannot_restore_expired_details(
     )
     assert not StandaloneTaskDetails.objects.filter(task=blocked).exists()
     assert privacy_journal.current()
+
+
+@pytest.mark.django_db
+def test_recovery_rechecks_task_lifetime_and_holder_without_contact_data(assignment):
+    task = new_task(assignment)
+    StandaloneTaskDetails.objects.create(task=task, customer_name="Synthetic privacy sentinel")
+    store = assignment.location
+    organization = store.organization
+    organization.visit_retention_months = 120
+    organization.save(update_fields=["visit_retention_months"])
+    current = _task_authority()
+    assert "Synthetic privacy sentinel" not in repr(current)
+    reference = {"standalone_tasks": current}
+    _reconcile_tasks(reference)
+    with pytest.raises(RecoveryError):
+        _reconcile_tasks({})
+    with pytest.raises(RecoveryError):
+        _reconcile_tasks({"standalone_tasks": current * 2})
+    StandaloneTask.objects.filter(pk=task.pk).update(assignee=None)
+    with pytest.raises(RecoveryError):
+        _reconcile_tasks(reference)
+    StandaloneTask.objects.filter(pk=task.pk).update(assignee=assignment)
+    organization.visit_retention_months = 1
+    organization.save(update_fields=["visit_retention_months"])
+    with pytest.raises(RecoveryError, match="expiry"):
+        _reconcile_tasks(reference)
+    StandaloneTaskDetails.objects.filter(task=task).update(privacy=VisitDetails.Privacy.BLOCKED)
+    _reconcile_tasks({"standalone_tasks": _task_authority()})
+    StandaloneTask.objects.filter(pk=task.pk).update(created_on=date(2024, 1, 30))
+    with pytest.raises(RecoveryError, match="creation"):
+        _task_authority()
