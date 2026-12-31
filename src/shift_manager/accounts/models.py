@@ -182,10 +182,32 @@ def validate_timezone(value):
         raise ValidationError(_("Enter a valid IANA time zone.")) from error
 
 
+class Territory(models.Model):
+    """One optional grouping level within an organization."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    name = models.CharField(max_length=80, validators=[validate_display_name])
+    revision = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "name"], name="unique_territory_name"),
+            models.UniqueConstraint(fields=["organization", "id"], name="territory_org_identity"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class Location(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     name = models.CharField(max_length=120)
     timezone_name = models.CharField(max_length=128, default="UTC", validators=[validate_timezone])
+    # The migration supplies a composite database FK including organization_id.
+    territory = models.ForeignKey(
+        Territory, on_delete=models.PROTECT, null=True, blank=True, db_constraint=False
+    )
+    territory_revision = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         constraints = [
@@ -194,6 +216,43 @@ class Location(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class TerritoryGrant(models.Model):
+    """Coordination only. Never include these records in operational store grants."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    territory = models.ForeignKey(Territory, on_delete=models.PROTECT, db_constraint=False)
+    user = models.ForeignKey(User, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "territory"], name="unique_territory_grant"),
+        ]
+
+    def __str__(self):
+        return f"Territory {self.territory_id} grant for user {self.user_id}"
+
+
+class TerritoryEvent(models.Model):
+    class Action(models.TextChoices):
+        CREATE = "create", "Create"
+        RENAME = "rename", "Rename"
+        MOVE = "move", "Move"
+        GRANT = "grant", "Grant"
+        REVOKE = "revoke", "Revoke"
+
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    actor = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    subject = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+", null=True)
+    location = models.ForeignKey(Location, on_delete=models.PROTECT, null=True)
+    previous = models.ForeignKey(Territory, on_delete=models.PROTECT, related_name="+", null=True)
+    territory = models.ForeignKey(Territory, on_delete=models.PROTECT, related_name="+", null=True)
+    action = models.CharField(max_length=6, choices=Action.choices)
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Territory event {self.action} in organization {self.organization_id}"
 
 
 class LocationGrant(models.Model):

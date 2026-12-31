@@ -77,7 +77,7 @@ Update affected guides with integrated behavior. Follow [review rules](../AGENTS
 
 ### S01 · protected restore
 
-Require v3 for fresh recovery with current report policy, strictest mode and shortest verification window. Invalidate all report proofs. Verify strictest idle and absolute limits across archive, current policy and defaults with each independently stricter. Reject missing or invalid values, new v1 or v2 references, identity or digest mismatch and incompatible schemas. Accept a legitimate historical receipt retry idempotently. Invalidate old sessions and trusted devices, preserve revocations and emergency MFA. Extend compatibility tests with A01 and A04.
+Require v4 for fresh recovery with current territory, grant and report policy, strictest mode and shortest verification window. Invalidate all report proofs. Verify strictest idle and absolute limits across archive, current policy and defaults with each independently stricter. Reject missing or invalid values, new v1–v3 references, identity or digest mismatch and incompatible schemas. Accept a legitimate historical receipt retry idempotently. Invalidate old sessions and trusted devices, preserve revocations and emergency MFA. Extend compatibility tests with A01 and A04.
 
 ### A01 · keep #186 focused
 
