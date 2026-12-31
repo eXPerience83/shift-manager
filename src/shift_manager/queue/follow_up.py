@@ -127,8 +127,11 @@ def has_unresolved_assignment_work(user_id, store):
     visits = Interaction.objects.filter(agent_id=user_id)
     if visits.filter(ended_at__isnull=True).exists():
         return True
-    follow_ups = visits.filter(
+    follow_ups = Interaction.objects.filter(
         entry__location=store,
+        entry__details__follow_up_grant__location=store,
+        entry__details__follow_up_grant__role=Role.AGENT,
+        entry__details__follow_up_grant__user_id=user_id,
         ended_at__isnull=False,
         transferred=False,
         entry__details__follow_up=True,

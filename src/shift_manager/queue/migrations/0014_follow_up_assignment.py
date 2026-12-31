@@ -38,7 +38,11 @@ def preserve_assignments(apps, schema_editor):
     alias = schema_editor.connection.alias
     details = apps.get_model("queue", "VisitDetails").objects.using(alias)
     events = apps.get_model("queue", "FollowUpEvent").objects.using(alias)
-    if details.filter(follow_up=True).exists() or events.exists():
+    if (
+        details.filter(follow_up=True).exists()
+        or details.filter(follow_up_unverified=True).exists()
+        or events.exists()
+    ):
         raise IrreversibleError(
             "Downgrade would discard pending follow-up assignments or audit events."
         )
@@ -52,6 +56,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.AddField(
+            model_name="visitdetails",
+            name="follow_up_unverified",
+            field=models.BooleanField(default=False, editable=False),
+        ),
         migrations.AddField(
             model_name="visitdetails",
             name="follow_up_grant",

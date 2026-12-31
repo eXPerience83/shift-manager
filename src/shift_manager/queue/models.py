@@ -223,6 +223,8 @@ class VisitDetails(models.Model):
     email = models.EmailField(blank=True)
     notes = models.TextField(max_length=VISIT_NOTES_MAX_LENGTH, blank=True)
     follow_up = models.BooleanField(default=False)
+    # A recovered task without proof needs a deliberate assignment, even after correction.
+    follow_up_unverified = models.BooleanField(default=False, editable=False)
     follow_up_grant = models.ForeignKey(
         LocationGrant, on_delete=models.SET_NULL, null=True, editable=False, related_name="+"
     )

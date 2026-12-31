@@ -673,6 +673,7 @@ def verify_restore(state):
                 assert task.follow_up_grant.user_id == user(label).pk
             else:
                 assert task.follow_up_grant_id is None
+                assert task.follow_up_unverified
         assert LocationGrant.objects.filter(user=user("factor"), location=store).exists()
         print("Verified pending work after unchanged, withdrawn and reissued assignments.")
         snapshot = request(client, "queue-snapshot", store.pk)

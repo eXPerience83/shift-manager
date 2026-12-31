@@ -230,8 +230,9 @@ def _reconcile_follow_ups(reference):
         raise RecoveryError("Invalid pending follow-up reference.")
     verified = set(proofs)
     keep = [pk for pk, proof in _follow_up_proofs().items() if proof in verified]
-    VisitDetails.objects.filter(follow_up_grant__isnull=False).exclude(pk__in=keep).update(
-        follow_up_grant=None
+    # Keep the negative decision when a later correction toggles the pending flag.
+    VisitDetails.objects.filter(follow_up=True).exclude(pk__in=keep).update(
+        follow_up_grant=None, follow_up_unverified=True
     )
 
 
