@@ -206,6 +206,9 @@ eligible agents of that store. Expose only the metadata needed to assign.
 Preserve the creator and intervention attribution. Audit reassignment and the
 eventual resolver. Deny former-store access and prevent customer details from
 following the agent or becoming visible to managers by virtue of assignment.
+The active grant identifies the current holder. Recovery without a matching
+proof leaves the task unassigned, including after correction and replay.
+A planned move checks the current holder and all active services.
 
 ### C07.3 · Territories
 
