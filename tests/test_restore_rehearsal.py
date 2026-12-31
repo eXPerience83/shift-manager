@@ -35,6 +35,9 @@ from shift_manager.accounts.models import (  # noqa: E402
     Organization,
     RecoveryCheckpoint,
     StaffInvitation,
+    Territory,
+    TerritoryEvent,
+    TerritoryGrant,
     TrustedDevice,
     User,
     VisitExportRestriction,
@@ -195,6 +198,25 @@ def prepare():
             expires_at=timezone.now() + timedelta(hours=1),
         )
         state["store"], state["other"] = store.pk, other.pk
+        territory = Territory.objects.create(organization=organization, name="Synthetic territory")
+        store.territory = territory
+        store.territory_revision = 1
+        store.save(update_fields=["territory", "territory_revision"])
+        TerritoryEvent.objects.create(
+            organization=organization,
+            actor=root,
+            location=store,
+            territory=territory,
+            action="move",
+        )
+        TerritoryGrant.objects.create(organization=organization, territory=territory, user=inviter)
+        TerritoryEvent.objects.create(
+            organization=organization,
+            actor=root,
+            subject=inviter,
+            territory=territory,
+            action="grant",
+        )
         state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
         state["tasks"] = {}
         for number, label in enumerate(("current", "revoked", "factor"), start=5):
@@ -402,7 +424,7 @@ def verify_restore(state):
         assert request(client, "sign-in").status_code == 503
         # A legacy or invalid current policy must not open a newly restored database.
         for index, bad_policy in enumerate(
-            ("legacy", "missing", "boolean", "reversed", "identity")
+            ("legacy", "missing", "boolean", "reversed", "identity", "territory_history")
         ):
             invalid = json.loads(REFERENCE.read_bytes())
             current = next(
@@ -416,6 +438,9 @@ def verify_restore(state):
                 current["agent_idle_minutes"] = True
             elif bad_policy == "identity":
                 invalid["id"] = uuid4().hex
+            elif bad_policy == "territory_history":
+                assert len(invalid["territory_history"]) == 2
+                invalid["territory_history"].reverse()
             else:
                 current["agent_idle_minutes"] = 120
                 current["agent_absolute_minutes"] = 60
@@ -538,6 +563,9 @@ def verify_restore(state):
         apply_reference(REFERENCE, state["digest"])
         restored_organization = Location.objects.get(pk=state["store"]).organization
         assert restored_organization.agent_mfa_required
+        assert TerritoryEvent.objects.count() == 2
+        grant = TerritoryGrant.objects.get(user=user("inviter"))
+        assert grant.territory_id == Location.objects.get(pk=state["store"]).territory_id
         assert restored_organization.agent_idle_minutes == 1
         assert restored_organization.agent_absolute_minutes == 60
         for label, limits in (("archive", (2, 90)), ("defaults", (15, 480))):
