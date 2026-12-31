@@ -247,7 +247,8 @@ def complete_service(user, location_id, *, entry_id, category_id=None, interacti
     return interaction
 
 
-def transfer_recipients(user, location):
+def eligible_agents(user, location):
+    """Same-store agents able to sign in, regardless of current service load."""
     if not mfa_configured():
         return User.objects.none()
     return (
@@ -260,8 +261,13 @@ def transfer_recipients(user, location):
         .exclude(pk=user.pk)
         .exclude(password__startswith=UNUSABLE_PASSWORD_PREFIX)
         .exclude(password="")
-        .exclude(pk__in=Interaction.objects.filter(ended_at__isnull=True).values("agent_id"))
         .order_by("username")
+    )
+
+
+def transfer_recipients(user, location):
+    return eligible_agents(user, location).exclude(
+        pk__in=Interaction.objects.filter(ended_at__isnull=True).values("agent_id")
     )
 
 
