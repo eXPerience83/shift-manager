@@ -710,6 +710,9 @@ msgstr "Accesos directos de la tienda"
 msgid "Unassigned follow-ups"
 msgstr "Seguimientos sin asignar"
 
+msgid "Follow-ups to review"
+msgstr "Seguimientos por revisar"
+
 msgid "Select an agent"
 msgstr "Selecciona un comercial"
 

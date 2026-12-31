@@ -500,7 +500,8 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
     if interaction_id is None:
         if pending and "follow_up" in hidden:
             raise Http404
-        show_next_contact = pending and "next_contact" not in hidden
+        review = pending and request.GET.get("review") == "1"
+        show_next_contact = pending and not review and "next_contact" not in hidden
         period = request.GET.get("period", "") if show_next_contact else ""
         if period not in PENDING_PERIODS:
             period = ""
@@ -512,18 +513,28 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
             "unscheduled": {f"{CONTACT_DATE}__isnull": True},
         }
         if pending:
-            interventions = pending_interventions(
-                interventions.filter(entry__details__follow_up_grant__user=request.user),
-                store,
-                organization,
-                now,
-            ).select_related("entry__details")
+            assigned = interventions.filter(entry__details__follow_up_grant__user=request.user)
+            actionable = pending_interventions(assigned, store, organization, now)
+            # A reassigned legacy task has no personal-history link for its recipient.
+            # Keep its resolution reachable without counting it as an actionable task.
+            incomplete = resolvable_interventions(assigned, store, organization, now).exclude(
+                pk__in=actionable.values("pk")
+            )
+            if review:
+                if request.method == "POST":
+                    raise Http404
+                interventions = incomplete
+            else:
+                context["needs_review"] = incomplete.exclude(agent=request.user).exists()
+                interventions = actionable.select_related("entry__details")
             if period in date_filters:
                 interventions = interventions.filter(**date_filters[period])
         searching = request.method == "POST"
         if searching and not pending:
             interventions = ordinary_interventions(interventions, store, organization, now)
-        interventions, search = filter_visits(request, interventions, hidden, tasks=pending)
+        search = None
+        if not review:
+            interventions, search = filter_visits(request, interventions, hidden, tasks=pending)
         invalid = searching and not search.is_valid()
         if searching:
             interventions = interventions.select_related("entry__details")
@@ -532,11 +543,14 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
         list_url = reverse("my-visits", args=[store.pk])
         if pending:
             list_url += "?pending=1"
+        if review:
+            list_url += "&review=1"
         if period in date_filters:
             list_url += f"&period={period}"
         context.update(
             page=pages.get_page((request.POST if searching else request.GET).get("page")),
             pending=pending,
+            review=review,
             show_follow_up="follow_up" not in hidden,
             search=search,
             searching=searching,
