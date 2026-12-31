@@ -1,0 +1,2 @@
+{% load i18n %}
+<p class="field-counter" id="{{ field.id_for_label }}-counter" data-character-counter data-target="{{ field.id_for_label }}" data-unit="{% translate 'characters' %}" aria-live="polite" aria-atomic="true">{{ field.value|default_if_none:""|length }} / {{ field.field.max_length }} {% translate "characters" %}</p>

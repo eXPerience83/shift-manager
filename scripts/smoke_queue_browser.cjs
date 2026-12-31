@@ -2621,7 +2621,18 @@ async function verifyIndependentTask(page, queueUrl) {
   await page.getByRole("link", { name: "New task" }).click();
   smokeStage = "C06 fill independent contact";
   await page.locator("#id_phone").fill("+12025550123");
-  await page.getByLabel("Notes").fill("Synthetic independent action");
+  const notes = page.getByLabel("Notes");
+  await notes.fill("x".repeat(501));
+  assert(await notes.evaluate((field) => field.validity.customError));
+  await notes.fill("Synthetic independent action");
+  assert(await notes.evaluate((field) => field.validity.valid));
+  assert.match(await notes.getAttribute("aria-describedby"), /id_notes-counter/);
+  const viewport = page.viewportSize();
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await page.setViewportSize(viewport);
   smokeStage = "C06 submit independent contact";
   await page.getByRole("button", { name: "Create task" }).click();
   const task = page.getByRole("link", { name: /^Task \d+/ });
