@@ -37,9 +37,10 @@ def bind_pending_follow_ups(apps, schema_editor):
         apps.get_model("accounts", "RecoveryCheckpoint").objects.using(alias).filter(pk=1).first()
     )
     if receipt is not None:
-        details.filter(entry__interactions__ended_at__lte=receipt.completed_at).update(
-            follow_up_unverified=True
-        )
+        details.filter(
+            entry__interactions__transferred=False,
+            entry__interactions__ended_at__lte=receipt.completed_at,
+        ).update(follow_up_unverified=True)
     details.filter(follow_up=True, follow_up_unverified=False).update(
         follow_up_grant_id=Subquery(assignment)
     )
