@@ -1,9 +1,12 @@
 """Verify local date attribution, wait intervals and aggregate access."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from cryptography.fernet import Fernet
+from django.db import connections
+from django.urls import reverse
 from test_visit_details import sign_in
 
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
@@ -11,7 +14,8 @@ from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent, Visi
 
 
 @pytest.mark.django_db(transaction=True)
-def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
+@pytest.mark.parametrize("retains_agent", [False, True])
+def test_daily_report_counts_by_end_date_and_authorized_scope(settings, monkeypatch, retains_agent):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     parent = Organization.objects.create(name="Synthetic A")
     other = Organization.objects.create(name="Synthetic B")
@@ -31,6 +35,11 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
         (admin, LocationGrant.Role.LOCATION_ADMIN),
     ):
         LocationGrant.objects.create(user=user, location=store, role=role)
+
+    if retains_agent:
+        LocationGrant.objects.create(
+            user=coordinator, location=store, role=LocationGrant.Role.AGENT
+        )
 
     midnight = datetime(2026, 12, 3, 23, tzinfo=UTC)  # 00:00 on Dec 4 in Madrid
 
@@ -112,8 +121,40 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings):
     own_period = own.get(url, {"day": "2026-12-03", "end_day": "2026-12-05"}, secure=True)
     assert [row["interventions"] for _, row in own_period.context["daily"]] == [1, 0, 0]
     assert b"Completed visits" not in own_period.content
-    LocationGrant.objects.filter(user=coordinator, location=store).delete()
-    assert decoded.get(url, secure=True).status_code == 403
+    # Observe a committed revocation between the read snapshot and the response.
+    from shift_manager.queue import reports
+
+    grant = LocationGrant.objects.get(
+        user=coordinator, location=store, role=LocationGrant.Role.COORDINATOR
+    )
+    revoke = reverse("revoke-platform-role", args=[parent.pk, store.pk, grant.pk])
+    operator = sign_in(root)
+    original = reports.render
+
+    def withdraw_grant():
+        try:
+            return operator.post(revoke, secure=True).status_code
+        finally:
+            connections.close_all()
+
+    def before_render(*args, **kwargs):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(withdraw_grant).result(timeout=10) == 302
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(reports, "render", before_render)
+    in_flight = decoded.get(url, {"day": "2026-12-04"}, secure=True)
+    assert in_flight.status_code == 403
+    assert b"Completed visits" not in in_flight.content
+    assert not LocationGrant.objects.filter(pk=grant.pk).exists()
+    monkeypatch.setattr(reports, "render", original)
+    after = decoded.get(url, {"day": "2026-12-04"}, secure=True)
+    if retains_agent:
+        assert after.status_code == 200
+        assert after.context["own"] and after.context["visits"] is None
+        assert after.context["timings"]["count"] == 0
+    else:
+        assert after.status_code == 403
 
 
 @pytest.mark.django_db(transaction=True)
