@@ -1896,12 +1896,28 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
       return number;
     };
     const call = (tab, number) => tab.getByRole("button", { name: `Call ticket ${number}` });
+    const arrivalName = "Synthetic arrival for focus regression";
+    const draftName = "Synthetic unfinished arrival";
+    const arrival = page.locator("#arrival-name");
+    await arrival.fill(draftName);
+    await arrival.focus();
     smokeStage = "focus regression: add first ticket";
+    await peer.locator("#arrival-name").fill(arrivalName);
     const first = await add();
     smokeStage = "focus regression: add second ticket";
     const second = await add();
+    const snapshotPath = new URL("snapshot/", queueUrl).pathname;
+    const snapshot = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === snapshotPath,
+    );
     await refreshQueue(page);
+    const snapshotResponse = await snapshot;
+    assert(snapshotResponse.ok());
+    assert(!(await snapshotResponse.text()).includes(arrivalName));
     await call(page, second).waitFor();
+    assert(!(await page.locator(".board-list").textContent()).includes(arrivalName));
+    assert.equal(await arrival.inputValue(), draftName);
+    assert(await arrival.evaluate((field) => field === document.activeElement));
     await call(page, first).focus();
 
     smokeStage = "focus regression: claim another ticket and preserve queue focus";
@@ -1913,6 +1929,8 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     await resumeAndFinish(peer);
     smokeStage = "focus regression: claim the focused ticket and recover queue focus";
     await call(peer, first).click();
+    await peer.locator("[data-visit-form]").waitFor();
+    assert.equal(await peer.locator("#id_customer_name").inputValue(), arrivalName);
     await returnToQueueAfterClaim(peer);
     await refreshQueue(page);
     await call(page, first).waitFor({ state: "detached", timeout: 5000 });
