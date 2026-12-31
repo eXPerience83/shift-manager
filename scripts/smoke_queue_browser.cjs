@@ -2611,6 +2611,31 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   console.log("B07 discarded the draft after session loss and kept the active visit recoverable.");
 }
 
+async function verifyIndependentTask(page, queueUrl) {
+  smokeStage = "C06 create and resolve an independent task through the agenda";
+  const navigation = page.getByRole("navigation", { name: "Main navigation" });
+  await navigation.getByRole("link", { name: "Agenda", exact: true }).click();
+  const day = await page.locator("#agenda-day-input").inputValue();
+  await navigation.getByRole("link", { name: "Pending follow-ups" }).click();
+  await page.getByRole("link", { name: "New task" }).click();
+  await page.locator("#id_phone").fill("+12025550123");
+  await page.getByLabel("Notes").fill("Synthetic independent action");
+  await page.getByRole("button", { name: "Create task" }).click();
+  const task = page.getByRole("link", { name: /^Task \d+/ });
+  await task.click();
+  await page.locator("#id_next_contact").fill(day);
+  await page.locator("#id_contact_time").fill("12:45");
+  await page.getByRole("button", { name: "Save contact date" }).click();
+  await navigation.getByRole("link", { name: "Agenda", exact: true }).click();
+  await task.click();
+  await page.getByText("Synthetic independent action", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Mark follow-up resolved" }).click();
+  await page.locator("main").getByRole("heading", { name: /Pending this day/ }).waitFor();
+  assert.equal(await task.count(), 0);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.goto(queueUrl);
+}
+
 async function verifyFollowUpNavigation(page, queueUrl) {
   const navigation = page.getByRole("navigation", { name: "Main navigation" });
   smokeStage = "B04 create and finish an undated follow-up";
@@ -3055,6 +3080,7 @@ async function smoke() {
       await verifyVisitDraft(browser, page, context, queueUrl);
       smokeStage = "B04 agenda, pending return and personal history";
       await verifyFollowUpNavigation(page, queueUrl);
+      await verifyIndependentTask(page, queueUrl);
       smokeStage = "focus and permission invalidation";
       await verifyFocusedQueue(browser, page, queueUrl, username);
     }
