@@ -1,6 +1,7 @@
 """Contract checks for territory storage and authentication boundaries."""
 
 import secrets
+from datetime import timedelta
 
 import pytest
 from cryptography.fernet import Fernet
@@ -26,13 +27,19 @@ from shift_manager.accounts.models import (
     TerritoryGrant,
     User,
 )
-from shift_manager.accounts.recovery import RecoveryError, _reconcile_territories
+from shift_manager.accounts.recovery import (
+    RecoveryError,
+    _reconcile_territories,
+    _territory_history,
+)
 from shift_manager.accounts.sessions import ABSOLUTE_SECONDS, IDLE_SECONDS, session_limits
 from shift_manager.accounts.territories import (
     TerritoryConflict,
     assign_location,
     change_territory_grant,
+    effective_window,
     save_territory,
+    territory_at,
 )
 from shift_manager.accounts.trusted_devices import DEVICE_COOKIE, new_device
 
@@ -161,6 +168,7 @@ def test_recovery_keeps_only_exact_grants_and_rejects_changed_membership(scenari
     unused = Territory.objects.create(organization=organization, name="Synthetic second")
     TerritoryGrant.objects.create(user=user, organization=organization, territory=unused)
     reference = {
+        "territory_history": _territory_history(),
         "territories": list(Territory.objects.values("id", "organization_id", "name", "revision")),
         "locations": list(
             Location.objects.values("id", "organization_id", "territory_id", "territory_revision")
@@ -171,7 +179,7 @@ def test_recovery_keeps_only_exact_grants_and_rejects_changed_membership(scenari
             )
         ),
     }
-    for key in ("territories", "locations", "territory_grants"):
+    for key in ("territories", "locations", "territory_grants", "territory_history"):
         with pytest.raises(RecoveryError), transaction.atomic():
             _reconcile_territories({k: v for k, v in reference.items() if k != key}, {user.pk})
     with pytest.raises(RecoveryError), transaction.atomic():
@@ -307,3 +315,79 @@ def test_territory_never_supplies_store_authority_or_personal_report_proof(scena
     assert client.get(reverse("manage-staff", args=[store.pk]), secure=True).status_code == 404
     assert client.get(reverse("location-queue", args=[outside.pk]), secure=True).status_code == 200
     assert not ReportProof.objects.filter(user=actor).exists()
+
+
+@pytest.mark.django_db
+def test_effective_history_and_live_grant_are_distinct_after_return(scenario):
+    actor, _, org, store, direct, first = scenario
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    request = administrator(root)
+    enroll(actor)
+    second = save_territory(request, org.pk, "Synthetic second")
+    assign_location(request, org.pk, store.pk, first.pk, 0)
+    first.refresh_from_db()
+    change_territory_grant(request, org.pk, first.pk, actor.pk, first.revision, grant=True)
+    actor.refresh_from_db()
+    store.refresh_from_db()
+    start = TerritoryEvent.objects.get(action="move").at
+    granted = TerritoryEvent.objects.get(action="grant").at
+    assert territory_at(store, start - timedelta(microseconds=1)) == (False, None)
+    assert territory_at(store, start) == (True, first.pk)
+    assert effective_window(actor, store) == granted
+    original = _territory_history()
+    assign_location(request, org.pk, store.pk, second.pk, 1)
+    moved = TerritoryEvent.objects.get(action="move", territory=second).at
+    store.refresh_from_db()
+    actor.refresh_from_db()
+    assert effective_window(actor, store) is None
+    assert territory_at(store, moved - timedelta(microseconds=1)) == (True, first.pk)
+    assert territory_at(store, moved) == (True, second.pk)
+    assign_location(request, org.pk, store.pk, first.pk, 2)
+    store.refresh_from_db()
+    actor.refresh_from_db()
+    returned = TerritoryEvent.objects.filter(action="move").latest("pk").at
+    assert effective_window(actor, store) == returned
+    assert territory_at(store, moved) == (True, second.pk)
+    assert territory_at(store, returned) == (True, first.pk)
+    assert LocationGrant.objects.filter(pk=direct.pk, user=actor).exists()
+    assert _territory_history() != original
+    with pytest.raises(RecoveryError, match="history differs"):
+        _reconcile_territories(
+            {
+                "territory_history": original,
+                "territories": [],
+                "locations": [],
+                "territory_grants": [],
+            },
+            {actor.pk},
+        )
+    first.refresh_from_db()
+    change_territory_grant(request, org.pk, first.pk, actor.pk, first.revision, grant=False)
+    assert effective_window(actor, store) is None
+    first.refresh_from_db()
+    change_territory_grant(request, org.pk, first.pk, actor.pk, first.revision, grant=True)
+    assert effective_window(actor, store) is None
+    actor.refresh_from_db()
+    assert (
+        effective_window(actor, store)
+        == TerritoryEvent.objects.filter(action="grant").latest("pk").at
+    )
+    assign_location(request, org.pk, store.pk, None, 3)
+    store.refresh_from_db()
+    assert territory_at(store, TerritoryEvent.objects.latest("pk").at) == (True, None)
+    assert effective_window(actor, store) is None
+
+
+@pytest.mark.django_db
+def test_ambiguous_transition_rolls_back_all_changes(scenario, monkeypatch):
+    _, _, org, store, _, territory = scenario
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    request = administrator(root)
+    assign_location(request, org.pk, store.pk, territory.pk, 0)
+    instant = TerritoryEvent.objects.get().at
+    monkeypatch.setattr(timezone, "now", lambda: instant)
+    with pytest.raises(TerritoryConflict):
+        assign_location(request, org.pk, store.pk, None, 1)
+    store.refresh_from_db()
+    assert store.territory_id == territory.pk and store.territory_revision == 1
+    assert TerritoryEvent.objects.count() == 1

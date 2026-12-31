@@ -30,6 +30,7 @@ from shift_manager.accounts.models import (
     ReportProof,
     StaffInvitation,
     Territory,
+    TerritoryEvent,
     TerritoryGrant,
     TrustedDevice,
     User,
@@ -162,7 +163,7 @@ def capture(recovery_id, *, initialize=False):
             if row[field] is not None:
                 row[field] = row[field].isoformat()
     return {
-        "version": 4,
+        "version": 5,
         "initialize": initialize,
         "id": recovery_id,
         "journal": settings.VISIT_PRIVACY_JOURNAL_ID,
@@ -200,6 +201,7 @@ def capture(recovery_id, *, initialize=False):
             Location.objects, "id", "name", "organization_id", "territory_id", "territory_revision"
         ),
         "territories": _rows(Territory.objects, "id", "name", "organization_id", "revision"),
+        "territory_history": _territory_history(),
         "territory_grants": _rows(
             TerritoryGrant.objects, "id", "user_id", "organization_id", "territory_id"
         ),
@@ -347,9 +349,35 @@ def _reconcile_report_policy(organization, current):
     organization.report_revision = revision + 1
 
 
+def _territory_history():
+    """Bind the entire ordered transition history, including moves back to a former scope."""
+    previous = {}
+    evidence = []
+    for event in TerritoryEvent.objects.order_by("pk").iterator():
+        organization = event.organization_id
+        if organization in previous and event.at <= previous[organization]:
+            raise RecoveryError("Ambiguous territory transition order.")
+        previous[organization] = event.at
+        identity = (
+            event.pk,
+            organization,
+            event.action,
+            event.location_id,
+            event.previous_id,
+            event.territory_id,
+            event.subject_id,
+            event.actor_id,
+            event.at.isoformat(),
+        )
+        evidence.append(fingerprint(repr(identity)))
+    return evidence
+
+
 def _reconcile_territories(reference, active):
     """Retain proven assignments only. A changed store boundary needs separate review."""
     try:
+        if reference["territory_history"] != _territory_history():
+            raise RecoveryError("The territory history differs from the current reference.")
         scopes = reference["territories"]
         memberships = reference["locations"]
         grants = reference["territory_grants"]
@@ -607,7 +635,7 @@ def reconcile(reference, digest):
     if (
         not valid_id(recovery_id)
         or type(reference["version"]) is not int
-        or reference["version"] not in (1, 2, 3, 4)
+        or reference["version"] not in (1, 2, 3, 4, 5)
         or reference["id"] != recovery_id
         or reference["journal"] != settings.VISIT_PRIVACY_JOURNAL_ID
         or reference["revision"] > int(settings.VISIT_PRIVACY_MIN_REVISION)
@@ -625,9 +653,9 @@ def reconcile(reference, digest):
         return None
     if database_id:
         raise RecoveryError("This database already has a recovery approval. Use a fresh target.")
-    if reference["version"] != 4:
+    if reference["version"] != 5:
         raise RecoveryError(
-            "Capture a new version 4 reference with current territory, session and report policies."
+            "Capture a new version 5 reference with current territory, session and report policies."
         )
     if reference["initialize"] and not _uninitialized():
         raise RecoveryError("The initialization reference requires a fresh, empty database.")
