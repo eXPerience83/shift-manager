@@ -405,8 +405,23 @@ def test_assign_individual_and_batch_with_private_inbox_and_audit(assignment_cas
 
 
 @pytest.mark.django_db(transaction=True)
-def test_withdrawal_and_assignment_serialize_on_the_original_store(assignment_case):
+@pytest.mark.parametrize("kind", ["tickets", "tasks"])
+def test_withdrawal_and_assignment_serialize_on_the_original_store(assignment_case, kind):
     client, _, store, entries, grant = assignment_case
+    selected = [1, 2]
+    if kind == "tasks":
+        now = timezone.now()
+        selected = []
+        for _ in range(2):
+            task = StandaloneTask.objects.create(
+                location=store,
+                created_by=entries[0].created_by,
+                created_at=now,
+                created_on=now.date(),
+                origin_zone=store.timezone_name,
+            )
+            StandaloneTaskDetails.objects.create(task=task, notes="Synthetic task")
+            selected.append(task.pk)
     manager = User.objects.create_user(username="synthetic-second-manager")
     LocationGrant.objects.create(
         location=store, user=manager, role=LocationGrant.Role.LOCATION_ADMIN
@@ -426,7 +441,7 @@ def test_withdrawal_and_assignment_serialize_on_the_original_store(assignment_ca
             send,
             client,
             reverse("assign-follow-ups", args=[store.pk]),
-            {"tickets": [1, 2], "recipient": grant.pk},
+            {kind: selected, "recipient": grant.pk},
         )
         revoke = pool.submit(send, second, reverse("revoke-agent", args=[store.pk, grant.pk]), {})
         result = assign.result()
@@ -439,7 +454,18 @@ def test_withdrawal_and_assignment_serialize_on_the_original_store(assignment_ca
         ).count()
         == 3
     )
-    actions = list(FollowUpEvent.objects.order_by("pk").values_list("action", flat=True))
+    if kind == "tasks":
+        assert (
+            StandaloneTask.objects.filter(
+                pk__in=selected, status=StandaloneTask.Status.OPEN, assignee=None
+            ).count()
+            == 2
+        )
+        events = StandaloneTaskEvent.objects.all()
+        assert not FollowUpEvent.objects.exists()
+    else:
+        events = FollowUpEvent.objects.all()
+    actions = list(events.order_by("pk").values_list("action", flat=True))
     assert actions == (["assigned", "assigned", "withdrawn", "withdrawn"] if result == 302 else [])
 
 
