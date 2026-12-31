@@ -185,6 +185,10 @@ def ordinary_tasks(store, organization, now):
     return tasks
 
 
+def unassigned_tasks(store, organization, now):
+    return ordinary_tasks(store, organization, now).filter(assignee__isnull=True)
+
+
 def ordinary_interventions(interventions, store, organization, now):
     """Apply the same local closure boundary as expiry before the job has run."""
     active = Interaction.objects.filter(entry_id=OuterRef("entry_id"), ended_at__isnull=True)

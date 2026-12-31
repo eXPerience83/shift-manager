@@ -24,7 +24,14 @@ from shift_manager.accounts.models import (
     User,
 )
 from shift_manager.accounts.sessions import VERIFIED, session_time
-from shift_manager.queue.models import FollowUpEvent, ServiceCategory, VisitDetails
+from shift_manager.queue.models import (
+    FollowUpEvent,
+    ServiceCategory,
+    StandaloneTask,
+    StandaloneTaskDetails,
+    StandaloneTaskEvent,
+    VisitDetails,
+)
 from shift_manager.queue.service import complete_service
 
 
@@ -518,4 +525,47 @@ def test_assignment_requires_authorization_recent_mfa_and_visible_field(assignme
     assert not VisitDetails.objects.filter(
         entry__in=entries, follow_up_grant__isnull=False
     ).exists()
+    assert not FollowUpEvent.objects.filter(action=FollowUpEvent.Action.ASSIGNED).exists()
+
+
+@pytest.mark.django_db
+def test_independent_assignment_separates_ticket_numbers_and_preserves_task_ownership(
+    assignment_case,
+):
+    client, manager, store, entries, grant = assignment_case
+    inbox = reverse("unassigned-follow-ups", args=[store.pk])
+    path = reverse("assign-follow-ups", args=[store.pk])
+    former = entries[0].created_by
+    instant = timezone.now()
+    tasks = [
+        StandaloneTask.objects.create(
+            location=store,
+            created_by=former,
+            created_at=instant,
+            created_on=instant.date(),
+            origin_zone=store.timezone_name,
+        )
+        for _ in range(3)
+    ]
+    for task in tasks:
+        StandaloneTaskDetails.objects.create(task=task, notes="Sensitive synthetic note")
+    StandaloneTaskDetails.objects.filter(task=tasks[2]).update(privacy=VisitDetails.Privacy.BLOCKED)
+    response = client.get(inbox, secure=True)
+    ids = [task.pk for task in tasks[:2]]
+    assert list(response.context["task_page"]) == ids
+    assert "Sensitive synthetic note" not in response.text
+    data = {"recipient": grant.pk, "tasks": ids}
+    assert client.post(path, {**data, "tickets": [1]}, secure=True).status_code == 404
+    assert client.post(path, {**data, "tasks": [*ids, tasks[2].pk]}, secure=True).status_code == 409
+    assert not StandaloneTaskEvent.objects.exists()
+    assert client.post(path, data, secure=True).url == inbox
+    assert client.post(path, data, secure=True).status_code == 409
+    assert not list(client.get(inbox, secure=True).context["task_page"])
+    assert StandaloneTask.objects.filter(assignee=grant, created_by=former, revision=1).count() == 2
+    assert (
+        StandaloneTaskEvent.objects.filter(
+            actor=manager, subject=grant.user, action=StandaloneTaskEvent.Action.ASSIGNED
+        ).count()
+        == 2
+    )
     assert not FollowUpEvent.objects.filter(action=FollowUpEvent.Action.ASSIGNED).exists()

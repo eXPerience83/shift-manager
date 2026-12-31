@@ -28,6 +28,7 @@ from shift_manager.queue.follow_up import (
     CONTACT_DATE,
     pending_interventions,
     unassigned_follow_up_ids,
+    unassigned_tasks,
 )
 from shift_manager.queue.models import Interaction
 from shift_manager.queue.search import filter_visits
@@ -48,14 +49,19 @@ def unassigned_follow_ups(request, location_id):
     if not privacy_journal.current():
         return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
 
-    tasks = unassigned_follow_up_ids(store, organization, timezone.now())
+    now = timezone.now()
+    tasks = unassigned_follow_up_ids(store, organization, now)
     numbers = tasks.order_by("entry__number", "pk").values_list("entry__number", flat=True)
     page = Paginator(numbers, 25).get_page(request.GET.get("page"))
-    recipients = eligible_follow_up_grants(request.user, store) if page else ()
+    independent = (
+        unassigned_tasks(store, organization, now).order_by("pk").values_list("pk", flat=True)
+    )
+    task_page = Paginator(independent, 25).get_page(request.GET.get("task_page"))
+    recipients = eligible_follow_up_grants(request.user, store) if page or task_page else ()
     response = render(
         request,
         "queue/unassigned_follow_ups.html",
-        {"store": store, "page": page, "recipients": recipients},
+        {"store": store, "page": page, "task_page": task_page, "recipients": recipients},
     )
     require_current_visit_policy(organization)
     if not privacy_journal.current():
