@@ -269,6 +269,110 @@ class FollowUpEvent(models.Model):
         return f"Follow-up {self.action} for entry {self.entry_id}"
 
 
+class StandaloneTask(models.Model):
+    """Store-local work with its own lifetime and no queue or intervention identity."""
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        RESOLVED = "resolved", "Resolved"
+        EXPIRED = "expired", "Expired"
+        ERASED = "erased", "Erased"
+
+    location = models.ForeignKey(Location, on_delete=models.PROTECT)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(editable=False)
+    created_on = models.DateField(editable=False)
+    origin_zone = models.CharField(max_length=128, editable=False)
+    assignee = models.ForeignKey(
+        LocationGrant, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.OPEN)
+    revision = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status="open")
+                | models.Q(status__in=["resolved", "expired", "erased"], assignee__isnull=True),
+                name="standalone_task_valid_state",
+            ),
+        ]
+        indexes = [models.Index(fields=["location", "created_on"], name="task_store_created")]
+
+    def __str__(self):
+        return f"Standalone task {self.pk}"
+
+
+class StandaloneTaskDetails(models.Model):
+    """Removable personal data, kept separate from the operational record."""
+
+    task = models.OneToOneField(StandaloneTask, on_delete=models.PROTECT, related_name="details")
+    privacy = models.PositiveSmallIntegerField(
+        choices=VisitDetails.Privacy.choices, default=VisitDetails.Privacy.ORDINARY
+    )
+    customer_type = models.CharField(
+        max_length=11, choices=VisitDetails.CustomerType.choices, blank=True
+    )
+    customer_name = models.CharField(max_length=160, blank=True)
+    document_type = models.CharField(
+        max_length=10, choices=VisitDetails.DocumentType.choices, blank=True
+    )
+    document_number = models.CharField(max_length=40, blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    notes = models.TextField(max_length=VISIT_NOTES_MAX_LENGTH, blank=True)
+    next_contact = models.DateField(null=True, blank=True)
+    contact_time = models.TimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(privacy__in=[0, 1, 2]), name="valid_task_detail_privacy"
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(document_type="cif") | models.Q(customer_type="business"),
+                name="task_cif_only_for_business",
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length("notes"), VISIT_NOTES_MAX_LENGTH),
+                name="task_notes_max_500",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(contact_time__isnull=True)
+                | models.Q(next_contact__isnull=False),
+                name="task_time_requires_date",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Details for task {self.task_id}"
+
+
+class StandaloneTaskEvent(models.Model):
+    class Action(models.TextChoices):
+        CREATED = "created", "Created"
+        ASSIGNED = "assigned", "Assigned"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+        SCHEDULED = "scheduled", "Scheduled"
+        RESOLVED = "resolved", "Resolved"
+        EXPIRED = "expired", "Expired"
+        ERASED = "erased", "Erased"
+
+    task = models.ForeignKey(StandaloneTask, on_delete=models.PROTECT)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    subject = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    action = models.CharField(max_length=9, choices=Action.choices)
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Task {self.task_id} event {self.action}"
+
+
 class VisitPrivacyAudit(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True)
