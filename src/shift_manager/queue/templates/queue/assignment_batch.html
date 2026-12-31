@@ -1,8 +1,8 @@
 {% load i18n l10n %}
 <section class="panel">
-  {% if kind == "tasks" %}<h2>{% translate "Independent tasks" %}</h2>{% endif %}
+  {% if kind == "tasks" %}<h2 id="independent-tasks">{% translate "Independent tasks" %}</h2>{% endif %}
   {% if recipients %}
-    <form method="post" class="stack" action="{% url 'assign-follow-ups' store.pk %}">
+    <form method="post" class="stack" action="{% url 'assign-follow-ups' store.pk %}"{% if kind == "tasks" %} aria-labelledby="independent-tasks"{% endif %}>
       {% csrf_token %}
       <label for="{{ recipient_id }}">{% translate "Agent" %}</label>
       <select id="{{ recipient_id }}" name="recipient" required>
@@ -16,7 +16,7 @@
           <li><label><input type="checkbox" name="{{ kind }}" value="{{ number|unlocalize }}"> {% if kind == "tasks" %}{% blocktranslate %}Task {{ number }}{% endblocktranslate %}{% else %}{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}{% endif %}</label></li>
         {% endfor %}
       </ul>
-      <button class="button primary" type="submit">{% translate "Assign selected follow-ups" %}</button>
+      <button class="button primary" type="submit">{% if kind == "tasks" %}{% translate "Assign selected tasks" %}{% else %}{% translate "Assign selected follow-ups" %}{% endif %}</button>
     </form>
   {% else %}
     {% if page %}<p>{% translate "No eligible agents in this store." %}</p>{% endif %}
