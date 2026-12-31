@@ -34,6 +34,7 @@ from shift_manager.accounts.models import (  # noqa: E402
     LocationGrant,
     Organization,
     RecoveryCheckpoint,
+    ReportProof,
     StaffInvitation,
     Territory,
     TerritoryEvent,
@@ -181,6 +182,15 @@ def prepare():
         )
         current_agent = user("current")
         assert new_device(current_agent, current_agent.factor.generation) is not None
+        now = timezone.now()
+        ReportProof.objects.create(
+            user=current_agent,
+            organization=organization,
+            session_digest="a" * 64,
+            scope_digest="b" * 64,
+            issued_at=now,
+            expires_at=now + timedelta(minutes=15),
+        )
         inviter = User.objects.create_user(username="synthetic-inviter", password=PASSWORD)
         _, inviter_codes = enroll(inviter)
         state["inviter_code"] = inviter_codes[0]
@@ -424,7 +434,7 @@ def verify_restore(state):
         assert request(client, "sign-in").status_code == 503
         # A legacy or invalid current policy must not open a newly restored database.
         for index, bad_policy in enumerate(
-            ("legacy", "missing", "boolean", "reversed", "identity", "territory_history")
+            ("legacy", "missing", "boolean", "reversed", "identity", "territory_history", "login")
         ):
             invalid = json.loads(REFERENCE.read_bytes())
             current = next(
@@ -438,6 +448,8 @@ def verify_restore(state):
                 current["agent_idle_minutes"] = True
             elif bad_policy == "identity":
                 invalid["id"] = uuid4().hex
+            elif bad_policy == "login":
+                del invalid["users"][str(user("current").pk)]["login_mfa_required"]
             elif bad_policy == "territory_history":
                 assert len(invalid["territory_history"]) == 2
                 invalid["territory_history"].reverse()
@@ -563,6 +575,8 @@ def verify_restore(state):
         apply_reference(REFERENCE, state["digest"])
         restored_organization = Location.objects.get(pk=state["store"]).organization
         assert restored_organization.agent_mfa_required
+        assert user("current").login_mfa_required
+        assert not ReportProof.objects.exists()
         assert TerritoryEvent.objects.count() == 2
         grant = TerritoryGrant.objects.get(user=user("inviter"))
         assert grant.territory_id == Location.objects.get(pk=state["store"]).territory_id
