@@ -27,7 +27,7 @@ from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails
 def test_export_scopes_restrictions_and_reviewed_consultation(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     parent = Organization.objects.create(name="Synthetic A", report_mode=1)
-    other = Organization.objects.create(name="Synthetic B")
+    other = Organization.objects.create(name="Synthetic B", report_mode=1)
     first = Location.objects.create(organization=parent, name="Synthetic North")
     second = Location.objects.create(organization=parent, name="Synthetic South")
     outside = Location.objects.create(organization=other, name="Synthetic West")

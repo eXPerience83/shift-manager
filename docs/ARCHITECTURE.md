@@ -131,14 +131,16 @@ The three report modes are:
 New production configurations default to mode 3. Preserve existing behavior
 through an explicit migration. Any synthetic demonstration exception needs
 isolated authorization. The default report proof lasts 15 minutes. Only the superadministrator can
-configure its duration within a reviewed finite range. Navigation
-never extends it. A trusted device cannot satisfy this separate check.
+configure its duration from 1 to 30 minutes. Navigation never extends it.
+The proof requires a fresh TOTP step. A trusted device or recovery code cannot
+issue it. A policy change requires a fresh code and a recent sign-in.
 
 Keep the queue, active service, agenda and authorized task resolution available.
 Where a detail route is shared, return only the authorized operational fields
 needed for the task. Recheck access, privacy and the required proof before
-delivering results. Before implementation, independently review exact binding
-to session, policy, factor and scope, enrollment, recovery and expiry.
+delivering results, outside the generation transaction. Bind each proof to
+the session, policy revision, factor generation, grant set and assignment
+revision. Discard proofs on recovery. Review enrollment and recovery separately.
 
 The [CSV decision](https://github.com/eXPerience83/shift-manager/issues/108#issuecomment-8255757847) keeps one human-readable format.
 Use authorized UI labels in the selected language, including customer and
