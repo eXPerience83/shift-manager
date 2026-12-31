@@ -80,7 +80,7 @@ def seed(profile):
 
     from shift_manager.accounts.factors import enroll
     from shift_manager.accounts.models import Location, LocationGrant, User
-    from shift_manager.queue.models import ServiceCategory
+    from shift_manager.queue.models import Interaction, QueueEntry, ServiceCategory, VisitDetails
 
     if connection.introspection.table_names():
         raise RuntimeError("The synthetic database must be empty before migrations.")
@@ -146,6 +146,16 @@ def seed(profile):
         grants.append((users[0], roles.LOCATION_ADMIN))
     for user, role in grants:
         LocationGrant.objects.create(user=user, location=location, role=role)
+    if profile == "admin":
+        # A store-local legacy assignment without a current holder.
+        for number in (1, 2):
+            entry = QueueEntry.objects.create(location=location, number=number, created_by=users[0])
+            Interaction.objects.create(
+                entry=entry, agent=users[0], started_at=entry.arrived_at, ended_at=datetime.now(UTC)
+            )
+            VisitDetails.objects.create(
+                entry=entry, follow_up=True, notes="Synthetic handover note", phone="+12025550123"
+            )
     return {**credentials, "SHIFT_SMOKE_LOCATION": location.name}
 
 
