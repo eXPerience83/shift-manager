@@ -257,6 +257,45 @@ async function signIn(page, origin, { username, password, seed, recovery, expect
   }
 }
 
+async function verifyAbout(page) {
+  const panel = page.locator("footer details.about");
+  const summary = panel.locator("summary");
+  const link = panel.locator('a[rel="license"]');
+  const viewport = page.viewportSize();
+  for (const width of [320, 390, 1440]) {
+    smokeStage = `C10: keyboard access to About at ${width}px`;
+    await page.setViewportSize({ width, height: 844 });
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await link.waitFor({ timeout: 5000 });
+    assert.match(await link.getAttribute("href"), /^\/assets\/[0-9a-f]{64}\/licenses\.txt$/);
+    await page.keyboard.press("Tab");
+    assert(
+      await link.evaluate((node) => {
+        const bounds = node.getBoundingClientRect();
+        const nav = document.querySelector(".agent-frame .sidebar nav");
+        const bottom =
+          nav && getComputedStyle(nav).position === "fixed"
+            ? nav.getBoundingClientRect().top
+            : innerHeight;
+        return (
+          document.activeElement === node &&
+          node.matches(":focus-visible") &&
+          bounds.top >= 0 &&
+          bounds.bottom <= bottom &&
+          bounds.left >= 0 &&
+          bounds.right <= innerWidth &&
+          document.documentElement.scrollWidth <= innerWidth
+        );
+      }),
+    );
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+    assert(await link.isHidden());
+  }
+  await page.setViewportSize(viewport);
+}
+
 async function verifyPalettePreferences(page) {
   const html = page.locator("html");
   const defaultPalette = await html.getAttribute("data-default-palette");
@@ -3044,6 +3083,7 @@ async function smoke() {
     smokeStage = "empty queue and navigation refresh";
     await page.getByText("No active tickets.", { exact: true }).waitFor();
     await verifyNavigationRefresh(page, queueUrl);
+    if (regression === "focus") await verifyAbout(page);
     smokeStage = "palette preferences";
     await verifyPalettePreferences(page);
     if (regression === "focus") {
