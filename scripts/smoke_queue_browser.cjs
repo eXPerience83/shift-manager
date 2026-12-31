@@ -840,6 +840,40 @@ async function verifyInvitation(browser, origin, admin) {
   }
 }
 
+async function verifyCarrierSnapshot(browser, origin, admin, queueUrl) {
+  const agent = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const page = await agent.newPage();
+    await signIn(page, origin, {
+      username: required("SHIFT_SMOKE_PEER_USERNAME"),
+      password: required("SHIFT_SMOKE_PEER_PASSWORD"),
+      seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
+    });
+    await page.goto(queueUrl);
+
+    smokeStage = "C02: manual choice in a mobile service form";
+    await createTicket(page);
+    await page.getByRole("button", { name: "Call next" }).click();
+    const carrier = page.getByLabel("Telephone carrier");
+    assert.equal(await carrier.inputValue(), "");
+    await carrier.selectOption({ label: "Synthetic carrier" });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await finishVisit(page);
+
+    smokeStage = "C02: historical label after deactivation";
+    await admin.getByRole("link", { name: /Synthetic carrier/ }).click();
+    await admin.getByLabel("Active").uncheck();
+    await admin.getByRole("button", { name: "Save carrier" }).click();
+    await admin.getByRole("link", { name: /Synthetic carrier Inactive/ }).waitFor();
+    await page.locator(".sidebar nav").getByRole("link", { name: "Reports", exact: true }).click();
+    await page.getByRole("link", { name: "History" }).click();
+    await page.getByRole("link", { name: /^Ticket \d+$/ }).click();
+    await page.getByText("Synthetic carrier", { exact: true }).waitFor();
+  } finally {
+    await agent.close();
+  }
+}
+
 async function verifyAdminAcceptance(browser, origin) {
   const directory = required("SHIFT_SMOKE_EVIDENCE");
   fs.mkdirSync(directory, { recursive: true });
@@ -1071,10 +1105,9 @@ async function verifyAdminAcceptance(browser, origin) {
       await admin.getByRole("heading", { name: "Carrier catalog" }).waitFor();
       await admin.getByLabel(/^Name:?$/).fill("Synthetic carrier");
       await admin.getByRole("button", { name: "Save carrier" }).click();
-      await admin.getByRole("link", { name: /Synthetic carrier/ }).click();
-      await admin.getByLabel("Active").uncheck();
-      await admin.getByRole("button", { name: "Save carrier" }).click();
-      await admin.getByRole("link", { name: /Synthetic carrier Inactive/ }).waitFor();
+      await admin.getByRole("link", { name: /Synthetic carrier/ }).waitFor();
+      await verifyCarrierSnapshot(browser, origin, admin, queueUrl);
+      passed("Mobile carrier choice and historical label after deactivation");
       await admin.goto(storesUrl);
       smokeStage = "admin: time zone picker";
       const picker = admin.locator("[data-time-zone-picker]");
@@ -1524,10 +1557,24 @@ async function verifyQueuePriority(page, queueUrl) {
     }
   });
   assert.deepEqual(prevented, [false, true], "Prevent a second submit in the same tab");
-  assert.equal((await created).status(), 302);
+  const submission = await created;
+  assert.equal(submission.status(), 302);
+  await callNext.waitFor();
+  const firstTicket = await boardNumbers();
+  assert.equal(firstTicket.length, 1);
+
+  smokeStage = "N01: replay the same creation after an ambiguous response";
+  const replay = await page.request.post(queueUrl, {
+    form: Object.fromEntries(new URLSearchParams(submission.request().postData())),
+    headers: { Origin: new URL(queueUrl).origin },
+    maxRedirects: 0,
+  });
+  assert.equal(replay.status(), 302);
+  await page.reload();
   await callNext.waitFor();
   const waiting = await boardNumbers();
-  assert.equal(waiting.length, 1);
+  assert.deepEqual(waiting, firstTicket);
+  smokeStage = "B02 waiting queue layout";
   assert.equal(await category.inputValue(), "");
   await primary.and(callNext).waitFor();
   for (const [width, height] of [
@@ -2044,17 +2091,29 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
   await page.waitForFunction(() =>
     document.querySelector(".agent-frame").hasAttribute("data-visit-focused"),
   );
-  assert.equal(await navigation.evaluate((nav) => getComputedStyle(nav).visibility), "hidden");
-  assert.equal(await actionBar.evaluate((bar) => getComputedStyle(bar).bottom), "0px");
-  assert.equal(
-    await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBlockEnd),
-    `${Math.ceil((await actionBar.boundingBox()).height) + 6}px`,
-  );
-  const keyboardActionBounds = await actionBar.boundingBox();
-  assert(
-    keyboardActionBounds && keyboardActionBounds.y + keyboardActionBounds.height <= 390,
-    `Visit actions outside keyboard viewport: ${JSON.stringify(keyboardActionBounds)}`,
-  );
+  // The breakpoint listener and ResizeObserver can run after focus. Measure the
+  // geometry together after rendering, without waiting for any assertion to pass.
+  const layout = await page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const nav = document.querySelector(".agent-frame .sidebar nav");
+    const bar = document.querySelector(".visit-action-bar");
+    const bounds = bar.getBoundingClientRect();
+    return {
+      navigation: getComputedStyle(nav).visibility,
+      bottom: getComputedStyle(bar).bottom,
+      padding: getComputedStyle(document.documentElement).scrollPaddingBlockEnd,
+      height: bounds.height,
+      edge: bounds.bottom,
+    };
+  });
+  smokeStage += " · navigation";
+  assert.equal(layout.navigation, "hidden");
+  smokeStage = "B03 mobile keyboard viewport · bar position";
+  assert.equal(layout.bottom, "0px");
+  smokeStage = "B03 mobile keyboard viewport · scroll padding";
+  assert.equal(layout.padding, `${Math.ceil(layout.height) + 6}px`);
+  smokeStage = "B03 mobile keyboard viewport · bottom edge";
+  assert(layout.edge <= 390);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const date = page.getByLabel("Next contact date");
