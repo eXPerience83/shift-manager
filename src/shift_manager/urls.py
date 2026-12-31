@@ -19,6 +19,7 @@ from shift_manager.accounts import views as account_views
 from shift_manager.queue import (
     agenda,
     catalog,
+    coordination,
     details,
     exports,
     follow_up,
@@ -188,6 +189,11 @@ urlpatterns = [
         name="my-visit",
     ),
     path("queue/<int:location_id>/reports/", reports.daily_report, name="daily-report"),
+    path(
+        "queue/<int:location_id>/coordination/",
+        coordination.coordination,
+        name="coordination",
+    ),
     path(
         "queue/<int:location_id>/reports/verify/",
         report_access.verify_report,
