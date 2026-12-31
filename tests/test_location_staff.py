@@ -371,6 +371,9 @@ def test_assign_individual_and_batch_with_private_inbox_and_audit(assignment_cas
     client, manager, store, entries, grant = assignment_case
     inbox = reverse("unassigned-follow-ups", args=[store.pk])
     path = reverse("assign-follow-ups", args=[store.pk])
+    # The recovery restriction prevents automatic reattachment, while an explicit
+    # manager choice may still assign the unowned work in its original store.
+    VisitDetails.objects.filter(entry=entries[0]).update(follow_up_unverified=True)
     response = client.get(inbox, secure=True)
     assert list(response.context["page"]) == [1, 2, 3]
     assert list(response.context["recipients"]) == [grant]
@@ -384,6 +387,7 @@ def test_assign_individual_and_batch_with_private_inbox_and_audit(assignment_cas
     assert set(
         VisitDetails.objects.filter(entry__in=entries).values_list("follow_up_grant_id", flat=True)
     ) == {grant.pk}
+    assert VisitDetails.objects.get(entry=entries[0]).follow_up_unverified
     events = FollowUpEvent.objects.filter(action=FollowUpEvent.Action.ASSIGNED)
     assert set(events.values_list("entry_id", flat=True)) == {entry.pk for entry in entries}
     assert events.count() == 3
