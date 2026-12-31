@@ -63,6 +63,45 @@ def start(client, token):
     return client.post(reverse("activate-staff"), {"token": token}, secure=True)
 
 
+def test_https_invitation_forms_accept_only_same_origin_with_csrf(store_and_issuer):
+    store, issuer = store_and_issuer
+    admin = verified_client(issuer)
+    admin.handler.enforce_csrf_checks = True
+    agent = Client(enforce_csrf_checks=True)
+
+    def submit(client, url, fields):
+        page = client.get(url, secure=True)
+        assert page.status_code == 200
+        assert page.headers["Referrer-Policy"] == "same-origin"
+        assert "no-store" in page.headers["Cache-Control"]
+        token = page.cookies["csrftoken"].value
+        for origin in ("null", "https://other.example.invalid"):
+            denied = client.post(
+                url, fields, secure=True, headers={"X-CSRFToken": token, "Origin": origin}
+            )
+            assert denied.status_code == 403
+        same_origin = {"Origin": "https://testserver"}
+        assert client.post(url, fields, secure=True, headers=same_origin).status_code == 403
+        return client.post(url, fields, secure=True, headers={**same_origin, "X-CSRFToken": token})
+
+    issued = submit(
+        admin, reverse("invite-agent", args=[store.pk]), {"username": "synthetic-invitee"}
+    )
+    assert issued.status_code == 200
+    assert issued.headers["Referrer-Policy"] == "no-referrer"
+    token = re.search(rb"/activate/#([A-Za-z0-9_-]{43})", issued.content).group(1).decode()
+    exchanged = submit(agent, reverse("activate-staff"), {"token": token})
+    assert exchanged.url == reverse("activate-staff-setup")
+    password = secrets.token_urlsafe(24)
+    incomplete = submit(
+        agent, exchanged.url, {"new_password1": password, "new_password2": password}
+    )
+    assert incomplete.status_code == 400
+    assert incomplete.headers["Referrer-Policy"] == "same-origin"
+    assert "code" in incomplete.context["password_form"].errors
+    assert not StaffInvitation.objects.get().user.is_active
+
+
 @pytest.mark.parametrize("required", [False, True])
 def test_invitation_activates_once_with_effective_mfa_policy(store_and_issuer, required):
     store, issuer = store_and_issuer

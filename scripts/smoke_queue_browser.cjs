@@ -798,6 +798,7 @@ async function verifyInvitation(browser, origin, admin) {
   const source = sentOrigin === origin ? "same" : sentOrigin === "null" ? "null" : "other";
   smokeStage = `admin: invitation submission status ${issued.status()}, origin ${source}`;
   assert.equal(issued.status(), 200);
+  assert.equal(issued.headers()["referrer-policy"], "no-referrer");
   const link = new URL((await admin.locator("main .number").textContent()).trim());
   assert(link.origin === origin && link.pathname === "/activate/" && !link.search);
   assert(/^#[A-Za-z0-9_-]{43}$/.test(link.hash));
@@ -830,7 +831,7 @@ async function verifyInvitation(browser, origin, admin) {
     ]);
     assert.equal(response.status(), 400);
     assert(response.headers()["cache-control"].includes("no-store"));
-    assert.equal(response.headers()["referrer-policy"], "no-referrer");
+    assert.equal(response.headers()["referrer-policy"], "same-origin");
     await page.locator("main .errorlist").waitFor();
     assert(await code.evaluate((input) => input.getAttribute("aria-invalid") === "true"));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
