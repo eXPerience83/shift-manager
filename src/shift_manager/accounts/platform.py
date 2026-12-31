@@ -1,6 +1,5 @@
 """Platform administration for organizations and their stores."""
 
-from unicodedata import category
 from zoneinfo import available_timezones
 
 from django import forms
@@ -27,6 +26,7 @@ from shift_manager.accounts.models import (
     Location,
     Organization,
     User,
+    validate_display_name,
 )
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.models import ServiceCategory, VisitPrivacyAudit
@@ -57,13 +57,9 @@ def require_recent_platform_factor(request):
 
 
 class DisplayNameForm(forms.Form):
-    display_name = forms.CharField(label=gettext_lazy("Display name"), max_length=80)
-
-    def clean_display_name(self):
-        value = self.cleaned_data["display_name"]
-        if any(category(char).startswith("C") for char in value):
-            raise forms.ValidationError(_("Use visible text without control characters."))
-        return value
+    display_name = forms.CharField(
+        label=gettext_lazy("Display name"), max_length=80, validators=[validate_display_name]
+    )
 
 
 @never_cache

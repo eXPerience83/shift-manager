@@ -1,5 +1,6 @@
 """Authentication identities and explicit store grants."""
 
+from unicodedata import category
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
@@ -28,6 +29,15 @@ class Palette(models.TextChoices):
     VIOLET = "violet", _("Violet")
     TEAL = "teal", _("Teal")
     GRAPHITE = "graphite", _("Graphite")
+
+
+def validate_display_name(value):
+    if (
+        not isinstance(value, str)
+        or len(value) > 80
+        or any(category(char).startswith("C") for char in value)
+    ):
+        raise ValidationError(_("Use visible text without control characters."))
 
 
 class InstanceIdentity(models.Model):

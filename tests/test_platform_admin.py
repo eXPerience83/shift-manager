@@ -24,6 +24,7 @@ from shift_manager.accounts.models import (
     Organization,
     User,
 )
+from shift_manager.accounts.recovery import RecoveryError, _reconcile_scopes
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.catalog import catalog
 from shift_manager.queue.models import Carrier, Interaction, QueueEntry, ServiceCategory
@@ -559,6 +560,62 @@ def test_display_identity_is_scoped_previewable_and_reversible(organizations):
     assert not InstanceIdentity.objects.get(pk=1).display_name
     parent.refresh_from_db()
     assert not parent.display_name and parent.name == "Fictional Stores A"
+
+
+@pytest.mark.django_db
+def test_identity_recovery_uses_the_current_reference_or_generic_fallback(organizations):
+    parent, other = organizations
+    InstanceIdentity.objects.create(display_name="Archived instance")
+    parent.display_name = "Archived tenant"
+    parent.save(update_fields=["display_name"])
+    reference = {
+        "organizations": list(
+            Organization.objects.values(
+                "id",
+                "name",
+                "hidden_visit_fields",
+                "visit_retention_months",
+                "agent_idle_minutes",
+                "agent_absolute_minutes",
+            )
+        ),
+        "locations": [],
+    }
+    _reconcile_scopes(reference)
+    parent.refresh_from_db()
+    assert not parent.display_name and not InstanceIdentity.objects.get().display_name
+    reference["instance_display_name"] = "Restored public title"
+    for row in reference["organizations"]:
+        if row["id"] == parent.pk:
+            row["display_name"] = "Restored tenant title"
+    _reconcile_scopes(reference)
+    parent.refresh_from_db()
+    other.refresh_from_db()
+    assert parent.display_name == "Restored tenant title"
+    assert not other.display_name
+    assert InstanceIdentity.objects.get().display_name == "Restored public title"
+    reference["instance_display_name"] = "Invalid\u202etitle"
+    with pytest.raises(RecoveryError):
+        _reconcile_scopes(reference)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_identity_migration_blocks_discarding_custom_names(organizations):
+    previous = ("accounts", "0016_exclusive_commercial_grant")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    try:
+        executor.migrate([previous])
+        MigrationExecutor(connection).migrate(leaf_targets)
+        parent, _ = organizations
+        parent.refresh_from_db()
+        assert not parent.display_name and parent.name == "Fictional Stores A"
+        InstanceIdentity.objects.create(display_name="Synthetic")
+        with pytest.raises(IrreversibleError, match="display names"):
+            MigrationExecutor(connection).migrate([previous])
+        assert InstanceIdentity.objects.get().display_name == "Synthetic"
+    finally:
+        MigrationExecutor(connection).migrate(leaf_targets)
 
 
 @pytest.mark.django_db

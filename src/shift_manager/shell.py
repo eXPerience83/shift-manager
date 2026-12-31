@@ -17,6 +17,7 @@ from django.views.decorators.http import require_safe
 
 from shift_manager.accounts.models import InstanceIdentity, LocationGrant, Palette
 from shift_manager.accounts.permissions import grants_for
+from shift_manager.accounts.recovery import cutover_current
 from shift_manager.build_identity import installed_identity
 from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import visit_return
@@ -203,8 +204,10 @@ def navigation(request):
     }
 
 
-def instance_name():
+def instance_name(*, public_manifest=False):
     try:
+        if public_manifest and not cutover_current():
+            return None
         return InstanceIdentity.objects.filter(pk=1).values_list("display_name", flat=True).first()
     except DatabaseError:
         # Keep the packaged public shell usable while the database is unavailable.
@@ -254,7 +257,7 @@ def asset_response(content, content_type):
 @require_safe
 @never_cache
 def manifest(request):
-    name = instance_name()
+    name = instance_name(public_manifest=True)
     if not name:
         return revision_response("manifest.webmanifest", "application/manifest+json")
     content = PACKAGED_ASSETS["manifest.webmanifest"].replace(

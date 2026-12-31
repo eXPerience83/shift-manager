@@ -6,6 +6,7 @@ from hashlib import sha256
 
 from django.conf import settings
 from django.contrib.sessions.models import Session
+from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 from django.db.models import F
 from django.db.models.functions import Least
@@ -29,6 +30,7 @@ from shift_manager.accounts.models import (
     TrustedDevice,
     User,
     VisitExportRestriction,
+    validate_display_name,
 )
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import has_unresolved_assignment_work
@@ -278,6 +280,12 @@ def _session_limits(current):
 def _reconcile_scopes(reference):
     # Old references have no branding authority. Restore the generic fallback in that case.
     name = reference.get("instance_display_name", "")
+    try:
+        validate_display_name(name)
+        for row in reference["organizations"]:
+            validate_display_name(row.get("display_name", ""))
+    except ValidationError as error:
+        raise RecoveryError("Invalid display identity in the recovery reference.") from error
     if name or InstanceIdentity.objects.exists():
         InstanceIdentity.objects.update_or_create(pk=1, defaults={"display_name": name})
     organizations = {row["id"]: row for row in reference["organizations"]}
