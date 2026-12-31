@@ -6,7 +6,7 @@
   <h1 id="heading">{% translate "Verify access to reports" %}</h1>
   {% if form %}
   <p>{% translate "Use a new code from your authenticator. After verification, repeat your search or download." %}</p>
-  <form method="post" class="stack" action="{% url 'verify-report' location_id %}">
+  <form method="post" class="stack" action="{% if organization_id %}{% url 'verify-coordination' organization_id %}{% else %}{% url 'verify-report' location_id %}{% endif %}">
     {% csrf_token %}
     {{ form.as_p }}
     <button class="primary" type="submit">{% translate "Verify" %}</button>
@@ -14,6 +14,10 @@
   {% else %}
   <p>{% translate "Contact your administrator to set up an authenticator for reports." %}</p>
   {% endif %}
-  <a href="{% url 'location-queue' location_id %}">{% translate "Open the queue" %}</a>
+  {% if organization_id %}
+    <a href="{% url 'queue-locations' %}">{% translate "Your locations" %}</a>
+  {% else %}
+    <a href="{% url 'location-queue' location_id %}">{% translate "Open the queue" %}</a>
+  {% endif %}
 </section>
 {% endblock %}

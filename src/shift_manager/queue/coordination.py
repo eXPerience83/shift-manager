@@ -19,16 +19,22 @@ from django.db.models import (
     Value,
 )
 from django.db.models.functions import Cast, Coalesce
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_safe
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_POST, require_safe
 
-from shift_manager.accounts.models import LocationGrant
+from shift_manager.accounts.models import LocationGrant, Organization, Territory
 from shift_manager.accounts.permissions import grants_for, locations_for
 from shift_manager.queue.models import Interaction, QueueEntry
 from shift_manager.queue.report_access import (
+    ReportCodeForm,
+    ReportVerificationRequired,
+    coordination_locations,
+    coordination_scope,
+    issue_coordination_proof,
     report_scope,
     with_report_challenge,
 )
@@ -91,9 +97,10 @@ def _location_summary(locations, start, end, now, *, derived=False):
         )
         waiting = waiting.filter(location_id=OuterRef("direct_location"))
         active = active.filter(entry__location_id=OuterRef("direct_location"))
+    fields = ("pk", "name", "direct") if derived else ("pk", "name")
     return (
         locations.order_by()
-        .values("pk", "name")
+        .values(*fields)
         .annotate(
             waiting=Coalesce(Subquery(waiting), 0),
             active=Coalesce(Subquery(active), 0),
@@ -155,5 +162,87 @@ def coordination(request, location_id):
         )
     response = render(request, "queue/coordination.html", context, status=status)
     if _direct_scope(request, location_id) != initial:
+        raise PermissionDenied
+    return response
+
+
+def _challenge(request, organization_id, form, *, status):
+    return render(
+        request,
+        "queue/report_verification.html",
+        {
+            "organization_id": organization_id,
+            "form": form,
+        },
+        status=status,
+    )
+
+
+@never_cache
+@require_POST
+@login_required
+@sensitive_post_parameters()
+def verify_coordination(request, organization_id):
+    form = ReportCodeForm(request.POST)
+    if form.is_valid():
+        try:
+            if issue_coordination_proof(request, organization_id, form.cleaned_data["code"]):
+                return redirect("territory-coordination", organization_id=organization_id)
+        except ReportVerificationRequired as error:
+            raise PermissionDenied from error
+        form.add_error(None, _("The code could not be verified."))
+    else:
+        try:
+            coordination_scope(request, organization_id)
+        except ReportVerificationRequired:
+            pass
+    return _challenge(request, organization_id, form, status=400)
+
+
+@never_cache
+@require_safe
+@login_required
+def territory_coordination(request, organization_id):
+    try:
+        initial = coordination_scope(request, organization_id)
+    except ReportVerificationRequired as error:
+        return _challenge(
+            request, organization_id, ReportCodeForm() if error.enrolled else None, status=403
+        )
+    organization = Organization.objects.get(pk=organization_id)
+    locations = coordination_locations(request.user, organization).filter(
+        pk__in=[row[0] for row in initial[1]]
+    )
+    territories = Territory.objects.filter(
+        organization=organization, pk__in=locations.filter(territorial=True).values("territory_id")
+    ).order_by("name")
+    now = timezone.now()
+    today = now.astimezone(ZoneInfo(initial[1][0][2])).date()
+    form = CoordinationFilters(request.GET or None, initial={"day": today.isoformat()})
+    form.fields["territory"] = forms.ModelChoiceField(
+        queryset=territories, required=False, label=_("Territory")
+    )
+    context = {"organization": organization, "form": form}
+    status = 400 if form.is_bound and not form.is_valid() else 200
+    if status == 200:
+        filters = form.cleaned_data if form.is_bound else {}
+        start = filters.get("day") or today
+        end = filters.get("end_day") or start
+        if name := filters.get("store_name"):
+            locations = locations.filter(name__icontains=name)
+        if territory := filters.get("territory"):
+            # Restrict to the currently proven interval even for an overlapping direct grant.
+            locations = locations.filter(territory=territory, territorial=True).annotate(
+                direct_location=Value(None, output_field=locations.model._meta.pk),
+                direct=Value(False),
+            )
+        rows = list(
+            _location_summary(locations, start, end, now, derived=True).order_by("name", "pk")
+        )
+        context.update(
+            day=start, end_day=end, rows=rows, closed_total=sum(row["closed"] for row in rows)
+        )
+    response = render(request, "queue/coordination.html", context, status=status)
+    if coordination_scope(request, organization_id) != initial:
         raise PermissionDenied
     return response

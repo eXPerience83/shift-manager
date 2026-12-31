@@ -16,7 +16,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from shift_manager.accounts.models import InstanceIdentity, LocationGrant, Palette
-from shift_manager.accounts.permissions import grants_for
+from shift_manager.accounts.permissions import coordination_organizations, grants_for
 from shift_manager.accounts.recovery import cutover_current
 from shift_manager.build_identity import installed_identity
 from shift_manager.queue.field_policy import effective_hidden_fields
@@ -171,8 +171,9 @@ def navigation(request):
             or (route == "my-visit" and origin not in {"agenda", "pending"})
             or (route == "my-visits" and not pending),
         )
+    coordinates = coordination_organizations(user).exists()
     if not agent:
-        if locations:
+        if locations or coordinates:
             add("queue-locations", _("Stores"), "▦")
         if user.is_superuser:
             add(
@@ -188,7 +189,10 @@ def navigation(request):
                 },
             )
     choose_scope = (
-        len(locations) > 1 or user.is_superuser or (agent and role.LOCATION_ADMIN in roles)
+        len(locations) > 1
+        or coordinates
+        or user.is_superuser
+        or (agent and role.LOCATION_ADMIN in roles)
     )
     has_stores = bool(locations)
     team_link = role.LOCATION_ADMIN in roles
@@ -245,6 +249,8 @@ def site_metadata(request):
 def home(request):
     if request.user.is_authenticated and not request.user.is_superuser:
         grants = list(grants_for(request.user).values_list("role", "location_id"))
+        if coordination_organizations(request.user).exists():
+            return redirect("queue-locations")
         if len(grants) == 1 and grants[0][0] in QUEUE_READ_ROLES:
             return redirect("location-queue", grants[0][1])
     return render(request, "shell.html")

@@ -3,9 +3,13 @@
 {% block title %}{% translate "Store coordination" %} · {{ brand_name }}{% endblock %}
 {% block content %}
 <header class="pagehead">
-  <p class="eyebrow">{{ store.organization.name }}</p>
+  <p class="eyebrow">{% if organization %}{{ organization.display_name|default:organization.name }}{% else %}{{ store.organization.name }}{% endif %}</p>
   <h1>{% translate "Store coordination" %}</h1>
-  <a href="{% url 'daily-report' store.pk %}">{% translate "Reports" %}</a>
+  {% if organization %}
+    <a href="{% url 'queue-locations' %}">{% translate "Your locations" %}</a>
+  {% else %}
+    <a href="{% url 'daily-report' store.pk %}">{% translate "Reports" %}</a>
+  {% endif %}
 </header>
 <section class="panel stack">
   <form method="get" class="stack admin-form">
@@ -14,20 +18,28 @@
   </form>
   {% if day %}
     <p>{{ day }}{% if end_day != day %} – {{ end_day }}{% endif %}</p>
-    <p class="muted">{% translate "Waiting and in-service counts are current. Closures use each store’s local dates." %}</p>
+    {% if organization %}
+      <p>{% translate "Completed visits" %} · {{ closed_total }}</p>
+    {% else %}
+      <p class="muted">{% translate "Waiting and in-service counts are current. Closures use each store’s local dates." %}</p>
+    {% endif %}
     <ul class="location-list">
       {% for row in rows %}
         <li class="panel stack">
           <h2>{{ row.name }}</h2>
           <dl class="report-cards">
+            {% if not organization or row.direct %}
             <div><dt>{% translate "Waiting" %}</dt><dd>{{ row.waiting }}</dd></div>
             <div><dt>{% translate "In service" %}</dt><dd>{{ row.active }}</dd></div>
+            {% endif %}
             <div><dt>{% translate "Completed visits" %}</dt><dd>{{ row.closed }}</dd></div>
           </dl>
+          {% if not organization or row.direct %}
           <div class="actions">
             <a class="button" href="{% url 'location-queue' row.pk %}" aria-label="{% translate 'Open queue' %} · {{ row.name }}">{% translate "Open queue" %}</a>
             <a class="button" href="{% url 'daily-report' row.pk %}?day={{ day|date:'Y-m-d' }}&amp;end_day={{ end_day|date:'Y-m-d' }}" aria-label="{% translate 'Reports' %} · {{ row.name }}">{% translate "Reports" %}</a>
           </div>
+          {% endif %}
         </li>
       {% empty %}
         <li>{% translate "No matching stores." %}</li>

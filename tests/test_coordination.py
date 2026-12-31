@@ -278,12 +278,28 @@ def test_territory_report_proof_requires_active_authority_and_a_new_step(setting
     ).url == reverse("factor")
     code = pyotp.TOTP(seed).at(now)
     assert client.post(reverse("factor"), {"code": code}, secure=True).url == reverse("home")
-    request = client.get(reverse("home"), secure=True).wsgi_request
+    home = client.get(reverse("home"), secure=True)
+    assert home.url == reverse("queue-locations")
+    request = home.wsgi_request
+    url = reverse("territory-coordination", args=[organization.pk])
+    verify = reverse("verify-coordination", args=[organization.pk])
+    stores = client.get(home.url, secure=True)
+    assert url.encode() in stores.content
+    assert reverse("location-queue", args=[store.pk]).encode() not in stores.content
+    challenge = client.get(url, secure=True)
+    assert challenge.status_code == 403 and verify.encode() in challenge.content
+    assert store.name.encode() not in challenge.content
     with pytest.raises(ReportVerificationRequired):
         coordination_scope(request, organization.pk)
     assert not issue_coordination_proof(request, organization.pk, code)
     now += timedelta(seconds=30)
-    assert issue_coordination_proof(request, organization.pk, pyotp.TOTP(seed).at(now))
+    assert client.post(verify, {"code": pyotp.TOTP(seed).at(now)}, secure=True).url == url
+    result = client.get(url, secure=True)
+    assert result.status_code == 200 and store.name.encode() in result.content
+    assert reverse("location-queue", args=[store.pk]).encode() not in result.content
+    assert reverse("daily-report", args=[store.pk]).encode() not in result.content
+    assert client.get(url, {"territory": territory.pk + 1000}, secure=True).status_code == 400
+    assert client.get(url, {"territory": territory.pk}, secure=True).status_code == 200
     _, rows = coordination_scope(request, organization.pk)
     assert len(rows) == 1 and rows[0][0] == store.pk
     with pytest.raises(PermissionDenied):
@@ -295,7 +311,22 @@ def test_territory_report_proof_requires_active_authority_and_a_new_step(setting
         report_scope(request, store.pk)
     with pytest.raises(ReportVerificationRequired):
         coordination_scope(request, organization.pk)
+    now += timedelta(seconds=30)
+    assert client.post(verify, {"code": pyotp.TOTP(seed).at(now)}, secure=True).url == url
+    assert client.get(url, secure=True).context["rows"][0]["direct"]
+    filtered = client.get(url, {"territory": territory.pk}, secure=True)
+    assert not filtered.context["rows"][0]["direct"]
+
+    render = coordination.render
+
+    def withdraw(*args, **kwargs):
+        response = render(*args, **kwargs)
+        TerritoryGrant.objects.filter(user=actor).delete()
+        return response
+
+    monkeypatch.setattr(coordination, "render", withdraw)
+    denied = client.get(url, secure=True)
+    assert denied.status_code == 403 and store.name.encode() not in denied.content
     LocationGrant.objects.filter(user=actor).delete()
-    TerritoryGrant.objects.filter(user=actor).delete()
     with pytest.raises(PermissionDenied):
         coordination_scope(request, organization.pk)

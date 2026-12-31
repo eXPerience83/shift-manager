@@ -1321,3 +1321,6 @@ msgstr "Hora local"
 
 msgid "Choose a date before setting a time."
 msgstr "Selecciona una fecha antes de indicar la hora."
+
+msgid "Territory"
+msgstr "Territorio"
