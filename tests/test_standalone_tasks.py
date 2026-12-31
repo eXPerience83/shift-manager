@@ -242,3 +242,53 @@ def test_task_expiry_rejects_mismatched_creation_boundary(assignment, journal):
     with pytest.raises(privacy_journal.JournalError, match="creation boundary"):
         retention.expire(assignment.location.organization, tasks=True)
     assert StandaloneTaskDetails.objects.filter(task=task).exists()
+
+
+@pytest.mark.django_db
+def test_task_rights_preserve_holds_and_release_cannot_restore_expired_details(
+    assignment, journal, settings
+):
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    task = new_task(assignment)
+    organization = assignment.location.organization
+    other = Organization.objects.create(name="Synthetic external")
+    StandaloneTaskDetails.objects.create(task=task, customer_name="Synthetic")
+    with pytest.raises(privacy_journal.JournalError, match="No matching task"):
+        retention.access_task(other, task.pk)
+    with pytest.raises(privacy_journal.JournalError, match="No matching task"):
+        retention.protect_task(other, task.pk, "erase")
+    with pytest.raises(privacy_journal.JournalError):
+        retention.protect_task(organization, task.pk, "rectify", proposed={"carrier": "other"})
+    assert retention.protect_task(organization, task.pk, "restrict") == "applied"
+    assert (
+        retention.protect_task(
+            organization, task.pk, "rectify", proposed={"customer_name": "Synthetic corrected"}
+        )
+        == "applied"
+    )
+    assert (
+        retention.access_task(organization, task.pk)["details"]["customer_name"]
+        == "Synthetic corrected"
+    )
+    assert retention.protect_task(organization, task.pk, "release") == "applied"
+    assert not StandaloneTaskDetails.objects.filter(task=task).exists()
+    task.refresh_from_db()
+    assert task.assignee_id is None and task.status == StandaloneTask.Status.ERASED
+    assert privacy_journal.current()
+
+    blocked = new_task(assignment)
+    StandaloneTaskDetails.objects.create(task=blocked, notes="Synthetic")
+    call_command(
+        "visit_privacy", "block", str(organization.pk), str(blocked.pk), "--task", stdout=StringIO()
+    )
+    with pytest.raises(privacy_journal.JournalError):
+        retention.access_task(organization, blocked.pk)
+    for action in ("release", "erase"):
+        with pytest.raises(privacy_journal.JournalError):
+            retention.protect_task(organization, blocked.pk, action)
+    assert StandaloneTaskDetails.objects.get(task=blocked).privacy == VisitDetails.Privacy.BLOCKED
+    assert (
+        retention.protect_task(organization, blocked.pk, "erase", dispose_block=True) == "applied"
+    )
+    assert not StandaloneTaskDetails.objects.filter(task=blocked).exists()
+    assert privacy_journal.current()
