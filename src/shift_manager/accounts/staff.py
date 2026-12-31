@@ -26,7 +26,7 @@ from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.field_policy import effective_hidden_fields
-from shift_manager.queue.follow_up import unassigned_follow_up_ids
+from shift_manager.queue.follow_up import unassigned_follow_up_ids, unassigned_tasks
 from shift_manager.queue.models import (
     FollowUpEvent,
     Interaction,
@@ -189,7 +189,11 @@ def revoke_agent(request, location_id, grant_id):
 
 
 def _selection(data):
+    tasks = data.getlist("tasks")
     numbers = data.getlist("tickets")
+    if tasks and numbers:
+        raise Http404
+    numbers = tasks or numbers
     recipients = data.getlist("recipient")
     if len(recipients) != 1 or not 1 <= len(numbers) <= 25:
         raise Http404
@@ -202,7 +206,7 @@ def _selection(data):
     selected = {int(number) for number in numbers}
     if len(selected) != len(numbers):
         raise Http404
-    return selected, int(recipients[0])
+    return selected, int(recipients[0]), bool(tasks)
 
 
 @sensitive_post_parameters()
@@ -223,7 +227,7 @@ def assign_follow_ups(request, location_id):
 @transaction.atomic
 def _assign_follow_ups(request, location_id):
     store = _admin_location(request, location_id, mutation=True)
-    numbers, grant_id = _selection(request.POST)
+    numbers, grant_id, independent = _selection(request.POST)
     recipient = get_object_or_404(
         eligible_follow_up_grants(request.user, store).select_for_update(
             no_key=True, nowait=True, of=("self", "user")
@@ -235,12 +239,15 @@ def _assign_follow_ups(request, location_id):
         raise Http404
     if not privacy_journal.current():
         return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
-    tasks = unassigned_follow_up_ids(store, organization, timezone.now()).filter(
-        entry__number__in=numbers
-    )
-    entries = list(tasks.values_list("entry_id", flat=True))
+    now = timezone.now()
+    if independent:
+        tasks = unassigned_tasks(store, organization, now).filter(pk__in=numbers)
+        selected = list(tasks.values_list("pk", flat=True))
+    else:
+        tasks = unassigned_follow_up_ids(store, organization, now).filter(entry__number__in=numbers)
+        selected = list(tasks.values_list("entry_id", flat=True))
     if (
-        len(entries) != len(numbers)
+        len(selected) != len(numbers)
         or not eligible_follow_up_grants(request.user, store).filter(pk=grant_id).exists()
     ):
         return HttpResponse(
@@ -249,7 +256,19 @@ def _assign_follow_ups(request, location_id):
     # The store lock serializes withdrawal, assignment, resolution and privacy writes.
     # Check recent MFA again after waiting for the recipient and organization.
     _admin_location(request, location_id, mutation=True)
-    VisitDetails.objects.filter(entry_id__in=entries).update(follow_up_grant=recipient)
+    if independent:
+        tasks.update(assignee=recipient, revision=F("revision") + 1)
+        StandaloneTaskEvent.objects.bulk_create(
+            StandaloneTaskEvent(
+                task_id=task_id,
+                actor=request.user,
+                subject=recipient.user,
+                action=StandaloneTaskEvent.Action.ASSIGNED,
+            )
+            for task_id in selected
+        )
+        return redirect("unassigned-follow-ups", location_id)
+    VisitDetails.objects.filter(entry_id__in=selected).update(follow_up_grant=recipient)
     FollowUpEvent.objects.bulk_create(
         FollowUpEvent(
             entry_id=entry_id,
@@ -257,6 +276,6 @@ def _assign_follow_ups(request, location_id):
             subject=recipient.user,
             action=FollowUpEvent.Action.ASSIGNED,
         )
-        for entry_id in entries
+        for entry_id in selected
     )
     return redirect("unassigned-follow-ups", location_id)

@@ -1,0 +1,29 @@
+{% load i18n l10n %}
+<section class="panel">
+  {% if kind == "tasks" %}<h2>{% translate "Independent tasks" %}</h2>{% endif %}
+  {% if recipients %}
+    <form method="post" class="stack" action="{% url 'assign-follow-ups' store.pk %}">
+      {% csrf_token %}
+      <label for="{{ recipient_id }}">{% translate "Agent" %}</label>
+      <select id="{{ recipient_id }}" name="recipient" required>
+        <option value="">{% translate "Select an agent" %}</option>
+        {% for grant in recipients %}
+          <option value="{{ grant.pk|unlocalize }}">{{ grant.user.username }}</option>
+        {% endfor %}
+      </select>
+      <ul class="ticket-list">
+        {% for number in page %}
+          <li><label><input type="checkbox" name="{{ kind }}" value="{{ number|unlocalize }}"> {% if kind == "tasks" %}{% blocktranslate %}Task {{ number }}{% endblocktranslate %}{% else %}{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}{% endif %}</label></li>
+        {% endfor %}
+      </ul>
+      <button class="button primary" type="submit">{% translate "Assign selected follow-ups" %}</button>
+    </form>
+  {% else %}
+    {% if page %}<p>{% translate "No eligible agents in this store." %}</p>{% endif %}
+  <ul class="ticket-list">
+    {% for number in page %}
+      <li>{% if kind == "tasks" %}{% blocktranslate %}Task {{ number }}{% endblocktranslate %}{% else %}{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
