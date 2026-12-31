@@ -213,7 +213,7 @@ async function verifyReportAccess(page, queueUrl, response, prefix = "", organiz
   await page.waitForURL(reportsUrl.href);
 }
 
-async function signIn(page, origin, { username, password, seed, recovery }) {
+async function signIn(page, origin, { username, password, seed, recovery, expectSelector }) {
   smokeStage = "authentication: load sign-in page";
   await page.goto(new URL("/sign-in/", origin).href);
   await assertCredentialOrigin(page, origin, "/sign-in/");
@@ -238,7 +238,10 @@ async function signIn(page, origin, { username, password, seed, recovery }) {
   try {
     await page.waitForURL(
       (url) =>
-        url.origin === origin && (url.pathname === "/" || /^\/queue\/\d+\/$/.test(url.pathname)),
+        url.origin === origin &&
+        (expectSelector
+          ? url.pathname === "/queue/"
+          : url.pathname === "/" || /^\/queue\/\d+\/$/.test(url.pathname)),
     );
   } catch {
     smokeStage = `authentication: unexpected destination ${new URL(page.url()).pathname}`;
@@ -1479,6 +1482,7 @@ async function verifyAdminAcceptance(browser, origin) {
           username: required(`SHIFT_SMOKE_${role}_USERNAME`),
           password: required(`SHIFT_SMOKE_${role}_PASSWORD`),
           seed: required(`SHIFT_SMOKE_${role}_TOTP_SEED`),
+          expectSelector: role === "COORDINATOR",
         });
         if (role === "SINGLE") {
           assert.match(new URL(rolePage.url()).pathname, /^\/queue\/\d+\/$/);
@@ -1489,7 +1493,6 @@ async function verifyAdminAcceptance(browser, origin) {
             ),
           );
         } else {
-          await rolePage.goto(new URL("/queue/", origin).href);
           const cards = rolePage.locator("main .store-card");
           assert.deepEqual(await cards.locator("strong").allTextContents(), [
             "Synthetic Store 01",
