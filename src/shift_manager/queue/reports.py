@@ -131,6 +131,7 @@ def daily_report(request, location_id):
         "form": form,
         "store": store,
         "can_serve": can_serve,
+        "can_coordinate": role.COORDINATOR in roles,
         "report_url": reverse("daily-report", args=[store.pk]),
     }
     if form.is_bound and not form.is_valid():

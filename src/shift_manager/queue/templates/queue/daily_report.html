@@ -6,6 +6,7 @@
   <p class="eyebrow">{{ store.name }}</p>
   <h1>{% translate "Reports" %}</h1>
   {% include 'queue/report_navigation.html' %}
+  {% if can_coordinate %}<a href="{% url 'coordination' store.pk %}">{% translate "Store coordination" %}</a>{% endif %}
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
 </header>
 <section class="panel stack">

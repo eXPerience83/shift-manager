@@ -165,7 +165,7 @@ def navigation(request):
             _("Reports"),
             "▥",
             location=True,
-            active=route == "daily-report"
+            active=route in {"daily-report", "coordination", "verify-report"}
             or (route == "my-visit" and origin not in {"agenda", "pending"})
             or (route == "my-visits" and not pending),
         )

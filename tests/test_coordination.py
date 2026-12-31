@@ -4,7 +4,6 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from cryptography.fernet import Fernet
-from django.core.exceptions import PermissionDenied
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -13,9 +12,8 @@ from test_visit_details import sign_in
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.queue import coordination
-from shift_manager.queue.coordination import _location_summary, direct_summary
+from shift_manager.queue.coordination import _location_summary
 from shift_manager.queue.models import Interaction, QueueEntry, VisitDetails
-from shift_manager.queue.report_access import ReportVerificationRequired
 
 pytestmark = pytest.mark.django_db
 
@@ -125,26 +123,33 @@ def test_direct_scope_rechecks_role_report_policy_and_organization(settings, mon
         LocationGrant.objects.create(user=actor, location=location, role=role.COORDINATOR)
     LocationGrant.objects.create(user=actor, location=admin, role=role.LOCATION_ADMIN)
     client = sign_in(actor)
-    request = client.get(reverse("location-queue", args=[primary.pk]), secure=True).wsgi_request
-    day = date(2026, 12, 31)
-    expected = [primary.pk, other.pk]
-    assert [row["pk"] for row in direct_summary(request, primary.pk, day, day)] == expected
-    with pytest.raises(PermissionDenied):
-        direct_summary(request, admin.pk, day, day)
-    with pytest.raises(PermissionDenied):
-        direct_summary(request, primary.pk, day, day + timedelta(days=31))
+    url = reverse("coordination", args=[primary.pk])
+    day = {"day": "2026-12-31"}
+    response = client.get(url, day, secure=True)
+    assert response.status_code == 200 and "no-store" in response["Cache-Control"]
+    assert [row["pk"] for row in response.context["rows"]] == [primary.pk, other.pk]
+    assert "External North" not in response.text and "Synthetic West" not in response.text
+    assert url in client.get(reverse("daily-report", args=[primary.pk]), secure=True).text
+    assert client.get(reverse("coordination", args=[admin.pk]), secure=True).status_code == 403
+    assert client.post(url, secure=True).status_code == 405
+    assert client.get(url, {**day, "end_day": "2027-01-31"}, secure=True).status_code == 400
+    assert not client.get(url, {"store_name": "External"}, secure=True).context["rows"]
+    filtered = client.get(url, {"store_name": "South"}, secure=True)
+    assert [row["pk"] for row in filtered.context["rows"]] == [other.pk]
+    assert reverse("location-queue", args=[other.pk]) in filtered.text
     Organization.objects.filter(pk=organization.pk).update(report_mode=3, report_revision=1)
-    with pytest.raises(ReportVerificationRequired):
-        direct_summary(request, primary.pk, day, day)
+    denied = client.get(url, day, secure=True)
+    assert denied.status_code == 403 and "Synthetic South" not in denied.text
+    assert reverse("verify-report", args=[primary.pk]) in denied.text
     Organization.objects.filter(pk=organization.pk).update(report_mode=1, report_revision=2)
-    query = coordination._location_summary
+    original = coordination.render
 
     def revoke(*args, **kwargs):
-        result = query(*args, **kwargs)
+        result = original(*args, **kwargs)
         LocationGrant.objects.filter(location=other, user=actor).delete()
         return result
 
-    monkeypatch.setattr(coordination, "_location_summary", revoke)
-    with pytest.raises(PermissionDenied):
-        direct_summary(request, primary.pk, day, day)
-    assert [row["pk"] for row in direct_summary(request, primary.pk, day, day)] == [primary.pk]
+    monkeypatch.setattr(coordination, "render", revoke)
+    denied = client.get(url, day, secure=True)
+    assert denied.status_code == 403 and "Synthetic South" not in denied.text
+    assert [row["pk"] for row in client.get(url, day, secure=True).context["rows"]] == [primary.pk]

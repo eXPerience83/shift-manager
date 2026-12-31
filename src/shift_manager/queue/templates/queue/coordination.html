@@ -1,0 +1,38 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Store coordination" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ store.organization.name }}</p>
+  <h1>{% translate "Store coordination" %}</h1>
+  <a href="{% url 'daily-report' store.pk %}">{% translate "Reports" %}</a>
+</header>
+<section class="panel stack">
+  <form method="get" class="stack admin-form">
+    {{ form.as_p }}
+    <button class="button" type="submit">{% translate "View report" %}</button>
+  </form>
+  {% if day %}
+    <p>{{ day }}{% if end_day != day %} – {{ end_day }}{% endif %}</p>
+    <p class="muted">{% translate "Waiting and in-service counts are current. Closures use each store’s local dates." %}</p>
+    <ul class="location-list">
+      {% for row in rows %}
+        <li class="panel stack">
+          <h2>{{ row.name }}</h2>
+          <dl class="report-cards">
+            <div><dt>{% translate "Waiting" %}</dt><dd>{{ row.waiting }}</dd></div>
+            <div><dt>{% translate "In service" %}</dt><dd>{{ row.active }}</dd></div>
+            <div><dt>{% translate "Completed visits" %}</dt><dd>{{ row.closed }}</dd></div>
+          </dl>
+          <div class="actions">
+            <a class="button" href="{% url 'location-queue' row.pk %}" aria-label="{% translate 'Open queue' %} · {{ row.name }}">{% translate "Open queue" %}</a>
+            <a class="button" href="{% url 'daily-report' row.pk %}?day={{ day|date:'Y-m-d' }}&amp;end_day={{ end_day|date:'Y-m-d' }}" aria-label="{% translate 'Reports' %} · {{ row.name }}">{% translate "Reports" %}</a>
+          </div>
+        </li>
+      {% empty %}
+        <li>{% translate "No matching stores." %}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>
+{% endblock %}
