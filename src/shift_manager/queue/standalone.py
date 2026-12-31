@@ -11,7 +11,7 @@ from django.views.decorators.debug import sensitive_variables
 from shift_manager.accounts.models import LocationGrant, Organization
 from shift_manager.accounts.permissions import grants_for
 from shift_manager.queue import privacy_journal
-from shift_manager.queue.details import StandaloneTaskForm
+from shift_manager.queue.details import StandaloneTaskForm, TaskScheduleForm
 from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import ordinary_tasks
 from shift_manager.queue.models import StandaloneTask, StandaloneTaskDetails, StandaloneTaskEvent
@@ -61,18 +61,41 @@ def create_task(user, location_id, data):
     return task.pk, form
 
 
-@transaction.atomic
-def resolve_task(user, location_id, task_id, revision):
+def _open_task(user, location_id, task_id, revision):
     store, organization, grant = _agent_scope(user, location_id)
-    task = (
-        ordinary_tasks(store, organization, timezone.now())
-        .filter(pk=task_id, assignee=grant)
-        .first()
-    )
+    now = timezone.now()
+    task = ordinary_tasks(store, organization, now).filter(pk=task_id, assignee=grant).first()
     if task is None:
         raise PermissionDenied
     if task.revision != revision:
         raise QueueConflict("The task has changed.")
+    return task, organization, now
+
+
+@transaction.atomic
+@sensitive_variables("data", "form", "details")
+def reschedule_task(user, location_id, task_id, revision, data):
+    task, organization, now = _open_task(user, location_id, task_id, revision)
+    if "next_contact" in effective_hidden_fields(organization):
+        raise PermissionDenied
+    day = now.astimezone(ZoneInfo(task.origin_zone)).date()
+    form = TaskScheduleForm(data, organization=organization, created_on=task.created_on, today=day)
+    if form.is_valid():
+        details = task.details
+        details.next_contact = form.cleaned_data["next_contact"]
+        details.contact_time = form.cleaned_data["contact_time"]
+        details.save(update_fields=["next_contact", "contact_time"])
+        task.revision += 1
+        task.save(update_fields=["revision"])
+        StandaloneTaskEvent.objects.create(
+            task=task, actor=user, subject=user, action=StandaloneTaskEvent.Action.SCHEDULED
+        )
+    return form
+
+
+@transaction.atomic
+def resolve_task(user, location_id, task_id, revision):
+    task, _, _ = _open_task(user, location_id, task_id, revision)
     task.status = StandaloneTask.Status.RESOLVED
     task.assignee = None
     task.revision += 1
