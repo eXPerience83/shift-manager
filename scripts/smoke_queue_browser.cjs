@@ -995,6 +995,16 @@ async function verifyAdminAcceptance(browser, origin) {
       const storesUrl = admin.url();
       passed("Organization with 34 synthetic stores");
       await capture(admin, "stores", "en", "system", { width: 1440, height: 900 });
+      smokeStage = "C02: optional carrier catalog";
+      await admin.getByRole("link", { name: "Carrier catalog" }).click();
+      await admin.getByRole("heading", { name: "Carrier catalog" }).waitFor();
+      await admin.getByLabel(/^Name:?$/).fill("Synthetic carrier");
+      await admin.getByRole("button", { name: "Save carrier" }).click();
+      await admin.getByRole("link", { name: /Synthetic carrier/ }).click();
+      await admin.getByLabel("Active").uncheck();
+      await admin.getByRole("button", { name: "Save carrier" }).click();
+      await admin.getByRole("link", { name: /Synthetic carrier Inactive/ }).waitFor();
+      await admin.goto(storesUrl);
       smokeStage = "admin: time zone picker";
       const picker = admin.locator("[data-time-zone-picker]");
       const select = picker.locator("select");

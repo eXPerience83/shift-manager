@@ -90,6 +90,16 @@ urlpatterns = [
         exports.lift_restriction,
         name="lift-export-restriction",
     ),
+    path(
+        "organizations/<int:organization_id>/carriers/",
+        catalog.carrier_catalog,
+        name="organization-carriers",
+    ),
+    path(
+        "organizations/<int:organization_id>/carriers/<int:carrier_id>/",
+        catalog.carrier_catalog,
+        name="edit-carrier",
+    ),
     path("catalogs/", catalog.catalog_index, name="category-catalogs"),
     path("catalogs/<int:organization_id>/", catalog.catalog, name="organization-catalog"),
     path(
