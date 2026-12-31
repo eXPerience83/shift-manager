@@ -394,6 +394,7 @@ def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downg
             [
                 "eligible",
                 "after_recovery",
+                "transfer_across_recovery",
                 "absent",
                 "other_store",
                 "revoked_reissued",
@@ -422,9 +423,8 @@ def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downg
                 notes=f"Synthetic {scenario}",
                 carrier="other",
             )
-            eligible = scenario == "after_recovery" or (
-                scenario == "eligible" and not previous_recovery
-            )
+            after_recovery = scenario in {"after_recovery", "transfer_across_recovery"}
+            eligible = after_recovery or (scenario == "eligible" and not previous_recovery)
             expected[detail.pk] = grant.pk if eligible else None
             history[detail.pk] = (
                 entry.pk,
@@ -435,7 +435,16 @@ def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downg
                 detail.carrier,
             )
             if scenario != "no_interaction":
-                ended = closed + timedelta(days=1) if scenario == "after_recovery" else closed
+                ended = closed + timedelta(days=1) if after_recovery else closed
+                if scenario == "transfer_across_recovery":
+                    sender = users.objects.create(username="synthetic-transfer-sender")
+                    interactions.objects.create(
+                        entry=entry,
+                        agent=sender,
+                        started_at=closed - timedelta(hours=1),
+                        ended_at=closed,
+                        transferred=True,
+                    )
                 interactions.objects.create(
                     entry=entry, agent=agent, started_at=closed, ended_at=ended
                 )
@@ -466,7 +475,12 @@ def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downg
         for detail in new_details.objects.select_related("entry"):
             assert detail.follow_up_unverified == (
                 previous_recovery
-                and detail.notes not in {"Synthetic after_recovery", "Synthetic no_interaction"}
+                and detail.notes
+                not in {
+                    "Synthetic after_recovery",
+                    "Synthetic transfer_across_recovery",
+                    "Synthetic no_interaction",
+                }
             )
             assert (
                 detail.entry_id,
