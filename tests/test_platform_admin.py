@@ -1,5 +1,6 @@
 """Verify catalog administration, activation and the immutable ticket label."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -10,17 +11,20 @@ from django.db import close_old_connections, connection, connections
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, RequestFactory
+from django.urls import reverse
 from queue_support import creation_command, enqueue_synthetic, start_synthetic
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.grants import manage
 from shift_manager.accounts.models import (
+    InstanceIdentity,
     Location,
     LocationGrant,
     LocationGrantEvent,
     Organization,
     User,
 )
+from shift_manager.accounts.recovery import RecoveryError, _reconcile_scopes
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.catalog import catalog
 from shift_manager.queue.models import Carrier, Interaction, QueueEntry, ServiceCategory
@@ -490,6 +494,133 @@ def test_role_audit_migration_preserves_existing_events_and_guards_downgrade():
         restore = MigrationExecutor(connection)
         restore.migrate(restore.loader.graph.leaf_nodes())
     assert LocationGrantEvent.objects.count() == 2
+
+
+@pytest.mark.django_db
+def test_display_identity_is_scoped_previewable_and_reversible(organizations):
+    parent, other = organizations
+    store = Location.objects.create(organization=parent, name="Synthetic North")
+    other_store = Location.objects.create(organization=other, name="Synthetic South")
+    actor = User.objects.create_user(username="synthetic-agent")
+    for location in (store, other_store):
+        LocationGrant.objects.create(
+            user=actor, location=location, role=LocationGrant.Role.COORDINATOR
+        )
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    instance = reverse("instance-identity")
+    scoped = reverse("organization-identity", args=[parent.pk])
+    agent = sign_in(actor)
+    for route in (instance, scoped):
+        assert agent.get(route, secure=True).status_code == 404
+        assert agent.post(route, {"action": "reset"}, secure=True).status_code == 404
+        assert (
+            sign_in(root, age=301).post(route, {"action": "reset"}, secure=True).status_code == 403
+        )
+    operator = sign_in(root)
+    for title in ("x" * 81, "Synthetic\u202ealias", "Synthetic\nname"):
+        assert (
+            operator.post(
+                instance, {"action": "save", "display_name": title}, secure=True
+            ).status_code
+            == 400
+        )
+    title = "Synthetic Public & Team"
+    assert (
+        operator.post(instance, {"action": "save", "display_name": title}, secure=True).status_code
+        == 302
+    )
+    preview = operator.post(
+        scoped, {"action": "preview", "display_name": "Synthetic Preview"}, secure=True
+    )
+    assert preview.status_code == 200 and "Synthetic Preview" in preview.text
+    parent.refresh_from_db()
+    assert not parent.display_name
+    name = "Synthetic <Local>"
+    assert (
+        operator.post(scoped, {"action": "save", "display_name": name}, secure=True).status_code
+        == 302
+    )
+    for route in (reverse("home"), reverse("sign-in")):
+        response = Client().get(route, secure=True)
+        assert (
+            "Synthetic Public &amp; Team" in response.text
+            and "Synthetic &lt;Local&gt;" not in response.text
+        )
+    manifest = agent.get(reverse("manifest"), secure=True)
+    assert "no-store" in manifest.headers["Cache-Control"]
+    data = json.loads(b"".join(manifest.streaming_content))
+    assert data["name"] == data["short_name"] == title and data["id"] == "/"
+    page = agent.get(reverse("location-queue", args=[store.pk]), secure=True)
+    assert "Synthetic &lt;Local&gt;" in page.text and name not in page.text
+    assert "Synthetic &lt;Local&gt;" in page.text.split("</title>", 1)[0]
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.LOCATION_ADMIN)
+    inbox = agent.get(reverse("unassigned-follow-ups", args=[store.pk]), secure=True)
+    assert (
+        inbox.status_code == 200 and "Synthetic &lt;Local&gt;" in inbox.text.split("</title>", 1)[0]
+    )
+    page = agent.get(reverse("location-queue", args=[other_store.pk]), secure=True)
+    assert "Synthetic Public &amp; Team" in page.text and "Synthetic &lt;Local&gt;" not in page.text
+    assert operator.post(scoped, {"action": "reset"}, secure=True).status_code == 302
+    assert operator.post(instance, {"action": "reset"}, secure=True).status_code == 302
+    assert not InstanceIdentity.objects.get(pk=1).display_name
+    parent.refresh_from_db()
+    assert not parent.display_name and parent.name == "Fictional Stores A"
+
+
+@pytest.mark.django_db
+def test_identity_recovery_uses_the_current_reference_or_generic_fallback(organizations):
+    parent, other = organizations
+    InstanceIdentity.objects.create(display_name="Archived instance")
+    parent.display_name = "Archived tenant"
+    parent.save(update_fields=["display_name"])
+    reference = {
+        "organizations": list(
+            Organization.objects.values(
+                "id",
+                "name",
+                "hidden_visit_fields",
+                "visit_retention_months",
+                "agent_idle_minutes",
+                "agent_absolute_minutes",
+            )
+        ),
+        "locations": [],
+    }
+    _reconcile_scopes(reference)
+    parent.refresh_from_db()
+    assert not parent.display_name and not InstanceIdentity.objects.get().display_name
+    reference["instance_display_name"] = "Restored public title"
+    for row in reference["organizations"]:
+        if row["id"] == parent.pk:
+            row["display_name"] = "Restored tenant title"
+    _reconcile_scopes(reference)
+    parent.refresh_from_db()
+    other.refresh_from_db()
+    assert parent.display_name == "Restored tenant title"
+    assert not other.display_name
+    assert InstanceIdentity.objects.get().display_name == "Restored public title"
+    reference["instance_display_name"] = "Invalid\u202etitle"
+    with pytest.raises(RecoveryError):
+        _reconcile_scopes(reference)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_identity_migration_blocks_discarding_custom_names(organizations):
+    previous = ("accounts", "0016_exclusive_commercial_grant")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    try:
+        executor.migrate([previous])
+        MigrationExecutor(connection).migrate(leaf_targets)
+        parent, _ = organizations
+        parent.refresh_from_db()
+        assert not parent.display_name and parent.name == "Fictional Stores A"
+        InstanceIdentity.objects.create(display_name="Synthetic")
+        with pytest.raises(IrreversibleError, match="display names"):
+            MigrationExecutor(connection).migrate([previous])
+        assert InstanceIdentity.objects.get().display_name == "Synthetic"
+    finally:
+        MigrationExecutor(connection).migrate(leaf_targets)
 
 
 @pytest.mark.django_db

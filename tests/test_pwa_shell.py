@@ -7,6 +7,7 @@ import pytest
 from django.test import Client
 
 from shift_manager import shell as pwa_shell
+from shift_manager.accounts.models import InstanceIdentity
 
 pytestmark = pytest.mark.django_db
 
@@ -84,6 +85,13 @@ def test_manifest_icons_and_public_asset_allowlist():
     assert client.get("/assets/v21/shell.css").status_code == 404
     assert client.get("/assets/v22/shell.css").status_code == 404
     assert client.get(f"/assets/{'0' * 64}/shell.css").status_code == 404
+
+
+def test_manifest_ignores_unadmitted_identity(monkeypatch):
+    InstanceIdentity.objects.create(display_name="Archived identity")
+    monkeypatch.setattr(pwa_shell, "cutover_current", lambda: False)
+    response = Client().get("/manifest.webmanifest")
+    assert json.loads(b"".join(response.streaming_content))["name"] == "Shift Manager"
 
 
 def test_browser_assets_include_the_packaged_license_and_required_notice():

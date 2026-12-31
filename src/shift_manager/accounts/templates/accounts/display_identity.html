@@ -1,0 +1,30 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Display name" %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  {% if organization %}
+    <p class="eyebrow">{{ organization.name }}</p>
+    <h1>{% translate "Organization identity" %}</h1>
+    <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
+  {% else %}
+    <h1>{% translate "Instance identity" %}</h1>
+    <a href="{% url 'platform-organizations' %}">{% translate "Organizations" %}</a>
+  {% endif %}
+</header>
+<section class="panel stack">
+  {% if preview %}
+    <h2>{% translate "Preview" %}</h2>
+    <p class="brand-name">{{ preview }} <small>{% translate "Queue management" %}</small></p>
+  {% endif %}
+  <form method="post" class="stack admin-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="actions">
+      <button type="submit" name="action" value="preview">{% translate "Preview" %}</button>
+      <button class="button primary" type="submit" name="action" value="save">{% translate "Save display name" %}</button>
+      <button type="submit" name="action" value="reset" formnovalidate>{% translate "Reset display name" %}</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -940,6 +940,27 @@ msgstr "Turquesa"
 msgid "Graphite"
 msgstr "Grafito"
 
+msgid "Instance identity"
+msgstr "Identidad de la instancia"
+
+msgid "Organization identity"
+msgstr "Identidad de la organización"
+
+msgid "Display name"
+msgstr "Nombre visible"
+
+msgid "Use visible text without control characters."
+msgstr "Usa texto visible sin caracteres de control."
+
+msgid "Preview"
+msgstr "Vista previa"
+
+msgid "Save display name"
+msgstr "Guardar nombre visible"
+
+msgid "Reset display name"
+msgstr "Restablecer nombre visible"
+
 msgid "Organization appearance"
 msgstr "Apariencia de la organización"
 

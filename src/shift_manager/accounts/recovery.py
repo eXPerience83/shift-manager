@@ -6,6 +6,7 @@ from hashlib import sha256
 
 from django.conf import settings
 from django.contrib.sessions.models import Session
+from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 from django.db.models import F
 from django.db.models.functions import Least
@@ -20,6 +21,7 @@ from shift_manager.accounts.models import (
     MAX_AGENT_ABSOLUTE_MINUTES,
     MAX_AGENT_IDLE_MINUTES,
     Factor,
+    InstanceIdentity,
     Location,
     LocationGrant,
     Organization,
@@ -28,6 +30,7 @@ from shift_manager.accounts.models import (
     TrustedDevice,
     User,
     VisitExportRestriction,
+    validate_display_name,
 )
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import has_unresolved_assignment_work
@@ -171,10 +174,15 @@ def capture(recovery_id, *, initialize=False):
             }
             for user in User.objects.order_by("pk")
         },
+        "instance_display_name": InstanceIdentity.objects.filter(pk=1)
+        .values_list("display_name", flat=True)
+        .first()
+        or "",
         "organizations": _rows(
             Organization.objects,
             "id",
             "name",
+            "display_name",
             "hidden_visit_fields",
             "visit_retention_months",
             "agent_idle_minutes",
@@ -270,11 +278,22 @@ def _session_limits(current):
 
 
 def _reconcile_scopes(reference):
+    # Old references have no branding authority. Restore the generic fallback in that case.
+    name = reference.get("instance_display_name", "")
+    try:
+        validate_display_name(name)
+        for row in reference["organizations"]:
+            validate_display_name(row.get("display_name", ""))
+    except ValidationError as error:
+        raise RecoveryError("Invalid display identity in the recovery reference.") from error
+    if name or InstanceIdentity.objects.exists():
+        InstanceIdentity.objects.update_or_create(pk=1, defaults={"display_name": name})
     organizations = {row["id"]: row for row in reference["organizations"]}
     for organization in Organization.objects.all():
         current = organizations.get(organization.pk)
         if current is None or organization.name != current["name"]:
             raise RecoveryError("An organization cannot be matched to the current source.")
+        organization.display_name = current.get("display_name", "")
         organization.hidden_visit_fields = current["hidden_visit_fields"]
         organization.visit_retention_months = current["visit_retention_months"]
         idle, absolute = _session_limits(current)
@@ -286,6 +305,7 @@ def _reconcile_scopes(reference):
         )
         organization.save(
             update_fields=[
+                "display_name",
                 "hidden_visit_fields",
                 "visit_retention_months",
                 "agent_idle_minutes",

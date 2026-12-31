@@ -396,6 +396,45 @@ def test_password_change_requires_recent_mfa_and_revokes_existing_sessions(staff
     assert SESSION_KEY not in peer.session
 
 
+@pytest.mark.django_db(transaction=True)
+def test_identity_lookup_failure_cannot_undo_password_change(staff):
+    user, credential, _, recovery = staff
+    organization = Organization.objects.create(
+        name="Synthetic organization", agent_trusted_device_days=7
+    )
+    store = Location.objects.create(organization=organization, name="Synthetic store")
+    LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.AGENT)
+    client = Client()
+    assert begin(client, staff).status_code == 302
+    assert factor(client, recovery[0], recovery=True).status_code == 302
+    device, _ = new_device(user, user.factor.generation)
+    replacement = secrets.token_urlsafe(24)
+    failed = False
+
+    def fail_identity_query(execute, sql, params, many, context):
+        nonlocal failed
+        if "accounts_instanceidentity" in sql:
+            failed = True
+            return execute("SELECT 1 / 0", (), False, context)
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(fail_identity_query):
+        response = client.post(
+            "/password/change/",
+            {
+                "old_password": credential,
+                "new_password1": replacement,
+                "new_password2": replacement,
+            },
+            secure=True,
+        )
+    assert failed and response.status_code == 200 and "Shift Manager" in response.text
+    user.refresh_from_db()
+    assert user.check_password(replacement)
+    assert not TrustedDevice.objects.filter(pk=device.pk).exists()
+    assert SESSION_KEY not in client.session
+
+
 @pytest.mark.django_db
 def test_password_change_rechecks_factor_age_after_user_lock(staff, monkeypatch):
     user, credential, _, recovery = staff
