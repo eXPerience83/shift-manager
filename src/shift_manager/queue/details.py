@@ -471,11 +471,13 @@ def my_visits(request, location_id, interaction_id=None, *, task_only=False):
         pending = interaction_id is None and request.GET.get("pending") == "1"
         initial = None
         if not pending and not task_only:
-            _location(request.user, location_id, roles=[LocationGrant.Role.AGENT])
-            if not privacy_journal.current():
-                return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
-            # Release the short authorization locks before rendering personal history.
-            initial = report_scope(request, location_id, personal=True)
+            # Wait for any privacy mutation under the store lock, then release
+            # the short authorization locks before rendering personal history.
+            with transaction.atomic():
+                _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=True)
+                if not privacy_journal.current():
+                    return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+                initial = report_scope(request, location_id, personal=True)
         response = _my_visits(request, location_id, interaction_id, task_only=task_only)
         if initial is not None and response.status_code in (200, 400):
             require_same_report_scope(request, location_id, initial, personal=True)
