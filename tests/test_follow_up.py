@@ -567,3 +567,26 @@ def test_pending_and_reports_keep_export_on_history_only(scenario, monkeypatch):
     history_response = client.get(history, secure=True)
     assert f'action="{export}"'.encode() in history_response.content
     assert b"Transferred interventions are excluded." in history_response.content
+
+
+@pytest.mark.django_db
+def test_observe_local_revocation_with_pending_work(scenario):
+    store, _, actor, colleague = scenario
+    client = sign_in(actor)
+    admin = User.objects.create_user(username="synthetic-manager")
+    LocationGrant.objects.create(user=admin, location=store, role=LocationGrant.Role.LOCATION_ADMIN)
+    operator = sign_in(admin)
+    entry, final = saved_follow_up(
+        store, actor, datetime.now(UTC) - timedelta(minutes=5), follow_up=True
+    )
+    pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
+    detail = reverse("my-visit", args=[store.pk, final.pk])
+    grant = LocationGrant.objects.get(user=actor, location=store)
+    revoke = reverse("revoke-agent", args=[store.pk, grant.pk])
+    assert client.get(pending, secure=True).context["page"].paginator.count == 1
+    assert operator.post(revoke, secure=True).status_code == 302
+    assert not LocationGrant.objects.filter(user=actor).exists()
+    for reader in (sign_in(actor), sign_in(colleague), operator):
+        assert reader.get(detail, secure=True).status_code in (403, 404)
+        assert reader.post(detail, {"action": "resolve"}, secure=True).status_code in (403, 404)
+    assert VisitDetails.objects.get(entry=entry).follow_up
