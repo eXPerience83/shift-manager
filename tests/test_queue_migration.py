@@ -355,3 +355,40 @@ def test_carrier_snapshot_upgrade_keeps_legacy_details_and_blocks_loss():
         if created is not None:
             created.delete()
         MigrationExecutor(connection).migrate(leaf_targets)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_unserved_expiry_upgrade_and_downgrade_preserve_queue_history():
+    from django.db.migrations.exceptions import IrreversibleError
+
+    from shift_manager.accounts.models import Location, Organization, User
+    from shift_manager.queue.models import QueueEntry
+
+    previous = ("queue", "0013_visit_carrier")
+    executor = MigrationExecutor(connection)
+    latest = executor.loader.graph.leaf_nodes()
+    executor.migrate([previous])
+    try:
+        org = Organization.objects.create(name="Synthetic")
+        store = Location.objects.create(organization=org, name="Synthetic North")
+        actor = User.objects.create(username="synthetic-agent")
+        old = executor.loader.project_state([previous]).apps.get_model("queue", "QueueEntry")
+        states = ["", "absent", "cancelled"]
+        for number, state in enumerate(states, 1):
+            old.objects.create(
+                location_id=store.pk, created_by_id=actor.pk, number=number, inactive_reason=state
+            )
+        MigrationExecutor(connection).migrate(latest)
+        entries = QueueEntry.objects.filter(location=store).order_by("number")
+        assert list(entries.values_list("inactive_reason", flat=True)) == states
+        entries.filter(number=1).update(inactive_reason=QueueEntry.InactiveReason.EXPIRED)
+        with pytest.raises(IrreversibleError, match="unserved expiry"):
+            MigrationExecutor(connection).migrate([previous])
+        assert entries.get(number=1).inactive_reason == QueueEntry.InactiveReason.EXPIRED
+        entries.filter(number=1).update(inactive_reason="")
+        MigrationExecutor(connection).migrate([previous])
+        assert (
+            list(old.objects.order_by("number").values_list("inactive_reason", flat=True)) == states
+        )
+    finally:
+        MigrationExecutor(connection).migrate(latest)
