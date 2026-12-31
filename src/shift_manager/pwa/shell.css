@@ -982,6 +982,24 @@ main > :is(.panel, .location-list) + :is(.panel, .location-list) {
 .report-cards {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
+.report-filters:not(:has(.errorlist)) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: 0.65rem 0.9rem;
+}
+.report-filters:not(:has(.errorlist)) > * {
+  margin: 0;
+}
+.daily-totals {
+  width: 100%;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.daily-totals td {
+  text-align: center;
+}
 .report-cards > div {
   padding: 0.7rem;
   border: 1px solid var(--line);

@@ -9,7 +9,7 @@
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
 </header>
 <section class="panel stack">
-  <form method="get" class="stack admin-form">
+  <form method="get" class="stack admin-form report-filters">
     {{ form.as_p }}
     <button class="button" type="submit">{% translate "View report" %}</button>
   </form>
@@ -29,7 +29,7 @@
       <div><dt>{% translate "Average intervention time" %}</dt><dd>{{ timings.duration|elapsed_time }}</dd></div>
     </dl>
     {% if daily %}
-      <table>
+      <table class="daily-totals">
         <caption>{% translate "Daily totals" %}</caption>
         <thead>
           <tr>
@@ -42,7 +42,7 @@
         <tbody>
           {% for date, totals in daily %}
             <tr>
-              <th scope="row">{{ date }}</th>
+              <th scope="row">{{ date|date:"SHORT_DATE_FORMAT" }}</th>
               <td>{{ totals.interventions }}</td>
               <td>{{ totals.transfers }}</td>
               <td>{% if own %}{{ totals.closures }}{% else %}{{ totals.visits }}{% endif %}</td>
