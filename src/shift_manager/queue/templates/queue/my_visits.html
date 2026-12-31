@@ -40,8 +40,8 @@
 <ul class="location-list">
   {% for intervention in page %}
     <li class="panel">
-      <a href="{% if review or pending and intervention.agent_id != user.pk %}{% url 'my-follow-up' store.pk intervention.pk %}{% else %}{% url 'my-visit' store.pk intervention.pk %}{% endif %}?origin={% if pending %}pending{% else %}history{% endif %}{% if period %}&amp;period={{ period|urlencode }}{% endif %}{% if review %}&amp;review=1{% endif %}{% if not searching %}&amp;page={{ page.number|unlocalize }}{% endif %}">{% blocktranslate with number=intervention.entry.number %}Ticket {{ number }}{% endblocktranslate %}</a>
-      {% if not review and intervention.agent_id == user.pk %}· {{ intervention.ended_at|timezone:store_timezone }}{% endif %}
+      <a href="{% if pending %}{% url 'my-follow-up' store.pk intervention.pk %}{% else %}{% url 'my-visit' store.pk intervention.pk %}{% endif %}?origin={% if pending %}pending{% else %}history{% endif %}{% if period %}&amp;period={{ period|urlencode }}{% endif %}{% if review %}&amp;review=1{% endif %}{% if not searching %}&amp;page={{ page.number|unlocalize }}{% endif %}">{% blocktranslate with number=intervention.entry.number %}Ticket {{ number }}{% endblocktranslate %}</a>
+      {% if not pending %}· {{ intervention.ended_at|timezone:store_timezone }}{% endif %}
       {% if not pending and show_category and intervention.entry.category_label %}· {{ intervention.entry.get_category_display }}{% endif %}
       {% if show_customer_name and intervention.agent_id == user.pk and intervention.entry.details.customer_name %}· {{ intervention.entry.details.customer_name }}{% endif %}
       {% if show_next_contact and intervention.entry.details.next_contact %}· {% translate "Next contact date" %}: {{ intervention.entry.details.next_contact }}{% endif %}
