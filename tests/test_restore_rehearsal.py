@@ -486,6 +486,30 @@ def verify_restore(state):
             assert RecoveryCheckpoint.objects.get(pk=1).recovery_id == state["baseline"]
             assert request(client, "ready").status_code == 503
             transaction.set_rollback(True)
+        with transaction.atomic():
+            # A matching live proof still blocks this proposed move without an active visit.
+            rejected = require_error(
+                "recover_access",
+                "apply",
+                input=moved_path,
+                expected_sha256=sha256(moved_data).hexdigest(),
+                isolated=True,
+            )
+            assert "unresolved work for a commercial reassignment" in rejected
+            transaction.set_rollback(True)
+        with transaction.atomic():
+            # The older backup alone must not block a verified move after release.
+            moved["pending_follow_ups"] = []
+            moved_data = json.dumps(moved).encode()
+            moved_path.write_bytes(moved_data)
+            apply_reference(moved_path, sha256(moved_data).hexdigest())
+            assigned = LocationGrant.objects.get(user_id=current_id, role=LocationGrant.Role.AGENT)
+            assert assigned.location_id == state["other"]
+            previous = VisitDetails.objects.get(entry_id=state["tasks"]["current"])
+            assert previous.entry.location_id == state["store"]
+            assert previous.follow_up and previous.follow_up_unverified
+            assert previous.follow_up_grant_id is None
+            transaction.set_rollback(True)
         moved_path.unlink()
         # Exercise a physically incompatible schema after reconciliation has started.
         with transaction.atomic():

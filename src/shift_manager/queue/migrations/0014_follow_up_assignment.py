@@ -31,7 +31,18 @@ def bind_pending_follow_ups(apps, schema_editor):
     unique_final = final.values("entry_id").annotate(total=Count("pk")).filter(total=1)
     eligible = final.filter(ended_at__isnull=False).filter(Exists(unique_final), ~Exists(changed))
     assignment = eligible.annotate(grant_id=Subquery(current.values("pk"))).values("grant_id")[:1]
-    details.filter(follow_up=True).update(follow_up_grant_id=Subquery(assignment))
+    # Earlier recovery receipts establish a cutover, not the identity of the
+    # grant that survived it. Only infer holders for work closed after it.
+    receipt = (
+        apps.get_model("accounts", "RecoveryCheckpoint").objects.using(alias).filter(pk=1).first()
+    )
+    if receipt is not None:
+        details.filter(entry__interactions__ended_at__lte=receipt.completed_at).update(
+            follow_up_unverified=True
+        )
+    details.filter(follow_up=True, follow_up_unverified=False).update(
+        follow_up_grant_id=Subquery(assignment)
+    )
 
 
 def preserve_assignments(apps, schema_editor):

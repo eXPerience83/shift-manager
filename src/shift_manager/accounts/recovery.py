@@ -8,7 +8,7 @@ from django.conf import settings
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.db.models.functions import Least
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -230,10 +230,11 @@ def _reconcile_follow_ups(reference):
         raise RecoveryError("Invalid pending follow-up reference.")
     verified = set(proofs)
     keep = [pk for pk, proof in _follow_up_proofs().items() if proof in verified]
-    # Keep the negative decision when a later correction toggles the pending flag.
-    VisitDetails.objects.filter(follow_up=True).exclude(pk__in=keep).update(
-        follow_up_grant=None, follow_up_unverified=True
-    )
+    # Even a non-pending restored visit can later be corrected to request follow-up.
+    # A store grant alone cannot prove its continuity across the recovery boundary.
+    VisitDetails.objects.exclude(pk__in=keep).filter(
+        Q(follow_up_unverified=False) | Q(follow_up_grant__isnull=False)
+    ).update(follow_up_grant=None, follow_up_unverified=True)
 
 
 def _pending_invitation_reference():
@@ -527,8 +528,10 @@ def reconcile(reference, digest):
     _reconcile_scopes(reference)
     identities, active, passwords, factors = _reconcile_users(reference)
     locations = set(Location.objects.values_list("pk", flat=True))
-    _reconcile_grants(reference, active, locations)
+    # Remove stale owners before checking moves. Active services and proven
+    # assignments must still prevent a move out of their originating store.
     _reconcile_follow_ups(reference)
+    _reconcile_grants(reference, active, locations)
     _reconcile_exports(reference, identities, locations)
     # A backup can predate an operator tightening the sign-in policy.
     Organization.objects.filter(agent_mfa_required=False).update(
