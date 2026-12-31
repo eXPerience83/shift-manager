@@ -570,7 +570,7 @@ def test_unserved_expiry_upgrade_and_downgrade_preserve_queue_history():
     from shift_manager.accounts.models import Location, Organization, User
     from shift_manager.queue.models import QueueEntry
 
-    previous = ("queue", "0013_visit_carrier")
+    previous = ("queue", "0014_follow_up_assignment")
     executor = MigrationExecutor(connection)
     latest = executor.loader.graph.leaf_nodes()
     executor.migrate([previous])
