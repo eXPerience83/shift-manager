@@ -1224,3 +1224,6 @@ msgstr "Seguridad"
 
 msgid "Privacy"
 msgstr "Privacidad"
+
+msgid "Arrival name (optional)"
+msgstr "Nombre al llegar (opcional)"

@@ -298,10 +298,10 @@ if (connection) {
       // Preserve the operation across polls, but rotate it after reauthentication.
       const operation = snapshot.querySelector('input[name="operation"]');
       const replacement = next.querySelector('input[name="operation"]');
-      if (
+      const sameForm =
         operation?.dataset.creationScope &&
-        operation.dataset.creationScope === replacement?.dataset.creationScope
-      ) {
+        operation.dataset.creationScope === replacement?.dataset.creationScope;
+      if (sameForm) {
         replacement.value = operation.value;
       }
 
@@ -316,7 +316,15 @@ if (connection) {
         button.disabled = false;
       }
       for (const [index, region] of current.entries()) {
-        if (!region.isEqualNode(incoming[index])) region.replaceWith(incoming[index]);
+        if (region.isEqualNode(incoming[index])) continue;
+        // A poll may replace the whole creation form. Keep a draft only within
+        // the same session and only while the server still offers the field.
+        if (sameForm) {
+          const draft = region.querySelector("#arrival-name");
+          const field = incoming[index].querySelector("#arrival-name");
+          if (draft && field) field.replaceWith(draft);
+        }
+        region.replaceWith(incoming[index]);
       }
       for (const select of snapshot.querySelectorAll("select[data-queue-focus]")) {
         const previous = selection.get(select.dataset.queueFocus);
