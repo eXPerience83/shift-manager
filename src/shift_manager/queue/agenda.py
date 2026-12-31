@@ -123,7 +123,7 @@ def _weekly_agenda(request, location_id, team):
     else:
         filter_agent = request.user.pk
     if filter_agent is not None:
-        interventions = interventions.filter(agent_id=filter_agent)
+        interventions = interventions.filter(entry__details__follow_up_grant__user_id=filter_agent)
     pending = pending_interventions(interventions, store, organization, now)
     searching = request.method == "POST"
     search = None
@@ -156,7 +156,11 @@ def _weekly_agenda(request, location_id, team):
         "next": day_url(day.toordinal() + 7),
     }
     if team:
-        by_agent = dict(selected.values_list("agent_id").annotate(total=Count("pk")))
+        by_agent = dict(
+            selected.values_list("entry__details__follow_up_grant__user_id").annotate(
+                total=Count("pk")
+            )
+        )
         context.update(
             agents=roster.items(),
             selected_agent=raw_agent,

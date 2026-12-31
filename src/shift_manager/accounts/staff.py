@@ -15,7 +15,7 @@ from shift_manager.accounts.models import Factor, Location, LocationGrant, Locat
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.field_policy import effective_hidden_fields
-from shift_manager.queue.models import Interaction
+from shift_manager.queue.models import FollowUpEvent, Interaction, VisitDetails
 
 
 class AgentForm(UserCreationForm):
@@ -131,6 +131,18 @@ def revoke_agent(request, location_id, grant_id):
         actor=request.user,
         subject=grant.user,
         action=LocationGrantEvent.Action.REVOKED,
+    )
+    pending = VisitDetails.objects.filter(
+        entry__location=store, follow_up=True, follow_up_grant=grant
+    ).values_list("entry_id", flat=True)
+    FollowUpEvent.objects.bulk_create(
+        FollowUpEvent(
+            entry_id=entry_id,
+            actor=request.user,
+            subject=grant.user,
+            action=FollowUpEvent.Action.WITHDRAWN,
+        )
+        for entry_id in pending
     )
     grant.delete()
     return redirect("manage-staff", location_id=location_id)

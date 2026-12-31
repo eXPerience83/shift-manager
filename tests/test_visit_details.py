@@ -15,7 +15,7 @@ from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.accounts.sessions import VERIFIED, session_time
 from shift_manager.queue.details import FIELD_LABELS, VisitForm
-from shift_manager.queue.models import Carrier, ServiceCategory, VisitDetails
+from shift_manager.queue.models import Carrier, FollowUpEvent, ServiceCategory, VisitDetails
 from shift_manager.queue.service import QueueConflict, transfer_service
 
 
@@ -910,6 +910,13 @@ def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(
     assert not ticket.details.follow_up
     assert ticket.details.next_contact is None
     assert ticket.details.notes == "Synthetic"
+    assert ticket.details.follow_up_grant_id is None
+    assert (
+        FollowUpEvent.objects.filter(
+            actor=actor, subject=actor, action=FollowUpEvent.Action.RESOLVED, entry=ticket
+        ).count()
+        == 1
+    )
     assert detail.encode() not in client.get(pending, secure=True).content
     assert client.post(detail, reschedule, secure=True).status_code == 404
     LocationGrant.objects.filter(user=actor, location=store).delete()

@@ -21,7 +21,7 @@ from shift_manager.accounts.models import (
     User,
 )
 from shift_manager.accounts.sessions import VERIFIED, session_time
-from shift_manager.queue.models import ServiceCategory
+from shift_manager.queue.models import FollowUpEvent, ServiceCategory, VisitDetails
 from shift_manager.queue.service import complete_service
 
 
@@ -78,6 +78,28 @@ def test_unassigned_inbox_is_store_scoped_and_exposes_only_ticket_numbers(local_
     assert "Confirm synthetic delivery" not in response.text
     assert "+12025550123" not in response.text and agent.username not in response.text
     assert list(client.get(inbox, {"page": 2}, secure=True).context["page"]) == [26]
+    assert (
+        FollowUpEvent.objects.filter(
+            entry__location=store,
+            actor=manager,
+            subject=agent,
+            action=FollowUpEvent.Action.WITHDRAWN,
+        ).count()
+        == 26
+    )
+    assert not VisitDetails.objects.filter(
+        entry__location=store, follow_up_grant__isnull=False
+    ).exists()
+    LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    assert list(client.get(inbox, secure=True).context["page"]) == list(range(1, 26))
+    agent_client = sign_in(agent)
+    pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
+    response = agent_client.get(pending, secure=True)
+    assert response.status_code == 200 and not list(response.context["page"])
+    visit = reverse(
+        "my-visit", args=[store.pk, store.queueentry_set.get(number=1).interactions.get().pk]
+    )
+    assert agent_client.post(visit, {"action": "resolve"}, secure=True).status_code == 404
     assert (
         client.get(reverse("unassigned-follow-ups", args=[other.pk]), secure=True).status_code
         == 403

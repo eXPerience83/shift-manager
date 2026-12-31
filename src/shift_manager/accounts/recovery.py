@@ -31,6 +31,7 @@ from shift_manager.accounts.models import (
 )
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.follow_up import has_unresolved_assignment_work
+from shift_manager.queue.models import VisitDetails
 
 
 class RecoveryError(Exception):
@@ -184,7 +185,46 @@ def capture(recovery_id, *, initialize=False):
         "grants": _rows(LocationGrant.objects, "user_id", "location_id", "role"),
         "restrictions": restrictions,
         "pending_invitations": _pending_invitation_reference(),
+        "pending_follow_ups": sorted(_follow_up_proofs().values()),
     }
+
+
+def _follow_up_proofs():
+    # A store grant alone cannot prove that a pending assignment survived withdrawal.
+    # Bind the original visit and exact grant without exporting customer data.
+    assigned = VisitDetails.objects.filter(
+        follow_up=True,
+        follow_up_grant__role=LocationGrant.Role.AGENT,
+        follow_up_grant__user__is_active=True,
+        follow_up_grant__location_id=F("entry__location_id"),
+    )
+    bindings = assigned.values_list(
+        "pk",
+        "entry_id",
+        "entry__arrived_at",
+        "entry__location_id",
+        "entry__location__organization_id",
+        "follow_up_grant_id",
+        "follow_up_grant__user_id",
+    )
+    return {
+        pk: fingerprint(f"{entry}:{arrival.isoformat()}:{store}:{organization}:{grant}:{agent}")
+        for pk, entry, arrival, store, organization, grant, agent in bindings.iterator()
+    }
+
+
+def _reconcile_follow_ups(reference):
+    # Old references lack proofs. Keep those tasks unassigned in their original store.
+    proofs = reference.get("pending_follow_ups", [])
+    if not isinstance(proofs, list) or not all(
+        isinstance(item, str) and re.fullmatch(r"[a-f0-9]{64}", item) for item in proofs
+    ):
+        raise RecoveryError("Invalid pending follow-up reference.")
+    verified = set(proofs)
+    keep = [pk for pk, proof in _follow_up_proofs().items() if proof in verified]
+    VisitDetails.objects.filter(follow_up_grant__isnull=False).exclude(pk__in=keep).update(
+        follow_up_grant=None
+    )
 
 
 def _pending_invitation_reference():
@@ -467,6 +507,7 @@ def reconcile(reference, digest):
     identities, active, passwords, factors = _reconcile_users(reference)
     locations = set(Location.objects.values_list("pk", flat=True))
     _reconcile_grants(reference, active, locations)
+    _reconcile_follow_ups(reference)
     _reconcile_exports(reference, identities, locations)
     # A backup can predate an operator tightening the sign-in policy.
     Organization.objects.filter(agent_mfa_required=False).update(

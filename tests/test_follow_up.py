@@ -14,6 +14,7 @@ from test_visit_details import sign_in, visit_reason
 from test_visit_retention import saved_visit
 
 from shift_manager.accounts.models import Location, LocationGrant, User
+from shift_manager.accounts.recovery import RecoveryError, _follow_up_proofs, _reconcile_follow_ups
 from shift_manager.queue.follow_up import closure_expired_through, unassigned_follow_up_ids
 from shift_manager.queue.models import Interaction, VisitDetails
 from shift_manager.queue.retention import expires_on
@@ -71,6 +72,32 @@ def test_unassigned_follow_up_ids_apply_store_privacy_and_assignment_boundaries(
     organization.hidden_visit_fields = ["follow_up"]
     organization.save(update_fields=["hidden_visit_fields"])
     assert not unassigned_follow_up_ids(store, organization, now).exists()
+
+
+@pytest.mark.django_db
+def test_recovery_keeps_only_proven_pending_assignments(scenario):
+    store, _, actor, colleague = scenario
+    first, _ = saved_follow_up(store, actor, datetime.now(UTC), follow_up=True)
+    second, _ = saved_follow_up(store, colleague, datetime.now(UTC), follow_up=True)
+    proofs = _follow_up_proofs()
+    assert len(proofs) == 2
+    reference = {"pending_follow_ups": list(proofs.values())}
+    # The same commercial role can be re-issued after the database backup.
+    second.details.follow_up_grant.delete()
+    second.details.follow_up_grant = LocationGrant.objects.create(
+        location=store, user=colleague, role=LocationGrant.Role.AGENT
+    )
+    second.details.save(update_fields=["follow_up_grant"])
+    _reconcile_follow_ups(reference)
+    first.details.refresh_from_db()
+    second.details.refresh_from_db()
+    assert first.details.follow_up_grant.user == actor
+    assert second.details.follow_up and second.details.follow_up_grant_id is None
+    with pytest.raises(RecoveryError):
+        _reconcile_follow_ups({"pending_follow_ups": [None]})
+    _reconcile_follow_ups({})
+    first.details.refresh_from_db()
+    assert first.details.follow_up and first.details.follow_up_grant_id is None
 
 
 @pytest.mark.django_db
