@@ -20,12 +20,14 @@ from shift_manager.accounts.models import (
     DEFAULT_AGENT_IDLE_MINUTES,
     MAX_AGENT_ABSOLUTE_MINUTES,
     MAX_AGENT_IDLE_MINUTES,
+    MAX_REPORT_MINUTES,
     Factor,
     InstanceIdentity,
     Location,
     LocationGrant,
     Organization,
     RecoveryCheckpoint,
+    ReportProof,
     StaffInvitation,
     Territory,
     TerritoryEvent,
@@ -161,7 +163,7 @@ def capture(recovery_id, *, initialize=False):
             if row[field] is not None:
                 row[field] = row[field].isoformat()
     return {
-        "version": 3,
+        "version": 4,
         "initialize": initialize,
         "id": recovery_id,
         "journal": settings.VISIT_PRIVACY_JOURNAL_ID,
@@ -191,6 +193,9 @@ def capture(recovery_id, *, initialize=False):
             "visit_retention_months",
             "agent_idle_minutes",
             "agent_absolute_minutes",
+            "report_mode",
+            "report_minutes",
+            "report_revision",
         ),
         "locations": _rows(
             Location.objects, "id", "name", "organization_id", "territory_id", "territory_revision"
@@ -330,6 +335,22 @@ def _session_limits(current):
     return idle, absolute
 
 
+def _reconcile_report_policy(organization, current):
+    mode, minutes, revision = (
+        current.get(key) for key in ("report_mode", "report_minutes", "report_revision")
+    )
+    if (
+        any(type(value) is not int for value in (mode, minutes, revision))
+        or mode not in Organization.ReportMode.values
+        or not 1 <= minutes <= MAX_REPORT_MINUTES
+        or not organization.report_revision <= revision < 2**63 - 1
+    ):
+        raise RecoveryError("Capture a valid current report verification policy.")
+    organization.report_mode = max(organization.report_mode, mode)
+    organization.report_minutes = min(organization.report_minutes, minutes)
+    organization.report_revision = revision + 1
+
+
 def _territory_history():
     """Bind the entire ordered transition history, including moves back to a former scope."""
     previous = {}
@@ -454,6 +475,7 @@ def _reconcile_scopes(reference):
         organization.hidden_visit_fields = current["hidden_visit_fields"]
         organization.visit_retention_months = current["visit_retention_months"]
         idle, absolute = _session_limits(current)
+        _reconcile_report_policy(organization, current)
         organization.agent_idle_minutes = min(
             organization.agent_idle_minutes, idle, DEFAULT_AGENT_IDLE_MINUTES
         )
@@ -467,6 +489,9 @@ def _reconcile_scopes(reference):
                 "visit_retention_months",
                 "agent_idle_minutes",
                 "agent_absolute_minutes",
+                "report_mode",
+                "report_minutes",
+                "report_revision",
             ]
         )
     locations = {row["id"]: (row["organization_id"], row["name"]) for row in reference["locations"]}
@@ -612,7 +637,7 @@ def reconcile(reference, digest):
     if (
         not valid_id(recovery_id)
         or type(reference["version"]) is not int
-        or reference["version"] not in (1, 2, 3)
+        or reference["version"] not in (1, 2, 3, 4)
         or reference["id"] != recovery_id
         or reference["journal"] != settings.VISIT_PRIVACY_JOURNAL_ID
         or reference["revision"] > int(settings.VISIT_PRIVACY_MIN_REVISION)
@@ -630,9 +655,9 @@ def reconcile(reference, digest):
         return None
     if database_id:
         raise RecoveryError("This database already has a recovery approval. Use a fresh target.")
-    if reference["version"] != 3:
+    if reference["version"] != 4:
         raise RecoveryError(
-            "Capture a new version 3 reference with current territory history and session policies."
+            "Capture a new version 4 reference with current territory history, session and report policies."
         )
     if reference["initialize"] and not _uninitialized():
         raise RecoveryError("The initialization reference requires a fresh, empty database.")
@@ -661,6 +686,7 @@ def reconcile(reference, digest):
         agent_trusted_device_days=0,
     )
     _reconcile_invitations(reference, identities, locations)
+    ReportProof.objects.all().delete()
     TrustedDevice.objects.all().delete()
     Session.objects.all().delete()
     RecoveryCheckpoint.objects.update_or_create(
