@@ -2612,25 +2612,37 @@ async function verifyVisitDraft(browser, page, context, queueUrl) {
 }
 
 async function verifyIndependentTask(page, queueUrl) {
-  smokeStage = "C06 create and resolve an independent task through the agenda";
+  smokeStage = "C06 read store date";
   const navigation = page.getByRole("navigation", { name: "Main navigation" });
   await navigation.getByRole("link", { name: "Agenda", exact: true }).click();
   const day = await page.locator("#agenda-day-input").inputValue();
   await navigation.getByRole("link", { name: "Pending follow-ups" }).click();
+  smokeStage = "C06 open task form from pending list";
   await page.getByRole("link", { name: "New task" }).click();
+  smokeStage = "C06 fill independent contact";
   await page.locator("#id_phone").fill("+12025550123");
   await page.getByLabel("Notes").fill("Synthetic independent action");
+  smokeStage = "C06 submit independent contact";
   await page.getByRole("button", { name: "Create task" }).click();
   const task = page.getByRole("link", { name: /^Task \d+/ });
+  smokeStage = "C06 open the undated task";
   await task.click();
+  smokeStage = "C06 schedule a local date and time";
   await page.locator("#id_next_contact").fill(day);
   await page.locator("#id_contact_time").fill("12:45");
+  smokeStage = "C06 save the new date";
   await page.getByRole("button", { name: "Save contact date" }).click();
   await navigation.getByRole("link", { name: "Agenda", exact: true }).click();
+  smokeStage = "C06 open the scheduled task";
   await task.click();
+  smokeStage = "C06 check the saved action";
   await page.getByText("Synthetic independent action", { exact: true }).waitFor();
+  smokeStage = "C06 resolve from the selected day";
   await page.getByRole("button", { name: "Mark follow-up resolved" }).click();
-  await page.locator("main").getByRole("heading", { name: /Pending this day/ }).waitFor();
+  await page
+    .locator("main")
+    .getByRole("heading", { name: /Pending this day/ })
+    .waitFor();
   assert.equal(await task.count(), 0);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(queueUrl);
