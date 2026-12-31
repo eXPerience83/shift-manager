@@ -150,6 +150,12 @@ else:
       \( -name '*.bc' -o -name llvmjit.so \) -exec /usr/bin/sha256sum '{}' + \
       | LC_ALL=C sort -k2 > "$root/reports/db-jit.sha256"
     test -s "$root/reports/db-jit.sha256"
+    # One-off PGDG evidence for #9. Inventory package data without loading any extension.
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+      --entrypoint /usr/bin/find "$image" /usr/lib/postgresql/19/lib /usr/share/postgresql/19 \
+      -type f \( -name '*.so' -o -name '*.sql' -o -name '*.control' \) \
+      -exec /usr/bin/sha256sum '{}' + | LC_ALL=C sort -k2 > "$root/reports/db-extensions.sha256"
+    test -s "$root/reports/db-extensions.sha256"
   fi
   # Capture linked-source indicators in the same native package database read.
   # Preserve the five-column input used by the existing strict gate.
