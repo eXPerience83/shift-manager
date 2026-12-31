@@ -14,6 +14,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from shift_manager.accounts.models import Factor, Location, LocationGrant, LocationGrantEvent, User
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.models import Interaction
 
 
@@ -98,6 +99,7 @@ def _staff_page(request, store, form, *, problem="", status=200):
             "form": form,
             "problem": problem,
             "can_manage_staff": True,
+            "show_unassigned": "follow_up" not in effective_hidden_fields(store.organization),
             "language_return_url": reverse("manage-staff", args=[store.pk]),
         },
         status=status,

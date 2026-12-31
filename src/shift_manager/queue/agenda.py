@@ -4,6 +4,7 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import DatabaseError, transaction
 from django.db.models import Count
@@ -18,13 +19,42 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from shift_manager.accounts.models import LocationGrant
+from shift_manager.accounts.permissions import locations_for
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.details import PrivateVisitReporter
 from shift_manager.queue.field_policy import effective_hidden_fields, require_current_visit_policy
-from shift_manager.queue.follow_up import CONTACT_DATE, pending_interventions
+from shift_manager.queue.follow_up import (
+    CONTACT_DATE,
+    pending_interventions,
+    unassigned_follow_up_ids,
+)
 from shift_manager.queue.models import Interaction
 from shift_manager.queue.search import filter_visits
 from shift_manager.queue.service import Role, _location
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD"])
+@login_required
+@transaction.atomic
+def unassigned_follow_ups(request, location_id):
+    """Show only store-local ticket references to the authorized manager."""
+    roles = [Role.LOCATION_ADMIN]
+    store = _location(request.user, location_id, roles=roles, lock=True)
+    organization = store.organization
+    if "follow_up" in effective_hidden_fields(organization):
+        raise Http404
+    if not privacy_journal.current():
+        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+
+    tasks = unassigned_follow_up_ids(store, organization, timezone.now())
+    numbers = tasks.order_by("entry__number", "pk").values_list("entry__number", flat=True)
+    page = Paginator(numbers, 25).get_page(request.GET.get("page"))
+    response = render(request, "queue/unassigned_follow_ups.html", {"store": store, "page": page})
+    require_current_visit_policy(organization)
+    if not locations_for(request.user, roles=roles).filter(pk=store.pk).exists():
+        raise PermissionDenied
+    return response
 
 
 def _selected_day(raw, today):
