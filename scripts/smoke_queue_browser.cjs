@@ -192,13 +192,13 @@ async function freshTotp(username, seed) {
   return code;
 }
 
-async function verifyReportAccess(page, queueUrl, response, prefix = "") {
+async function verifyReportAccess(page, queueUrl, response, prefix = "", organization = false) {
   const origin = new URL(queueUrl).origin;
   const target = new URL(response.url());
   assert.equal(target.origin, origin);
   assert.equal(response.status(), 403);
   await assertCredentialOrigin(page, origin, target.pathname);
-  const reportsUrl = new URL("reports/", queueUrl);
+  const reportsUrl = organization ? new URL(queueUrl) : new URL("reports/", queueUrl);
   const verificationUrl = new URL("verify/", reportsUrl);
   assert.equal(
     await page.locator("main form").evaluate((form) => form.action),
@@ -1251,6 +1251,16 @@ async function verifyAdminAcceptance(browser, origin) {
         "Synthetic North",
       );
       assert.equal(await stores.last().inputValue(), "0");
+      // Give the coordinator one aggregate-only store in addition to two direct grants.
+      const derivedStore = admin.getByLabel("Synthetic Store 03 · Territory", { exact: true });
+      await derivedStore.selectOption({ label: "Synthetic North" });
+      await derivedStore.locator("..").getByRole("button", { name: "Apply" }).click();
+      await derivedStore.locator("option[selected]").waitFor({ state: "attached" });
+      await admin
+        .locator('form:has(input[name="username"]) input[name="username"]')
+        .fill(required("SHIFT_SMOKE_COORDINATOR_USERNAME"));
+      await admin.getByRole("button", { name: "Assign role" }).click();
+      await admin.getByRole("button", { name: /^Remove role/ }).waitFor();
       for (const viewport of [
         { width: 390, height: 844 },
         { width: 1440, height: 900 },
@@ -1268,7 +1278,7 @@ async function verifyAdminAcceptance(browser, origin) {
       await admin.getByRole("button", { name: "Preview" }).click();
       assert.equal(
         await admin.locator("main .brand-name").innerText(),
-        visualName + "\nQueue management",
+        `${visualName}\nQueue management`,
       );
       assert(!(await admin.title()).includes(visualName));
       await admin.getByRole("button", { name: "Save display name" }).click();
@@ -1484,9 +1494,10 @@ async function verifyAdminAcceptance(browser, origin) {
           assert.deepEqual(await cards.locator("strong").allTextContents(), [
             "Synthetic Store 01",
             "Synthetic Store 02",
+            "Store coordination",
           ]);
           await capture(rolePage, "selector", "en", "system", { width: 1440, height: 900 });
-          await cards.last().click();
+          await cards.nth(1).click();
           assert.equal(
             (await rolePage.locator(".active-store-name").textContent()).trim(),
             "Synthetic Store 02",
@@ -1531,6 +1542,43 @@ async function verifyAdminAcceptance(browser, origin) {
             if (width === 390) assert(selector.compact);
           }
           await capture(rolePage, "selector", "es", "system", { width: 390, height: 844 });
+          smokeStage = "C08: aggregate-only territory and separate verification";
+          await rolePage.locator(".user-menu summary").click();
+          await rolePage.locator("#language").selectOption("en");
+          await rolePage.locator('.user-menu form[action="/language/"] button').click();
+          await rolePage.locator("html[lang=en]").waitFor();
+          const coordination = await cards.last().evaluate((link) => link.href);
+          assert.equal(new URL(coordination).origin, origin);
+          assert.match(new URL(coordination).pathname, /^\/coordination\/\d+\/$/);
+          const restricted = await rolePage.goto(coordination);
+          await verifyReportAccess(rolePage, coordination, restricted, "COORDINATOR_", true);
+          const rows = rolePage.locator("main .location-list > li");
+          assert.deepEqual(await rows.locator("h2").allTextContents(), [
+            "Synthetic Store 01",
+            "Synthetic Store 02",
+            "Synthetic Store 03",
+          ]);
+          assert.equal(await rows.nth(2).getByRole("link").count(), 0);
+          assert.equal(await rows.first().getByRole("link").count(), 2);
+          await rolePage
+            .getByLabel("Territory", { exact: true })
+            .selectOption({ label: "Synthetic North" });
+          await rolePage.getByRole("button", { name: "View report" }).click();
+          await rolePage.waitForURL(/territory=\d+/);
+          assert.deepEqual(await rows.locator("h2").allTextContents(), [
+            "Synthetic Store 01",
+            "Synthetic Store 03",
+          ]);
+          assert.equal(await rows.getByRole("link").count(), 0);
+          for (const width of [320, 390, 1440]) {
+            await rolePage.setViewportSize({ width, height: 844 });
+            assert(
+              await rolePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            );
+          }
+          passed(
+            "Territory summary with fresh verification, no drill-down and no duplicate stores",
+          );
           assert(
             [403, 404].includes(
               (await rolePage.request.get(new URL("staff/", queueUrl).href)).status(),
