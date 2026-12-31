@@ -1320,3 +1320,38 @@ msgstr "Esta política solo se aplica a los informes. No cambia los requisitos d
 
 msgid "Save report policy"
 msgstr "Guardar política de informes"
+
+
+msgid "Outgoing transfers"
+msgstr "Traspasos realizados"
+
+msgid "Final closures"
+msgstr "Cierres definitivos"
+
+msgid "Store coordination"
+msgstr "Coordinación de tiendas"
+
+msgid "Waiting and in-service counts are current. Closures use each store’s local dates."
+msgstr "La espera y la atención reflejan el estado actual. Los cierres usan la fecha local de cada tienda."
+
+
+msgid "Name (optional)"
+msgstr "Nombre (opcional)"
+
+msgid "Local time"
+msgstr "Hora local"
+
+msgid "Choose a date before setting a time."
+msgstr "Selecciona una fecha antes de indicar la hora."
+
+msgid "Individual sign-in policy"
+msgstr "Política de acceso individual"
+
+msgid "Allow password-only sign-in for this account"
+msgstr "Permitir el inicio de sesión solo con contraseña para esta cuenta"
+
+msgid "This ends existing sessions and removes trusted devices. Report verification still follows the organization policy."
+msgstr "Se cierran las sesiones y se retiran los dispositivos de confianza. La verificación de informes sigue la política de la organización."
+
+msgid "Save sign-in policy"
+msgstr "Guardar política de acceso"
