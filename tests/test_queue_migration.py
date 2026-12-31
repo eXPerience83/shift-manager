@@ -182,33 +182,35 @@ def test_international_document_upgrade_preserves_history_and_guards_downgrade()
         organization = Organization.objects.create(name="Synthetic")
         store = Location.objects.create(organization=organization, name="Synthetic North")
         agent = User.objects.create(username="synthetic-document-migration")
-        old_entry = executor.loader.project_state([previous]).apps.get_model("queue", "QueueEntry")
+        old_apps = executor.loader.project_state([previous]).apps
+        old_entry = old_apps.get_model("queue", "QueueEntry")
+        old_details = old_apps.get_model("queue", "VisitDetails")
         old_visit = old_entry.objects.create(location_id=store.pk, number=1, created_by_id=agent.pk)
         new_visit = old_entry.objects.create(location_id=store.pk, number=2, created_by_id=agent.pk)
-        historical = VisitDetails.objects.create(
+        historical = old_details.objects.create(
             entry_id=old_visit.pk, document_type="dni", document_number="00000000A"
         )
 
         MigrationExecutor(connection).migrate(leaf_targets)
-        historical.refresh_from_db()
-        assert historical.document_number == "00000000A"
+        assert VisitDetails.objects.get(pk=historical.pk).document_number == "00000000A"
         created = VisitDetails.objects.create(
             entry_id=new_visit.pk, document_type="foreign_id", document_number="識別 ０１"
         )
         with pytest.raises(RuntimeError, match="visits use international document types"):
             MigrationExecutor(connection).migrate([previous])
-        created.refresh_from_db()
-        assert created.document_type == "foreign_id" and created.document_number == "識別 ０１"
+        # A failed downgrade can already have removed later, unrelated columns.
+        remaining = old_details.objects.get(pk=created.pk)
+        assert remaining.document_type == "foreign_id" and remaining.document_number == "識別 ０１"
 
         # Remove only the new synthetic fixture so the reversible path can be checked.
-        created.delete()
+        old_details.objects.filter(pk=created.pk).delete()
         created = None
         MigrationExecutor(connection).migrate([previous])
         historical.refresh_from_db()
         assert historical.document_type == "dni" and historical.document_number == "00000000A"
     finally:
         if created is not None:
-            created.delete()
+            old_details.objects.filter(pk=created.pk).delete()
         MigrationExecutor(connection).migrate(leaf_targets)
 
 
@@ -316,6 +318,39 @@ def test_carrier_upgrade_keeps_existing_categories_and_guards_catalog_downgrade(
             MigrationExecutor(connection).migrate([previous])
         created.refresh_from_db()
         assert not created.active
+    finally:
+        if created is not None:
+            created.delete()
+        MigrationExecutor(connection).migrate(leaf_targets)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_carrier_snapshot_upgrade_keeps_legacy_details_and_blocks_loss():
+    from shift_manager.accounts.models import Location, Organization, User
+    from shift_manager.queue.models import QueueEntry, VisitDetails
+
+    previous = ("queue", "0012_carrier")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    created = None
+    try:
+        executor.migrate([previous])
+        old = executor.loader.project_state([previous]).apps.get_model("queue", "VisitDetails")
+        store = Location.objects.create(
+            organization=Organization.objects.create(name="Synthetic"), name="North"
+        )
+        actor = User.objects.create(username="synthetic-operation")
+        entry = QueueEntry.objects.create(location=store, number=1, created_by=actor)
+        old.objects.create(entry_id=entry.pk, notes="Legacy")
+        MigrationExecutor(connection).migrate(leaf_targets)
+        created = VisitDetails.objects.get(entry=entry)
+        assert created.carrier == "" and created.notes == "Legacy"
+        created.carrier = "unknown"
+        created.save(update_fields=["carrier"])
+        with pytest.raises(RuntimeError, match="carrier snapshots"):
+            MigrationExecutor(connection).migrate([previous])
+        created.refresh_from_db()
+        assert created.carrier == "unknown"
     finally:
         if created is not None:
             created.delete()

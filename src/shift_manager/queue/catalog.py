@@ -11,7 +11,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from shift_manager.accounts.models import Organization
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
-from shift_manager.queue.models import Carrier, ServiceCategory
+from shift_manager.queue.models import Carrier, ServiceCategory, validate_carrier_snapshot
 
 
 class CategoryForm(forms.ModelForm):
@@ -24,6 +24,11 @@ class CarrierForm(forms.ModelForm):
     class Meta:
         model = Carrier
         fields = ["name", "active"]
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        validate_carrier_snapshot(f"name:{name}")
+        return name
 
 
 def _catalog_organization(request, organization_id, editing):

@@ -74,6 +74,8 @@ def test_carriers_are_optional_scoped_and_independent_of_reasons(organizations, 
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "es"
     page = client.get(url, secure=True)
     assert "Catálogo de compañías" in page.text and outside.name not in page.text
+    # A multiline label would be unselectable when saving the visit snapshot.
+    assert client.post(url, {"name": "Network\nlabel"}, secure=True).status_code == 400
     assert not Carrier.objects.filter(organization=parent).exists()
     assert client.post(url, data, secure=True).url == url
     carrier = Carrier.objects.get(organization=parent)

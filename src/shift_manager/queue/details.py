@@ -41,11 +41,14 @@ from shift_manager.queue.identifiers import (
     visible_document_types,
 )
 from shift_manager.queue.models import (
+    CARRIER_OPTIONS,
     VISIT_NOTES_MAX_LENGTH,
     VISIT_PERSONAL_FIELDS,
+    Carrier,
     Interaction,
     ServiceCategory,
     VisitDetails,
+    validate_carrier_snapshot,
 )
 from shift_manager.queue.service import (
     QueueConflict,
@@ -62,6 +65,7 @@ FIELD_LABELS = {
     "document_type": gettext_lazy("Document type"),
     "document_number": gettext_lazy("Document number"),
     "phone": gettext_lazy("Phone"),
+    "carrier": gettext_lazy("Telephone carrier"),
     "email": gettext_lazy("Email"),
     "notes": gettext_lazy("Notes"),
     "follow_up": gettext_lazy("Follow-up pending"),
@@ -88,6 +92,11 @@ class VisitNotesField(forms.CharField):
 class VisitForm(forms.ModelForm):
     category = VisitCategoryField(
         queryset=ServiceCategory.objects.none(), label=gettext_lazy("Service reason")
+    )
+    carrier = forms.ChoiceField(
+        required=False,
+        label=FIELD_LABELS["carrier"],
+        error_messages={"invalid_choice": gettext_lazy("Choose an available carrier.")},
     )
     notes = VisitNotesField(
         max_length=VISIT_NOTES_MAX_LENGTH,
@@ -122,6 +131,24 @@ class VisitForm(forms.ModelForm):
         for name in self.hidden_visit_fields:
             if name != "category":
                 self.fields.pop(name, None)
+        if "carrier" in self.fields:
+            names = Carrier.objects.filter(organization=organization, active=True)
+            # A catalog predating snapshot validation may contain incompatible labels.
+            labels = [
+                name
+                for name in names.order_by("name").values_list("name", flat=True)
+                if validate_carrier_snapshot.regex.fullmatch(f"name:{name}")
+            ]
+            choices = [("", "—")]
+            if labels or self.instance.carrier:
+                choices.extend(CARRIER_OPTIONS)
+                choices.extend((f"name:{name}", name) for name in labels)
+                if self.instance.carrier and self.instance.carrier not in dict(choices):
+                    choices.append((self.instance.carrier, self.instance.carrier_label()))
+            if len(choices) > 1 or (self.is_bound and self.data.get("carrier")):
+                self.fields["carrier"].choices = choices
+            else:
+                self.fields.pop("carrier")
         if "document_type" in self.fields and "customer_type" not in self.fields:
             allowed = visible_document_types(self.hidden_visit_fields)
             document_type = self.fields["document_type"]
@@ -605,6 +632,7 @@ def _my_visits(request, location_id, interaction_id):
             "document_type": details.get_document_type_display(),
             "document_number": details.document_number,
             "phone": details.phone,
+            "carrier": details.carrier_label(),
             "email": details.email,
             "notes": details.notes,
             "follow_up": _("Yes") if details.follow_up else "",

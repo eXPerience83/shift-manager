@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from io import StringIO
 
 import pytest
@@ -160,6 +160,52 @@ def test_rights_commands_validate_scope_and_use_private_files(journal, settings)
 
 
 @pytest.mark.django_db
+def test_carrier_export_without_catalog_only_uses_visible_snapshots(journal, settings):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    visit, final = saved_visit(store, agent, now, notes="Synthetic")
+    peer = User.objects.create_user(username="synthetic-peer")
+    LocationGrant.objects.create(location=store, user=peer, role=LocationGrant.Role.AGENT)
+    saved_visit(store, peer, now, carrier="name:Outside scope")
+    saved_visit(store, agent, now, carrier="other", privacy=VisitDetails.Privacy.RESTRICTED)
+    client = sign_in(agent)
+    export = reverse("export-my-visits", args=[store.pk])
+    day = {"day": now.date().isoformat()}
+
+    def csv_content():
+        response = client.post(export, day, secure=True)
+        assert response.status_code == 200
+        assert b"Outside scope" not in response.content and b"Other carrier" not in response.content
+        return response.content
+
+    assert b"Telephone carrier" not in csv_content()
+    assert (
+        retention.protect(organization, visit.pk, "rectify", proposed={"carrier": "unknown"})
+        == "applied"
+    )
+    detail = reverse("my-visit", args=[store.pk, final.pk])
+    assert b"Unknown carrier" in client.get(detail, secure=True).content
+    visible = csv_content()
+    assert b"Telephone carrier" in visible and b"Unknown carrier" in visible
+
+    organization.hidden_visit_fields = ["carrier"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    hidden = csv_content()
+    assert b"Telephone carrier" not in hidden and b"Unknown carrier" not in hidden
+    organization.hidden_visit_fields = []
+    organization.visit_retention_months = 1
+    organization.save(update_fields=["hidden_visit_fields", "visit_retention_months"])
+    old = now - timedelta(days=70)
+    saved_visit(store, agent, old, carrier="unknown")
+    day["day"] = old.date().isoformat()
+    expired = csv_content()
+    assert b"Telephone carrier" not in expired and b"Unknown carrier" not in expired
+
+
+@pytest.mark.django_db
 def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, settings, client):
     correct_key = settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
     organization, store, agent = records()
@@ -174,6 +220,7 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
         proposed={
             "document_type": VisitDetails.DocumentType.OTHER,
             "document_number": "FICTIONAL-NEW",
+            "carrier": "unknown",
             "next_contact": "2027-01-02",
         },
     )
@@ -203,6 +250,7 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
         document_number="FICTIONAL-OLD",
         privacy=VisitDetails.Privacy.ORDINARY,
         next_contact=None,
+        carrier="",
     )
     VisitDetails.objects.create(entry=erased, customer_name="Fictional original")
     assert client.get(reverse("ready")).status_code == 503
@@ -219,6 +267,7 @@ def test_replay_prevents_old_values_and_scrubs_erased_corrections(journal, setti
     updated = VisitDetails.objects.get(entry=retained)
     assert updated.document_type == VisitDetails.DocumentType.OTHER
     assert updated.document_number == "FICTIONAL-NEW" and updated.next_contact == date(2027, 1, 2)
+    assert updated.carrier == "unknown"
     assert updated.privacy == VisitDetails.Privacy.RESTRICTED
     assert not VisitDetails.objects.filter(entry=erased).exists()
     assert VisitDetails.objects.get(entry=released).privacy == VisitDetails.Privacy.ORDINARY
