@@ -1,0 +1,30 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Independent tasks" %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ store.name }}</p>
+  <h1>{% if task %}{% blocktranslate with number=task.pk %}Task {{ number }}{% endblocktranslate %}{% else %}{% translate "New task" %}{% endif %}</h1>
+  <a href="{{ return_url }}">{% if origin == "agenda" %}{% translate "My follow-up agenda" %}{% else %}{% translate "Pending follow-ups" %}{% endif %}</a>
+</header>
+<section class="panel stack">
+  {% if detail_values %}
+    <dl>{% for label, value in detail_values %}<dt>{{ label }}</dt><dd>{{ value|linebreaksbr }}</dd>{% endfor %}</dl>
+  {% endif %}
+  <form method="post" class="stack">
+    {% csrf_token %}
+    <input type="hidden" name="revision" value="{{ revision }}">
+    {% if form %}
+      {{ form.as_p }}
+      {% if task %}
+        <button class="primary" name="action" value="reschedule" type="submit">{% translate "Save contact date" %}</button>
+      {% else %}
+        <button class="primary" type="submit">{% translate "Create task" %}</button>
+      {% endif %}
+    {% endif %}
+    {% if task %}
+      <button name="action" value="resolve" formnovalidate type="submit">{% translate "Mark follow-up resolved" %}</button>
+    {% endif %}
+  </form>
+</section>
+{% endblock %}

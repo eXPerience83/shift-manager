@@ -27,11 +27,13 @@ from shift_manager.queue.field_policy import effective_hidden_fields, require_cu
 from shift_manager.queue.follow_up import (
     CONTACT_DATE,
     pending_interventions,
+    pending_tasks,
+    task_creation_allowed,
     unassigned_follow_up_ids,
     unassigned_tasks,
 )
 from shift_manager.queue.models import Interaction
-from shift_manager.queue.search import filter_visits
+from shift_manager.queue.search import filter_tasks, filter_visits
 from shift_manager.queue.service import Role, _location
 
 
@@ -141,8 +143,16 @@ def _weekly_agenda(request, location_id, team):
     search = None
     if not team:
         pending, search = filter_visits(request, pending, hidden, tasks=True)
+    independent = pending_tasks(store, organization, now, user=None if team else request.user)
+    if team and filter_agent is not None:
+        independent = independent.filter(assignee__user_id=filter_agent)
+    independent = filter_tasks(independent, search, hidden)
+    task_week = independent.filter(details__next_contact__range=(days[0], days[-1]))
+    task_day = task_week.filter(details__next_contact=day)
     week = pending.filter(**{f"{CONTACT_DATE}__range": (days[0], days[-1])})
     counts = dict(week.values_list(CONTACT_DATE).annotate(total=Count("pk")))
+    for item, number in task_week.values_list("details__next_contact").annotate(total=Count("pk")):
+        counts[item] = counts.get(item, 0) + number
     selected = week.filter(**{CONTACT_DATE: day})
     route = "store-follow-up-agenda" if team else "my-follow-up-agenda"
     base_url = reverse(route, args=[store.pk])
@@ -173,6 +183,8 @@ def _weekly_agenda(request, location_id, team):
                 total=Count("pk")
             )
         )
+        for key, number in task_day.values_list("assignee__user_id").annotate(total=Count("pk")):
+            by_agent[key] = by_agent.get(key, 0) + number
         context.update(
             agents=roster.items(),
             selected_agent=raw_agent,
@@ -186,7 +198,14 @@ def _weekly_agenda(request, location_id, team):
         results = selected.order_by("entry__number", "pk").values_list("pk", "entry__number")
         page = (request.POST if searching else request.GET).get("page")
         context.update(
+            can_create_task=task_creation_allowed(organization),
             contacts=Paginator(results, 25).get_page(page),
+            task_page=Paginator(
+                task_day.order_by("details__contact_time", "pk").values_list(
+                    "pk", "details__contact_time"
+                ),
+                25,
+            ).get_page((request.POST if searching else request.GET).get("task_page")),
             list_url=day_url(day.toordinal()),
             searching=searching,
             search=search,

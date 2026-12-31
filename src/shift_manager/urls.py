@@ -25,6 +25,7 @@ from shift_manager.queue import (
     follow_up,
     report_access,
     reports,
+    standalone,
 )
 from shift_manager.queue import views as queue_views
 
@@ -161,6 +162,8 @@ urlpatterns = [
         details.close_with_details,
         name="close-visit-details",
     ),
+    path("queue/<int:location_id>/tasks/new/", standalone.task_action, name="new-task"),
+    path("queue/<int:location_id>/tasks/<int:task_id>/", standalone.task_action, name="my-task"),
     path("queue/<int:location_id>/visits/", details.my_visits, name="my-visits"),
     path("queue/<int:location_id>/follow-ups/", agenda.weekly_agenda, name="my-follow-up-agenda"),
     path(

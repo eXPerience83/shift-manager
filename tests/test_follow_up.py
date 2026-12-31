@@ -19,6 +19,7 @@ from shift_manager.queue.details import StandaloneTaskForm
 from shift_manager.queue.follow_up import closure_expired_through, unassigned_follow_up_ids
 from shift_manager.queue.models import FollowUpEvent, Interaction, VisitDetails
 from shift_manager.queue.retention import expires_on
+from shift_manager.queue.standalone import create_task
 
 
 def saved_follow_up(*args, **fields):
@@ -1133,3 +1134,79 @@ def test_standalone_task_warns_at_local_expiry_and_rechecks_period(scenario):
     organization.visit_retention_months = None
     assert form("2028-03-31").is_valid()
     assert not store.queueentry_set.exists()
+
+
+@pytest.mark.django_db
+def test_independent_tasks_count_only_in_authorized_operational_views(scenario, monkeypatch):
+    store, _, actor, other = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    data = {"notes": "Synthetic collection", "phone": "+12025550123"}
+    scheduled = {**data, "next_contact": "2028-02-29", "contact_time": "12:45"}
+    dated, _ = create_task(actor, store.pk, scheduled)
+    pending, _ = create_task(actor, store.pk, data)
+    create_task(other, store.pk, scheduled)
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    queue = reverse("my-visits", args=[store.pk]) + "?pending=1"
+    result = client.get(agenda, secure=True)
+    assert result.context["day_total"] == 1
+    assert [row[0] for row in result.context["task_page"]] == [dated]
+    assert [row[0] for row in client.get(queue, secure=True).context["task_page"]] == [pending]
+    assert client.post(agenda, {"customer": "collection"}, secure=True).context["day_total"] == 1
+    assert client.post(agenda, {"customer": "missing"}, secure=True).context["day_total"] == 0
+    store.organization.hidden_visit_fields = ["next_contact"]
+    store.organization.save(update_fields=["hidden_visit_fields"])
+    assert client.get(agenda, secure=True).status_code == 404
+    assert list(client.get(queue, secure=True).context["task_page"]) == [(dated,), (pending,)]
+    store.organization.hidden_visit_fields = ["phone"]
+    store.organization.save(update_fields=["hidden_visit_fields"])
+    assert client.get(agenda, secure=True).context["day_total"] == 0
+    assert not list(client.get(queue, secure=True).context["task_page"])
+    assert not Interaction.objects.exists()
+
+
+@pytest.mark.django_db
+def test_independent_task_routes_recheck_assignment_policy_and_stale_changes(scenario, monkeypatch):
+    store, _, actor, other = scenario
+    now = datetime(2028, 2, 29, 11, tzinfo=UTC)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = sign_in(actor)
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    queue = reverse("my-visits", args=[store.pk]) + "?pending=1"
+    new = reverse("new-task", args=[store.pk])
+    for url in (agenda, queue):
+        assert new.encode() in client.get(url, secure=True).content
+    form = client.get(new, secure=True)
+    data = {
+        "notes": "Synthetic collection",
+        "phone": "+12025550123",
+        "revision": form.context["revision"],
+    }
+    assert client.post(new, data, secure=True).url == queue
+    task = client.get(queue, secure=True).context["task_page"][0][0]
+    url = reverse("my-task", args=[store.pk, task])
+    assert sign_in(other).get(url, secure=True).status_code == 403
+    response = client.get(url, secure=True)
+    assert b"Synthetic collection" in response.content
+    payload = {
+        "action": "reschedule",
+        "revision": response.context["revision"],
+        "next_contact": "2028-02-29",
+    }
+    assert client.post(url, payload, secure=True).url == queue
+    assert client.post(url, payload, secure=True).status_code == 409
+    assert url.encode() in client.get(agenda, secure=True).content
+    store.organization.hidden_visit_fields = ["notes"]
+    store.organization.save(update_fields=["hidden_visit_fields"])
+    assert client.get(new, secure=True).status_code == 403
+    response = client.get(url, secure=True)
+    assert b"Synthetic collection" not in response.content
+    assert (
+        client.post(
+            url, {"action": "resolve", "revision": response.context["revision"]}, secure=True
+        ).url
+        == queue
+    )
+    assert client.get(url, secure=True).status_code == 403
+    assert not Interaction.objects.exists()
