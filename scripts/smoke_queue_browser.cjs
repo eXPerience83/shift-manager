@@ -1289,7 +1289,7 @@ async function verifyAdminAcceptance(browser, origin) {
       await admin.getByRole("button", { name: "Preview" }).click();
       assert.equal(
         await admin.locator("main .brand-name").innerText(),
-        visualName + "\nQueue management",
+        `${visualName}\nQueue management`,
       );
       assert(!(await admin.title()).includes(visualName));
       await admin.getByRole("button", { name: "Save display name" }).click();
