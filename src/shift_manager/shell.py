@@ -86,6 +86,8 @@ def navigation(request):
         "manage-staff",
         "invite-agent",
         "revoke-agent",
+        "unassigned-follow-ups",
+        "assign-follow-ups",
         "store-follow-up-agenda",
     }
     agent = role.AGENT in roles and not administrative
@@ -107,7 +109,13 @@ def navigation(request):
     if operational:
         hidden = effective_hidden_fields(store.organization)
         pending = request.GET.get("pending") == "1"
-        origin = visit_return(store, hidden, request.GET)[0] if route == "my-visit" else None
+        origin = (
+            visit_return(store, hidden, request.GET)[0]
+            if route in {"my-visit", "my-follow-up"}
+            else None
+        )
+        if route == "my-follow-up" and origin != "agenda":
+            origin = "pending"
         add(
             "location-queue",
             pgettext("primary navigation", "Queue"),
@@ -121,7 +129,14 @@ def navigation(request):
                 _("Manage agents"),
                 "♙",
                 location=True,
-                active=route in {"manage-staff", "invite-agent", "revoke-agent"},
+                active=route
+                in {
+                    "manage-staff",
+                    "invite-agent",
+                    "revoke-agent",
+                    "unassigned-follow-ups",
+                    "assign-follow-ups",
+                },
             )
         show_agenda = not {"follow_up", "next_contact"}.intersection(hidden) and (
             agent or role.LOCATION_ADMIN in roles
