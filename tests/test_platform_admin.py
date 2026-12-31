@@ -751,6 +751,16 @@ def test_existing_store_roles_and_assignments_precede_role_form(organizations):
     assert f'action="{path}{grant.pk}/revoke/"' in content
     assert f'<span id="agent-{agent_grant.pk}" data-filter-name>{agent.username}</span>' in content
     assert "data-list-filter" not in content
+    LocationGrant.objects.create(
+        user=coordinator, location=store, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    LocationGrant.objects.create(
+        user=outsider, location=elsewhere, role=LocationGrant.Role.COORDINATOR
+    )
+    scoped = client.get(path, secure=True).text
+    assert 'aria-controls="administrative-roles"' in scoped
+    assert scoped.count("data-filter-name") == 3
+    assert outsider.username not in scoped
     assert f'aria-labelledby="reassign-{agent_grant.pk} agent-{agent_grant.pk}"' in content
     assert (
         f'href="/organizations/{parent.pk}/stores/{store.pk}/agents/{agent_grant.pk}/move/"'
@@ -760,5 +770,5 @@ def test_existing_store_roles_and_assignments_precede_role_form(organizations):
     assert invalid.status_code == 400
     assert 'role="alert"><a href="#assign-role">' in invalid.text
     assert invalid.context["form"].errors
-    assert store.grants.count() == 2
+    assert store.grants.count() == 3
     assert not LocationGrantEvent.objects.exists()

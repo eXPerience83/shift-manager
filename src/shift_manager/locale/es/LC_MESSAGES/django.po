@@ -474,6 +474,12 @@ msgstr "Asignar rol"
 msgid "Remove role"
 msgstr "Retirar rol"
 
+msgid "Search by username or role"
+msgstr "Buscar por usuario o rol"
+
+msgid "No matching roles."
+msgstr "No hay roles coincidentes."
+
 msgid "No administrative roles assigned."
 msgstr "No hay roles administrativos asignados."
 
