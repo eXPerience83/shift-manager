@@ -209,7 +209,15 @@ async function verifyReportAccess(page, queueUrl, response, prefix = "", organiz
     required(`SHIFT_SMOKE_${prefix}TOTP_SEED`),
   );
   await page.getByLabel(/^Code:?$/).fill(code);
-  await page.locator("main form").evaluate((form) => form.requestSubmit());
+  // A challenge may already use the report URL. Wait for the new response,
+  // not a URL match on the initial 403 document.
+  const [verified] = await Promise.all([
+    page.waitForResponse(
+      (res) => res.url() === reportsUrl.href && res.request().method() === "GET",
+    ),
+    page.locator("main form").evaluate((form) => form.requestSubmit()),
+  ]);
+  assert.equal(verified.status(), 200);
   await page.waitForURL(reportsUrl.href);
 }
 
@@ -1556,6 +1564,7 @@ async function verifyAdminAcceptance(browser, origin) {
           const restricted = await rolePage.goto(coordination);
           await verifyReportAccess(rolePage, coordination, restricted, "COORDINATOR_", true);
           const rows = rolePage.locator("main .location-list > li");
+          await rows.first().waitFor({ timeout: 5000 });
           assert.deepEqual(await rows.locator("h2").allTextContents(), [
             "Synthetic Store 01",
             "Synthetic Store 02",
@@ -1568,6 +1577,7 @@ async function verifyAdminAcceptance(browser, origin) {
             .selectOption({ label: "Synthetic North" });
           await rolePage.getByRole("button", { name: "View report" }).click();
           await rolePage.waitForURL(/territory=\d+/);
+          await rows.first().waitFor({ timeout: 5000 });
           assert.deepEqual(await rows.locator("h2").allTextContents(), [
             "Synthetic Store 01",
             "Synthetic Store 03",
@@ -2854,19 +2864,32 @@ async function verifyFollowUpNavigation(page, queueUrl) {
   smokeStage = "C03: populated daily totals and responsive filters";
   const reportStart = page.locator("main input[name=day]");
   const reportEnd = page.locator("main input[name=end_day]");
+  await reportStart.waitFor({ timeout: 5000 });
   const today = await reportStart.inputValue();
+  assert.match(today, /^\d{4}-\d{2}-\d{2}$/);
   const previous = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
   await reportStart.fill(previous);
   await reportEnd.fill(today);
-  await page.getByRole("button", { name: "View report" }).click();
+  smokeStage = "C03: submit the two-day filter";
+  const [submitted] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().startsWith(`${reportsUrl.href}?`) &&
+        response.request().isNavigationRequest(),
+    ),
+    page.getByRole("button", { name: "View report" }).click(),
+  ]);
+  smokeStage = `C03: daily rows after status ${submitted.status()}`;
+  assert.equal(submitted.status(), 200);
   const daily = page.locator("main table tbody tr");
-  await daily.first().waitFor();
+  await daily.first().waitFor({ timeout: 5000 });
   assert.equal(await daily.count(), 2);
   assert.equal(await reportStart.inputValue(), previous);
   assert.equal(await reportEnd.inputValue(), today);
   assert(Number(await daily.last().locator("td").first().innerText()) > 0);
   const originalViewport = page.viewportSize();
   for (const width of [320, 390, 768, 1440]) {
+    smokeStage = `C03: responsive daily rows at ${width}px`;
     await page.setViewportSize({ width, height: 844 });
     const dimensions = await page.evaluate(() => ({
       page: document.documentElement.scrollWidth,
