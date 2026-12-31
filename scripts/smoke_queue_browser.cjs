@@ -840,6 +840,40 @@ async function verifyInvitation(browser, origin, admin) {
   }
 }
 
+async function verifyCarrierSnapshot(browser, origin, admin, queueUrl) {
+  const agent = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const page = await agent.newPage();
+    await signIn(page, origin, {
+      username: required("SHIFT_SMOKE_PEER_USERNAME"),
+      password: required("SHIFT_SMOKE_PEER_PASSWORD"),
+      seed: required("SHIFT_SMOKE_PEER_TOTP_SEED"),
+    });
+    await page.goto(queueUrl);
+
+    smokeStage = "C02: manual choice in a mobile service form";
+    await createTicket(page);
+    await page.getByRole("button", { name: "Call next" }).click();
+    const carrier = page.getByLabel("Telephone carrier");
+    assert.equal(await carrier.inputValue(), "");
+    await carrier.selectOption({ label: "Synthetic carrier" });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await finishVisit(page);
+
+    smokeStage = "C02: historical label after deactivation";
+    await admin.getByRole("link", { name: /Synthetic carrier/ }).click();
+    await admin.getByLabel("Active").uncheck();
+    await admin.getByRole("button", { name: "Save carrier" }).click();
+    await admin.getByRole("link", { name: /Synthetic carrier Inactive/ }).waitFor();
+    await page.locator(".sidebar nav").getByRole("link", { name: "Reports", exact: true }).click();
+    await page.getByRole("link", { name: "History" }).click();
+    await page.getByRole("link", { name: /^Ticket \d+$/ }).click();
+    await page.getByText("Synthetic carrier", { exact: true }).waitFor();
+  } finally {
+    await agent.close();
+  }
+}
+
 async function verifyAdminAcceptance(browser, origin) {
   const directory = required("SHIFT_SMOKE_EVIDENCE");
   fs.mkdirSync(directory, { recursive: true });
@@ -1071,10 +1105,9 @@ async function verifyAdminAcceptance(browser, origin) {
       await admin.getByRole("heading", { name: "Carrier catalog" }).waitFor();
       await admin.getByLabel(/^Name:?$/).fill("Synthetic carrier");
       await admin.getByRole("button", { name: "Save carrier" }).click();
-      await admin.getByRole("link", { name: /Synthetic carrier/ }).click();
-      await admin.getByLabel("Active").uncheck();
-      await admin.getByRole("button", { name: "Save carrier" }).click();
-      await admin.getByRole("link", { name: /Synthetic carrier Inactive/ }).waitFor();
+      await admin.getByRole("link", { name: /Synthetic carrier/ }).waitFor();
+      await verifyCarrierSnapshot(browser, origin, admin, queueUrl);
+      passed("Mobile carrier choice and historical label after deactivation");
       await admin.goto(storesUrl);
       smokeStage = "admin: time zone picker";
       const picker = admin.locator("[data-time-zone-picker]");
