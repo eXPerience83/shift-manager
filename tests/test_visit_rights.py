@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from io import StringIO
 
 import pytest
@@ -157,6 +157,52 @@ def test_rights_commands_validate_scope_and_use_private_files(journal, settings)
     run("erase", organization.pk, visit.pk, "--dispose-block")
     assert not VisitDetails.objects.filter(entry=visit).exists()
     assert VisitPrivacyAudit.objects.filter(action="dispose").count() == 1
+
+
+@pytest.mark.django_db
+def test_carrier_export_without_catalog_only_uses_visible_snapshots(journal, settings):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    settings.VISIT_PRIVACY_CORRECTION_KEY = Fernet.generate_key().decode("ascii")
+    organization, store, agent = records()
+    LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    visit, final = saved_visit(store, agent, now, notes="Synthetic")
+    peer = User.objects.create_user(username="synthetic-peer")
+    LocationGrant.objects.create(location=store, user=peer, role=LocationGrant.Role.AGENT)
+    saved_visit(store, peer, now, carrier="name:Outside scope")
+    saved_visit(store, agent, now, carrier="other", privacy=VisitDetails.Privacy.RESTRICTED)
+    client = sign_in(agent)
+    export = reverse("export-my-visits", args=[store.pk])
+    day = {"day": now.date().isoformat()}
+
+    def csv_content():
+        response = client.post(export, day, secure=True)
+        assert response.status_code == 200
+        assert b"Outside scope" not in response.content and b"Other carrier" not in response.content
+        return response.content
+
+    assert b"Telephone carrier" not in csv_content()
+    assert (
+        retention.protect(organization, visit.pk, "rectify", proposed={"carrier": "unknown"})
+        == "applied"
+    )
+    detail = reverse("my-visit", args=[store.pk, final.pk])
+    assert b"Unknown carrier" in client.get(detail, secure=True).content
+    visible = csv_content()
+    assert b"Telephone carrier" in visible and b"Unknown carrier" in visible
+
+    organization.hidden_visit_fields = ["carrier"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    hidden = csv_content()
+    assert b"Telephone carrier" not in hidden and b"Unknown carrier" not in hidden
+    organization.hidden_visit_fields = []
+    organization.visit_retention_months = 1
+    organization.save(update_fields=["hidden_visit_fields", "visit_retention_months"])
+    old = now - timedelta(days=70)
+    saved_visit(store, agent, old, carrier="unknown")
+    day["day"] = old.date().isoformat()
+    expired = csv_content()
+    assert b"Telephone carrier" not in expired and b"Unknown carrier" not in expired
 
 
 @pytest.mark.django_db

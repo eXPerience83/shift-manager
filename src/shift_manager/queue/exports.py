@@ -191,7 +191,14 @@ def export_my_visits(request, location_id):
     writer = csv.writer(csv_response, quoting=csv.QUOTE_ALL)
     hidden = effective_hidden_fields(organization)
     if "carrier" not in hidden and not organization.carrier_set.exists():
-        hidden.add("carrier")
+        # A rectification can record a snapshot without an organization catalog.
+        if (
+            not include_details
+            or not visits.filter(entry__details__isnull=False)
+            .exclude(entry__details__carrier="")
+            .exists()
+        ):
+            hidden.add("carrier")
     fields = [name for name in FIELD_LABELS if name not in hidden]
     writer.writerow([_("Ticket"), _("Ended"), *(FIELD_LABELS[name] for name in fields)])
     for intervention in visits.iterator():

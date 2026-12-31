@@ -48,6 +48,7 @@ from shift_manager.queue.models import (
     Interaction,
     ServiceCategory,
     VisitDetails,
+    validate_carrier_snapshot,
 )
 from shift_manager.queue.service import (
     QueueConflict,
@@ -132,7 +133,12 @@ class VisitForm(forms.ModelForm):
                 self.fields.pop(name, None)
         if "carrier" in self.fields:
             names = Carrier.objects.filter(organization=organization, active=True)
-            labels = list(names.order_by("name").values_list("name", flat=True))
+            # A catalog predating snapshot validation may contain incompatible labels.
+            labels = [
+                name
+                for name in names.order_by("name").values_list("name", flat=True)
+                if validate_carrier_snapshot.regex.fullmatch(f"name:{name}")
+            ]
             choices = [("", "—")]
             if labels or self.instance.carrier:
                 choices.extend(CARRIER_OPTIONS)

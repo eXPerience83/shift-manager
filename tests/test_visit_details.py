@@ -460,13 +460,15 @@ def test_carrier_is_manual_scoped_and_keeps_the_label_after_catalog_changes(scen
     client = sign_in(actor)
     carrier = Carrier.objects.create(organization=store.organization, name="Synthetic network")
     Carrier.objects.create(organization=other.organization, name="Outside network")
+    Carrier.objects.create(organization=store.organization, name="Legacy\nnetwork")
     ticket = enqueue_synthetic(actor, store.pk)
     intervention = start_synthetic(actor, store.pk)
     close = reverse("close-visit-details", args=[store.pk, ticket.pk, intervention.pk])
     page = client.get(close, secure=True)
     assert not page.context["form"]["carrier"].value()
     assert b"Synthetic network" in page.content and b"Outside network" not in page.content
-    for invalid in ("name:Outside network", "name:Invented network"):
+    assert b"Legacy" not in page.content
+    for invalid in ("name:Outside network", "name:Invented network", "name:Legacy\nnetwork"):
         assert (
             post_completion(client, store, close, {"carrier": invalid}, secure=True).status_code
             == 400
