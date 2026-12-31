@@ -328,7 +328,8 @@ def test_search_failures_keep_personal_terms_out_of_logs_and_reports(scenario, m
     store, _, actor, _ = scenario
     client = sign_in(actor)
     client.raise_request_exception = False
-    term = "synthetic-private-search"
+    # HTML diagnostics include source lines around the exception.
+    term = f"synthetic-private-search-{store.pk}"
 
     def unavailable(*args, **kwargs):
         raise DatabaseError(f"Failed lookup for {term}")
