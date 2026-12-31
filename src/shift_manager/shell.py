@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 
 from django.conf import settings
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.http import FileResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -206,9 +206,13 @@ def navigation(request):
 
 def instance_name(*, public_manifest=False):
     try:
-        if public_manifest and not cutover_current():
-            return None
-        return InstanceIdentity.objects.filter(pk=1).values_list("display_name", flat=True).first()
+        # A failed optional lookup must not abort a write that is rendering its response.
+        with transaction.atomic():
+            if public_manifest and not cutover_current():
+                return None
+            return (
+                InstanceIdentity.objects.filter(pk=1).values_list("display_name", flat=True).first()
+            )
     except DatabaseError:
         # Keep the packaged public shell usable while the database is unavailable.
         return None
