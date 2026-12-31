@@ -1,0 +1,18 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Report verification" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  <h1>{% translate "Report verification" %}</h1>
+</header>
+<section class="panel stack">
+  <p>{% translate "This policy applies to reports only. It does not change sign-in requirements." %}</p>
+  <form method="post" class="stack admin-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Save report policy" %}</button>
+  </form>
+  <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
+</section>
+{% endblock %}

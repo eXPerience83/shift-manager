@@ -6,14 +6,12 @@ from json import dumps
 from zoneinfo import ZoneInfo
 
 from django import forms
-from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY
 from django.contrib.auth.decorators import login_required
-from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import redirect, render
 from django.utils import timezone
-from django.utils.crypto import constant_time_compare, salted_hmac
+from django.utils.crypto import salted_hmac
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.cache import never_cache
@@ -27,16 +25,10 @@ from shift_manager.accounts.models import (
     LocationGrant,
     Organization,
     ReportProof,
-    User,
     VisitExportRestriction,
 )
 from shift_manager.accounts.permissions import grants_for
-from shift_manager.accounts.sessions import (
-    VERIFIED,
-    session_factor_is_valid,
-    session_limits,
-    session_time,
-)
+from shift_manager.accounts.sessions import current_session_user
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.models import VisitPrivacyCheckpoint
 from shift_manager.queue.service import QUEUE_READ_ROLES, _location
@@ -99,40 +91,11 @@ def verify_report(request, location_id):
     )
 
 
-def _current_user(request):
-    user = (
-        User.objects.select_for_update(no_key=True)
-        .filter(pk=request.user.pk, is_active=True)
-        .first()
-    )
-    if user is None or user.assignment_revision != request.user.assignment_revision:
-        raise PermissionDenied
-    session = Session.objects.filter(
-        session_key=request.session.session_key, expire_date__gt=timezone.now()
-    ).first()
-    if session is None:
-        raise PermissionDenied
-    data = session.get_decoded()
-    marker = data.get(VERIFIED)
-    if (
-        data.get(SESSION_KEY) != str(user.pk)
-        or not constant_time_compare(data.get(HASH_SESSION_KEY, ""), user.get_session_auth_hash())
-        or not marker
-        or not session_factor_is_valid(user, marker)
-    ):
-        raise PermissionDenied
-    idle, absolute = session_limits(user)
-    now = session_time()
-    if not (0 <= now - marker["start"] < absolute and 0 <= now - marker["seen"] < idle):
-        raise PermissionDenied
-    return user
-
-
 @transaction.atomic
 def report_scope(request, location_id, *, personal=False, export=False):
     """Compare the same authorization facts on both sides of report generation."""
     store = Location.objects.select_for_update(no_key=True).get(pk=location_id)
-    user = _current_user(request)
+    user = current_session_user(request)
     organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
     grants = tuple(grants_for(user).filter(location=store).order_by("pk").values_list("pk", "role"))
     if not grants or (personal and not any(role == LocationGrant.Role.AGENT for _, role in grants)):
@@ -175,7 +138,7 @@ def require_same_report_scope(request, location_id, initial, *, personal=False, 
 def _proof_binding(request, location_id):
     # Re-read the live grant set and factor, including restrictions of a device session.
     store = Location.objects.select_for_update(no_key=True).get(pk=location_id)
-    user = _current_user(request)
+    user = current_session_user(request)
     organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
     return _binding(request, user, store, organization)
 

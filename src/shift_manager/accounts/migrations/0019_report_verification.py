@@ -17,6 +17,7 @@ def protect_policy(apps, schema_editor):
     proofs = apps.get_model("accounts", "ReportProof").objects.using(alias)
     if (
         proofs.exists()
+        or apps.get_model("accounts", "ReportPolicyEvent").objects.using(alias).exists()
         or organizations.exclude(report_mode=1, report_minutes=15, report_revision=0).exists()
     ):
         raise IrreversibleError("Downgrade would discard report authorization policy or proofs.")
@@ -98,6 +99,35 @@ class Migration(migrations.Migration):
                 fields=("user", "organization", "session_digest"),
                 name="one_report_proof_per_session",
             ),
+        ),
+        migrations.CreateModel(
+            name="ReportPolicyEvent",
+            fields=[
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("previous_mode", models.PositiveSmallIntegerField()),
+                ("previous_minutes", models.PositiveSmallIntegerField()),
+                ("mode", models.PositiveSmallIntegerField()),
+                ("minutes", models.PositiveSmallIntegerField()),
+                ("revision", models.PositiveBigIntegerField()),
+                ("at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "actor",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT, to=settings.AUTH_USER_MODEL
+                    ),
+                ),
+                (
+                    "organization",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT, to="accounts.organization"
+                    ),
+                ),
+            ],
         ),
         migrations.RunPython(preserve_existing_policy, protect_policy),
     ]
