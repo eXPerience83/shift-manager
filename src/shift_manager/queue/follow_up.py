@@ -291,14 +291,20 @@ def reminder(request, location_id):
         organization,
         now,
     )
-    metrics = {"total": Count("pk")}
-    show_dates = "next_contact" not in hidden
-    if show_dates:
-        metrics.update(
-            due=Count("pk", filter=Q(**{CONTACT_DATE: today})),
-            overdue=Count("pk", filter=Q(**{f"{CONTACT_DATE}__lt": today})),
-        )
-    counts = pending.aggregate(**metrics)
+    tasks = pending_tasks(store, organization, now, user=request.user)
+
+    def totals(rows, field):
+        metrics = {"total": Count("pk")}
+        if "next_contact" not in hidden:
+            metrics.update(
+                due=Count("pk", filter=Q(**{field: today})),
+                overdue=Count("pk", filter=Q(**{f"{field}__lt": today})),
+            )
+        return rows.aggregate(**metrics)
+
+    counts = totals(pending, CONTACT_DATE)
+    for key, value in totals(tasks, "details__next_contact").items():
+        counts[key] += value
     dismissed = request.session.get(DISMISSAL, {}).get(str(store.pk)) == today.isoformat()
     return {
         **counts,

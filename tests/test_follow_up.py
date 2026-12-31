@@ -1151,6 +1151,13 @@ def test_independent_tasks_count_only_in_authorized_operational_views(scenario, 
     queue = reverse("my-visits", args=[store.pk]) + "?pending=1"
     result = client.get(agenda, secure=True)
     assert result.context["day_total"] == 1
+    snapshot = reverse("queue-snapshot", args=[store.pk])
+    assert client.get(snapshot, secure=True).context["reminder"] == {
+        "total": 2,
+        "due": 1,
+        "overdue": 0,
+        "show_notice": True,
+    }
     assert [row[0] for row in result.context["task_page"]] == [dated]
     assert [row[0] for row in client.get(queue, secure=True).context["task_page"]] == [pending]
     assert client.post(agenda, {"customer": "collection"}, secure=True).context["day_total"] == 1
@@ -1159,10 +1166,15 @@ def test_independent_tasks_count_only_in_authorized_operational_views(scenario, 
     store.organization.save(update_fields=["hidden_visit_fields"])
     assert client.get(agenda, secure=True).status_code == 404
     assert list(client.get(queue, secure=True).context["task_page"]) == [(dated,), (pending,)]
+    assert client.get(snapshot, secure=True).context["reminder"] == {
+        "total": 2,
+        "show_notice": False,
+    }
     store.organization.hidden_visit_fields = ["phone"]
     store.organization.save(update_fields=["hidden_visit_fields"])
     assert client.get(agenda, secure=True).context["day_total"] == 0
     assert not list(client.get(queue, secure=True).context["task_page"])
+    assert client.get(snapshot, secure=True).context["reminder"]["total"] == 0
     assert not Interaction.objects.exists()
 
 
