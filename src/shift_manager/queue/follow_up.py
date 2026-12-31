@@ -47,6 +47,8 @@ def visit_return(store, hidden, params):
             origin = None
     elif origin == "pending" and "follow_up" not in hidden:
         query["pending"] = "1"
+        if params.get("review") == "1":
+            query["review"] = "1"
         period = params.get("period")
         if period in PENDING_PERIODS and "next_contact" not in hidden:
             query["period"] = period
