@@ -1,13 +1,14 @@
 """Synthetic coverage of the private coordination calculation."""
 
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 
 import pyotp
 import pytest
 from cryptography.fernet import Fernet
 from django.core.exceptions import PermissionDenied
-from django.db import connection
+from django.db import connection, connections
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -330,9 +331,29 @@ def test_territory_report_proof_requires_active_authority_and_a_new_step(setting
         coordination_scope(request, organization.pk)
     now += timedelta(seconds=30)
     assert client.post(verify, {"code": pyotp.TOTP(seed).at(now)}, secure=True).url == url
-    assert client.get(url, secure=True).context["rows"][0]["direct"]
+    agent = User.objects.create_user(username="synthetic-agent")
+    entry = QueueEntry.objects.create(location=store, created_by=agent, number=1, arrived_at=now)
+    visit = Interaction.objects.create(entry=entry, agent=agent, started_at=now)
+    history = coordination._historical_closures
+
+    def close_visit():
+        try:
+            Interaction.objects.filter(pk=visit.pk).update(ended_at=now)
+        finally:
+            connections.close_all()
+
+    def close_between_queries(*args):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(close_visit).result(timeout=10)
+        return history(*args)
+
+    monkeypatch.setattr(coordination, "_historical_closures", close_between_queries)
+    row = client.get(url, secure=True).context["rows"][0]
+    assert row["direct"] and row["active"] == 1 and row["closed"] == 0
+    monkeypatch.setattr(coordination, "_historical_closures", history)
     filtered = client.get(url, {"territory": territory.pk}, secure=True)
     assert not filtered.context["rows"][0]["direct"]
+    assert filtered.context["closed_total"] == 1
 
     render = coordination.render
 

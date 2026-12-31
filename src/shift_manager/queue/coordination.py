@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import (
     Count,
     DateField,
@@ -264,15 +264,21 @@ def territory_coordination(request, organization_id):
                 direct_location=Value(None, output_field=locations.model._meta.pk),
                 direct=Value(False),
             )
-        rows = list(
-            _location_summary(
-                locations, start, end, now, derived=True, include_closed=False
-            ).order_by("name", "pk")
-        )
+        # A concurrent closure must not appear as both in service and completed.
+        # Keep the live authorization recheck outside this read snapshot.
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            rows = list(
+                _location_summary(
+                    locations, start, end, now, derived=True, include_closed=False
+                ).order_by("name", "pk")
+            )
+            groups = list(_historical_closures(locations, start, end))
         by_store = {row["pk"]: row for row in rows}
         for row in rows:
             row.update(closed=0, history=[])
-        for group in _historical_closures(locations, start, end):
+        for group in groups:
             row = by_store[group["entry__location_id"]]
             row["history"].append(group)
             row["closed"] += group["closed"]
