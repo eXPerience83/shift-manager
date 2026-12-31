@@ -21,6 +21,7 @@ from shift_manager.accounts.models import (
     Factor,
     Location,
     LocationGrant,
+    LocationGrantEvent,
     Organization,
     StaffInvitation,
     User,
@@ -199,7 +200,15 @@ def test_reissue_invalidates_old_link_and_open_setup_without_duplicating_identit
     assert opened.get(reverse("activate-staff-setup"), secure=True).status_code == 400
     assert start(Client(), original).status_code == 400
     assert start(Client(), replacement).url == reverse("activate-staff-setup")
-    assert LocationGrant.objects.filter(user=new_invitation.user).count() == 1
+    grant = LocationGrant.objects.get(user=new_invitation.user)
+    assert (grant.location, grant.role) == (store, LocationGrant.Role.AGENT)
+    event = LocationGrantEvent.objects.get(subject=new_invitation.user)
+    assert (event.actor, event.location, event.role, event.action) == (
+        issuer,
+        store,
+        LocationGrant.Role.AGENT,
+        LocationGrantEvent.Action.CREATED,
+    )
 
 
 @pytest.mark.django_db(transaction=True)
@@ -257,9 +266,34 @@ def test_recovery_allows_only_current_pending_identity_to_be_reissued(store_and_
     assert not LocationGrant.objects.filter(user_id=invitation.user_id).exists()
     assert start(Client(), original).status_code == 400
     assert opened.get(reverse("activate-staff-setup"), secure=True).status_code == 400
+    outside = Location.objects.create(
+        organization=Organization.objects.create(name="Synthetic outside"), name="Other"
+    )
+    outsider = User.objects.create_user(username="synthetic-other-admin")
+    LocationGrant.objects.create(
+        user=outsider, location=outside, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    other_admin = verified_client(outsider)
+    for target, status in ((store, 404), (outside, 400)):
+        denied = other_admin.post(
+            reverse("invite-agent", args=[target.pk]),
+            {"username": invitation.user.username},
+            secure=True,
+        )
+        assert denied.status_code == status
+    assert StaffInvitation.objects.get(user_id=invitation.user_id).pk == marker.pk
+    assert not LocationGrant.objects.filter(user_id=invitation.user_id).exists()
+    assert LocationGrantEvent.objects.filter(subject_id=invitation.user_id).count() == 1
     replacement, new = issue(admin, store)
     assert new.user_id == invitation.user_id
     assert not new.recovery_reissue
+    grant = LocationGrant.objects.get(user=new.user)
+    assert (grant.location, grant.role) == (store, LocationGrant.Role.AGENT)
+    events = LocationGrantEvent.objects.filter(subject=new.user).values_list(
+        "actor_id", "location_id", "role", "action"
+    )
+    expected = (issuer.pk, store.pk, LocationGrant.Role.AGENT, LocationGrantEvent.Action.CREATED)
+    assert list(events) == [expected, expected]
     assert start(Client(), replacement).url == reverse("activate-staff-setup")
 
 
