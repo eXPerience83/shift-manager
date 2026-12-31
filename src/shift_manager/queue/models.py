@@ -168,6 +168,7 @@ class Interaction(models.Model):
         return f"Service interaction for entry {self.entry_id}"
 
 
+validate_carrier_snapshot = RegexValidator(r"\A(?:unknown|other|name:.{1,120})\Z")
 CARRIER_OPTIONS = (("unknown", _("Unknown carrier")), ("other", _("Other carrier")))
 
 VISIT_PERSONAL_FIELDS = (
@@ -217,7 +218,7 @@ class VisitDetails(models.Model):
     carrier = models.CharField(
         max_length=125,
         blank=True,
-        validators=[RegexValidator(r"\A(?:unknown|other|name:.{1,120})\Z")],
+        validators=[validate_carrier_snapshot],
     )
     email = models.EmailField(blank=True)
     notes = models.TextField(max_length=VISIT_NOTES_MAX_LENGTH, blank=True)
