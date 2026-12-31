@@ -1,0 +1,25 @@
+{% extends "shell.html" %}
+{% load i18n l10n %}
+{% block title %}{% translate "Unassigned follow-ups" %} · Shift Manager{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{% translate "Unassigned follow-ups" %}</h1>
+  <p>{{ store.name }}</p>
+  <a href="{% url 'manage-staff' store.pk %}">{% translate "Manage agents" %}</a>
+</header>
+<section class="panel">
+  <ul class="ticket-list">
+    {% for number in page %}
+      <li>{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</li>
+    {% empty %}
+      <li>{% translate "No unassigned follow-ups." %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% if page.has_other_pages %}
+  <nav class="actions pagination" aria-label="{% translate 'Ticket pages' %}">
+    {% if page.has_previous %}<a href="?page={{ page.previous_page_number|unlocalize }}">{% translate "Previous" %}</a>{% endif %}
+    {% if page.has_next %}<a href="?page={{ page.next_page_number|unlocalize }}">{% translate "Next" %}</a>{% endif %}
+  </nav>
+{% endif %}
+{% endblock %}

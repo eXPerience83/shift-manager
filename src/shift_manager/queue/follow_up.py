@@ -5,6 +5,7 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.models import Count, Exists, OuterRef, Q
 from django.db.models.functions import Collate, TruncDate
@@ -163,16 +164,35 @@ def ordinary_interventions(interventions, store, organization, now):
     return interventions
 
 
-def resolvable_interventions(interventions, store, organization, now):
-    """Allow an authorized final agent to resolve even an incomplete old task."""
+def _store_follow_ups(interventions, store, organization, now):
+    if store.organization_id != organization.pk:
+        raise PermissionDenied
     if "follow_up" in effective_hidden_fields(organization):
         return interventions.none()
-    grant = LocationGrant.objects.filter(
-        location=store, user_id=OuterRef("agent_id"), role=Role.AGENT
-    )
     return ordinary_interventions(interventions, store, organization, now).filter(
-        Exists(grant), agent__is_active=True, entry__details__follow_up=True
+        entry__details__follow_up=True
     )
+
+
+def _active_agent_grant(store):
+    return Exists(
+        LocationGrant.objects.filter(
+            location=store, user_id=OuterRef("agent_id"), role=Role.AGENT, user__is_active=True
+        )
+    )
+
+
+def resolvable_interventions(interventions, store, organization, now):
+    """Allow an authorized final agent to resolve even an incomplete old task."""
+    return _store_follow_ups(interventions, store, organization, now).filter(
+        _active_agent_grant(store)
+    )
+
+
+def unassigned_follow_up_ids(store, organization, now):
+    """Identify pending work without a live originating grant inside an authorized store."""
+    tasks = _store_follow_ups(Interaction.objects.all(), store, organization, now)
+    return tasks.filter(~_active_agent_grant(store)).values_list("pk", flat=True)
 
 
 def pending_interventions(interventions, store, organization, now):

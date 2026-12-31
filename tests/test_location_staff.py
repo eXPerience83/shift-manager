@@ -5,8 +5,12 @@ import secrets
 import pytest
 from cryptography.fernet import Fernet
 from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
 from django.views.debug import ExceptionReporter
 from queue_support import enqueue_synthetic, start_synthetic
+from test_follow_up import saved_follow_up
+from test_visit_details import sign_in
 
 from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
@@ -33,6 +37,95 @@ def local_admin(settings):
     session[VERIFIED] = {"start": now, "seen": now, "generation": str(actor.factor.generation)}
     session.save()
     return client, actor
+
+
+@pytest.mark.django_db
+def test_unassigned_inbox_is_store_scoped_and_exposes_only_ticket_numbers(local_admin):
+    client, manager = local_admin
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    other = Location.objects.create(organization=organization, name="Synthetic South")
+    LocationGrant.objects.create(
+        location=store, user=manager, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    agent = User.objects.create_user(username="synthetic-withdrawn")
+    grant = LocationGrant.objects.create(location=store, user=agent, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    for _ in range(26):
+        saved_follow_up(store, agent, now, follow_up=True, customer_name="Fictional private name")
+    saved_follow_up(other, agent, now, follow_up=True)
+    inbox = reverse("unassigned-follow-ups", args=[store.pk])
+    roster = reverse("manage-staff", args=[store.pk])
+    assert inbox in client.get(roster, secure=True).text
+    agent_client = sign_in(agent)
+    assert agent_client.get(inbox, secure=True).status_code == 403
+    coordinator = User.objects.create_user(username="synthetic-coordinator")
+    LocationGrant.objects.create(
+        location=store, user=coordinator, role=LocationGrant.Role.COORDINATOR
+    )
+    assert sign_in(coordinator).get(inbox, secure=True).status_code == 403
+    assert list(client.get(inbox, secure=True).context["page"]) == []
+    assert (
+        client.post(reverse("revoke-agent", args=[store.pk, grant.pk]), secure=True).status_code
+        == 302
+    )
+    assert agent_client.get(inbox, secure=True).status_code == 403
+    response = client.get(inbox, secure=True, headers={"Accept-Language": "es"})
+    assert response.status_code == 200 and "no-store" in response.headers["Cache-Control"]
+    assert "Seguimientos sin asignar" in response.text
+    assert list(response.context["page"]) == list(range(1, 26))
+    assert "Fictional private name" not in response.text
+    assert "Confirm synthetic delivery" not in response.text
+    assert "+12025550123" not in response.text and agent.username not in response.text
+    assert list(client.get(inbox, {"page": 2}, secure=True).context["page"]) == [26]
+    assert (
+        client.get(reverse("unassigned-follow-ups", args=[other.pk]), secure=True).status_code
+        == 403
+    )
+    assert client.post(inbox, secure=True).status_code == 405
+    organization.hidden_visit_fields = ["follow_up"]
+    organization.save(update_fields=["hidden_visit_fields"])
+    assert client.get(inbox, secure=True).status_code == 404
+    assert inbox not in client.get(roster, secure=True).text
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("change", "expected"), [("grant", 403), ("policy", 403), ("journal", 503)]
+)
+def test_unassigned_inbox_rechecks_access_before_delivery(
+    local_admin, monkeypatch, change, expected
+):
+    from shift_manager.queue import agenda
+
+    client, manager = local_admin
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    grant = LocationGrant.objects.create(
+        location=store, user=manager, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    agent = User.objects.create_user(username="synthetic-withdrawn")
+    saved_follow_up(store, agent, timezone.now(), follow_up=True)
+    inbox = reverse("unassigned-follow-ups", args=[store.pk])
+    original = agenda.render
+
+    def change_before_response(*args, **kwargs):
+        response = original(*args, **kwargs)
+        assert list(args[2]["page"]) == [1]
+        if change == "grant":
+            grant.delete()
+        elif change == "policy":
+            Organization.objects.filter(pk=organization.pk).update(
+                hidden_visit_fields=["follow_up"]
+            )
+        else:
+            monkeypatch.setattr(agenda.privacy_journal, "current", lambda: False)
+        return response
+
+    monkeypatch.setattr(agenda, "render", change_before_response)
+    response = client.get(inbox, secure=True)
+    assert response.status_code == expected
+    assert b"Ticket 1" not in response.content
 
 
 @pytest.mark.django_db

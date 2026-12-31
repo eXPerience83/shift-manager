@@ -1051,6 +1051,23 @@ async function verifyAdminAcceptance(browser, origin) {
     await capture(page, "roster-invalid", "en", "system", { width: 1440, height: 900 });
     await page.goto(new URL("staff/", queueUrl).href);
     passed("Invalid staff form opens and focuses the invalid username");
+    smokeStage = "admin: unassigned follow-ups";
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("link", { name: "Unassigned follow-ups" }).click();
+    await page.getByText("No unassigned follow-ups.").waitFor();
+    for (const language of ["es", "en"]) {
+      await page.locator(".user-menu summary").click();
+      await page.locator("#language").selectOption(language);
+      await page.locator('.user-menu form[action="/language/"] button').click();
+      await page.locator(`html[lang=${language}]`).waitFor();
+      const empty =
+        language === "es" ? "No hay seguimientos sin asignar." : "No unassigned follow-ups.";
+      await page.getByText(empty).waitFor();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.locator("main").getByRole("link", { name: "Manage agents" }).click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    passed("Store manager inbox and bilingual mobile empty state");
     smokeStage = "admin: invitation return";
     await page.locator("main").getByRole("link", { name: "Create activation link" }).click();
     await page.locator("main").getByRole("link", { name: "Manage agents" }).click();
