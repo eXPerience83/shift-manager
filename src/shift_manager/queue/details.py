@@ -49,6 +49,7 @@ from shift_manager.queue.models import (
     VisitDetails,
     validate_carrier_snapshot,
 )
+from shift_manager.queue.retention import expires_on
 from shift_manager.queue.search import filter_visits
 from shift_manager.queue.service import (
     QueueConflict,
@@ -243,8 +244,12 @@ class StandaloneTaskForm(TaskContactValidation, forms.Form):
         widget=forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
     )
 
-    def __init__(self, *args, organization, **kwargs):
+    def __init__(self, *args, organization, created_on, today, **kwargs):
         super().__init__(*args, **kwargs)
+        # Both dates are supplied by the originating store, never by the submitted form.
+        self.today = today
+        months = organization.visit_retention_months
+        self.expiry = expires_on(created_on, months) if months else None
         self.hidden_visit_fields = effective_hidden_fields(organization)
         if "next_contact" in self.hidden_visit_fields:
             self.hidden_visit_fields.add("contact_time")
@@ -270,8 +275,21 @@ class StandaloneTaskForm(TaskContactValidation, forms.Form):
             )
         self.clean_identifiers(data)
         self.require_action(data)
-        if data.get("contact_time") and not data.get("next_contact"):
+        day = data.get("next_contact")
+        if data.get("contact_time") and not day:
             self.add_error("contact_time", _("Choose a date before setting a time."))
+        if self.expiry and self.today >= self.expiry:
+            raise ValidationError(_("This task has expired."))
+        if self.expiry and day and day >= self.expiry:
+            confirmation = f"{day.isoformat()}:{self.expiry.isoformat()}"
+            if self.data.get("confirm_expiry") != confirmation:
+                self.fields["confirm_expiry"] = forms.ChoiceField(
+                    choices=[(confirmation, _("Confirm date"))],
+                    widget=forms.RadioSelect,
+                    label=_("The task expires on %(day)s before this contact. Confirm to continue.")
+                    % {"day": self.expiry.isoformat()},
+                )
+                self.add_error("confirm_expiry", _("Review the contact date."))
         return data
 
 

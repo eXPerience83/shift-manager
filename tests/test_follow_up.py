@@ -1001,7 +1001,10 @@ def test_standalone_task_validates_contact_and_schedule_without_a_visit(
 ):
     store, _, _, _ = scenario
     form = StandaloneTaskForm(
-        {**identifier, **schedule, "notes": "Confirmar entrega"}, organization=store.organization
+        {**identifier, **schedule, "notes": "Confirmar entrega"},
+        organization=store.organization,
+        created_on=date(2028, 1, 31),
+        today=date(2028, 1, 31),
     )
     assert form.is_valid(), form.errors
     assert bool(form.cleaned_data["next_contact"]) == bool(schedule)
@@ -1027,7 +1030,9 @@ def test_standalone_task_validates_contact_and_schedule_without_a_visit(
 def test_standalone_task_rejects_invalid_contact_note_and_schedule(scenario, override):
     store, _, _, _ = scenario
     data = {"notes": "Confirmar entrega", "phone": "+12025550123", **override}
-    assert not StandaloneTaskForm(data, organization=store.organization).is_valid()
+    assert not StandaloneTaskForm(
+        data, organization=store.organization, created_on=date(2028, 1, 31), today=date(2028, 1, 31)
+    ).is_valid()
     assert not store.queueentry_set.exists()
 
 
@@ -1044,9 +1049,45 @@ def test_standalone_task_rejects_stale_forms_after_visibility_changes(scenario, 
         "next_contact": "2028-02-29",
         "contact_time": "12:45",
     }
-    form = StandaloneTaskForm(data, organization=org)
+    form = StandaloneTaskForm(
+        data, organization=org, created_on=date(2028, 1, 31), today=date(2028, 1, 31)
+    )
     assert not form.is_valid()
     assert hidden not in form.fields
     if hidden == "next_contact":
         assert "contact_time" not in form.fields
+    assert not store.queueentry_set.exists()
+
+
+@pytest.mark.django_db
+def test_standalone_task_warns_at_local_expiry_and_rechecks_period(scenario):
+    store, _, _, _ = scenario
+    organization = store.organization
+    organization.visit_retention_months = 1
+    data = {"notes": "Confirmar entrega", "phone": "+12025550123"}
+    anchor = date(2028, 1, 31)
+
+    def form(day, *, today=anchor, confirmation=""):
+        return StandaloneTaskForm(
+            {**data, "next_contact": day, "confirm_expiry": confirmation},
+            organization=organization,
+            created_on=anchor,
+            today=today,
+        )
+
+    assert form("").is_valid()
+    assert form("2028-02-28").is_valid()
+    warning = form("2028-02-29")
+    assert not warning.is_valid()
+    assert "confirm_expiry" in warning.errors
+    assert "2028-02-29" in warning.fields["confirm_expiry"].label
+    confirmation = warning.fields["confirm_expiry"].choices[0][0]
+    assert form("2028-02-29", confirmation=confirmation).is_valid()
+    assert not form("2028-03-01", confirmation=confirmation).is_valid()
+    assert not form("", today=date(2028, 2, 29)).is_valid()
+    assert not form("2028-02-29", today=date(2028, 2, 29), confirmation=confirmation).is_valid()
+    organization.visit_retention_months = 2
+    assert not form("2028-03-31", confirmation=confirmation).is_valid()
+    organization.visit_retention_months = None
+    assert form("2028-03-31").is_valid()
     assert not store.queueentry_set.exists()

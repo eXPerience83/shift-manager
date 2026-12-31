@@ -1248,3 +1248,15 @@ msgstr "Hora local"
 
 msgid "Choose a date before setting a time."
 msgstr "Selecciona una fecha antes de indicar la hora."
+
+msgid "This task has expired."
+msgstr "Esta tarea ha vencido."
+
+msgid "Confirm date"
+msgstr "Confirmar fecha"
+
+msgid "The task expires on %(day)s before this contact. Confirm to continue."
+msgstr "La tarea vence el %(day)s antes de este contacto. Confirma la fecha para continuar."
+
+msgid "Review the contact date."
+msgstr "Revisa la fecha de contacto."
