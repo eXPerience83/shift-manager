@@ -15,6 +15,7 @@ from test_visit_retention import saved_visit
 
 from shift_manager.accounts.models import Location, LocationGrant, User
 from shift_manager.accounts.recovery import RecoveryError, _follow_up_proofs, _reconcile_follow_ups
+from shift_manager.queue.details import StandaloneTaskForm
 from shift_manager.queue.follow_up import closure_expired_through, unassigned_follow_up_ids
 from shift_manager.queue.models import FollowUpEvent, Interaction, VisitDetails
 from shift_manager.queue.retention import expires_on
@@ -976,3 +977,76 @@ def test_visit_reads_reject_results_after_policy_change(scenario, monkeypatch, r
     monkeypatch.setattr(view, "render", original)
     after = request(url, data, secure=True)
     assert after.status_code == 200 and marker not in after.content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "identifier",
+    [
+        {"phone": "+1 (202) 555-0123"},
+        {"document_type": "dni", "document_number": "00000000T"},
+        {"document_type": "passport", "document_number": "SYNTH-42"},
+    ],
+)
+@pytest.mark.parametrize(
+    "schedule",
+    [
+        {},
+        {"next_contact": "2028-02-29"},
+        {"next_contact": "2028-02-29", "contact_time": "12:45"},
+    ],
+)
+def test_standalone_task_validates_contact_and_schedule_without_a_visit(
+    scenario, identifier, schedule
+):
+    store, _, _, _ = scenario
+    form = StandaloneTaskForm(
+        {**identifier, **schedule, "notes": "Confirmar entrega"}, organization=store.organization
+    )
+    assert form.is_valid(), form.errors
+    assert bool(form.cleaned_data["next_contact"]) == bool(schedule)
+    assert bool(form.cleaned_data["contact_time"]) == ("contact_time" in schedule)
+    assert not form.cleaned_data["customer_name"]
+    assert not store.queueentry_set.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"phone": ""},
+        {"phone": "0000000"},
+        {"document_type": "dni", "document_number": "00000000A"},
+        {"document_type": "cif", "document_number": "A00000000"},
+        {"notes": "?!…"},
+        {"notes": "x" * 501},
+        {"next_contact": "2027-02-29"},
+        {"contact_time": "09:30"},
+    ],
+)
+def test_standalone_task_rejects_invalid_contact_note_and_schedule(scenario, override):
+    store, _, _, _ = scenario
+    data = {"notes": "Confirmar entrega", "phone": "+12025550123", **override}
+    assert not StandaloneTaskForm(data, organization=store.organization).is_valid()
+    assert not store.queueentry_set.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("hidden", ["follow_up", "phone", "notes", "customer_name", "next_contact"])
+def test_standalone_task_rejects_stale_forms_after_visibility_changes(scenario, hidden):
+    store, _, _, _ = scenario
+    org = store.organization
+    org.hidden_visit_fields = [hidden]
+    data = {
+        "notes": "Confirmar entrega",
+        "phone": "+12025550123",
+        "customer_name": "Synthetic",
+        "next_contact": "2028-02-29",
+        "contact_time": "12:45",
+    }
+    form = StandaloneTaskForm(data, organization=org)
+    assert not form.is_valid()
+    assert hidden not in form.fields
+    if hidden == "next_contact":
+        assert "contact_time" not in form.fields
+    assert not store.queueentry_set.exists()
