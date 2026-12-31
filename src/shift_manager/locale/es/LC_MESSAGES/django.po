@@ -1275,3 +1275,9 @@ msgstr "Esta política solo se aplica a los informes. No cambia los requisitos d
 
 msgid "Save report policy"
 msgstr "Guardar política de informes"
+
+msgid "Outgoing transfers"
+msgstr "Traspasos realizados"
+
+msgid "Final closures"
+msgstr "Cierres definitivos"

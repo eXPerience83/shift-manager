@@ -24,6 +24,8 @@
         <div><dt>{% translate "Completed walk-ins started with tickets waiting" %}</dt><dd>{{ visits.walk_ins_with_wait }}</dd></div>
       {% endif %}
       <div><dt>{% translate "Completed interventions" %}</dt><dd>{{ timings.count }}</dd></div>
+      <div><dt>{% translate "Outgoing transfers" %}</dt><dd>{{ timings.transfers }}</dd></div>
+      {% if own %}<div><dt>{% translate "Final closures" %}</dt><dd>{{ timings.closures }}</dd></div>{% endif %}
       <div><dt>{% translate "Average intervention time" %}</dt><dd>{{ timings.duration|elapsed_time }}</dd></div>
     </dl>
     {% if daily %}
@@ -33,7 +35,8 @@
           <tr>
             <th scope="col">{% translate "Date" %}</th>
             <th scope="col">{% translate "Completed interventions" %}</th>
-            {% if not own %}<th scope="col">{% translate "Completed visits" %}</th>{% endif %}
+            <th scope="col">{% translate "Outgoing transfers" %}</th>
+            <th scope="col">{% if own %}{% translate "Final closures" %}{% else %}{% translate "Completed visits" %}{% endif %}</th>
           </tr>
         </thead>
         <tbody>
@@ -41,7 +44,8 @@
             <tr>
               <th scope="row">{{ date }}</th>
               <td>{{ totals.interventions }}</td>
-              {% if not own %}<td>{{ totals.visits }}</td>{% endif %}
+              <td>{{ totals.transfers }}</td>
+              <td>{% if own %}{{ totals.closures }}{% else %}{{ totals.visits }}{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>
