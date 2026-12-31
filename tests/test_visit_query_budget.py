@@ -1,5 +1,6 @@
 """Measure request query growth on the same authorized synthetic visit fixtures."""
 
+import warnings
 from datetime import UTC, datetime
 
 import pytest
@@ -11,7 +12,7 @@ from test_visit_details import sign_in
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("hidden", [[], ["customer_type", "next_contact"]])
+@pytest.mark.parametrize("hidden", [[], ["carrier"], ["customer_type", "next_contact"]])
 def test_visit_queries_by_page_size(scenario, monkeypatch, hidden):
     store, _, actor, _ = scenario
     store.organization.hidden_visit_fields = hidden
@@ -27,7 +28,9 @@ def test_visit_queries_by_page_size(scenario, monkeypatch, hidden):
     counts = {}
     for extra_visits in (1, 24):
         for _ in range(extra_visits):
-            saved_follow_up(store, actor, now, follow_up=True, next_contact=now.date())
+            saved_follow_up(
+                store, actor, now, follow_up=True, next_contact=now.date(), carrier="unknown"
+            )
         routes = [
             ("history", client.get, history, {}),
             ("pending", client.get, history, {"pending": "1"}),
@@ -51,5 +54,6 @@ def test_visit_queries_by_page_size(scenario, monkeypatch, hidden):
             assert response.status_code == 200
             counts.setdefault(label, []).append(count)
     # Compare identical routes under the same policy, not absolute middleware counts.
+    warnings.warn(f"QUERY DELTA {hidden}: {counts}", stacklevel=1)
     for route, (one, full_page) in counts.items():
         assert full_page <= one, f"{route}: {one} queries for one visit, {full_page} for 25"
