@@ -87,6 +87,23 @@ def test_single_agent_home_and_pending_visibility(scope):
     assert not context["shell_pending_visible"]
 
 
+def test_handover_navigation_keeps_operational_and_staff_context(scope):
+    user, store, _ = scope
+    for role in (Role.AGENT, Role.LOCATION_ADMIN):
+        LocationGrant.objects.create(user=user, location=store, role=role)
+    task = reverse("my-follow-up", args=[store.pk, 1])
+    pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
+    staff = reverse("manage-staff", args=[store.pk])
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    for path, target in (
+        (task, pending),
+        (task + "?origin=agenda&day=2026-12-31", agenda),
+        (reverse("unassigned-follow-ups", args=[store.pk]), staff),
+    ):
+        links = shell_context(user, path)["shell_links"]
+        assert [link["href"] for link in links if link["current"]] == [target]
+
+
 def test_platform_and_mixed_scopes_follow_effective_grants(scope):
     user, store, other = scope
     assert shell_context(user, "/")["shell_links"] == []
