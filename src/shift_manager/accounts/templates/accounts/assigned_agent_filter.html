@@ -1,0 +1,8 @@
+{% load i18n %}
+{% if agents|length > 1 %}
+  <div class="list-filter" data-list-filter hidden>
+    <label for="roster-filter">{% translate "Search assigned agents" %}</label>
+    <input type="search" id="roster-filter" aria-controls="assigned-agents" autocomplete="off">
+    <p role="status" hidden>{% translate "No matching agents." %}</p>
+  </div>
+{% endif %}

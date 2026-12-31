@@ -1095,6 +1095,12 @@ async function verifyAdminAcceptance(browser, origin) {
       const reassignment = admin.getByRole("link", { name: `Reassign agent ${longAgent}` });
       assert.equal(await reassignment.count(), 1);
       assert.equal((await reassignment.textContent()).trim(), "Reassign agent");
+      const assignments = admin.getByLabel("Search assigned agents");
+      await assignments.fill("longname");
+      assert.equal(await admin.locator("#assigned-agents li:visible").count(), 1);
+      assert(await reassignment.isVisible());
+      await assignments.fill("");
+      assert.equal(await admin.locator("#assigned-agents li:visible").count(), 4);
       await capture(admin, "roles", "en", "system", { width: 1440, height: 900 });
       smokeStage = "admin: Spanish mobile presentation";
       await admin.locator(".user-menu summary").click();

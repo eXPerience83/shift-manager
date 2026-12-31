@@ -31,10 +31,11 @@
 {% if agents %}
 <section class="panel stack">
   <h2>{% translate "Commercial assignments" %}</h2>
-  <ul class="ticket-list staff-roster">
+  {% include "accounts/assigned_agent_filter.html" with agents=agents only %}
+  <ul class="ticket-list staff-roster" id="assigned-agents">
     {% for grant in agents %}
       <li>
-        <span id="agent-{{ grant.pk|unlocalize }}">{{ grant.user.get_username }}</span>
+        <span id="agent-{{ grant.pk|unlocalize }}" data-filter-name>{{ grant.user.get_username }}</span>
         <a class="button" id="reassign-{{ grant.pk|unlocalize }}"
            aria-labelledby="reassign-{{ grant.pk|unlocalize }} agent-{{ grant.pk|unlocalize }}"
            href="{% url 'reassign-agent' managed_store.organization_id managed_store.pk grant.pk %}">

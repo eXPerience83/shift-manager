@@ -14,13 +14,7 @@
 <section class="panel stack" aria-labelledby="roster">
   <h2 id="roster">{% translate "Assigned agents" %}</h2>
   <p class="muted">{% translate "To change the roster, sign in again if your last verification was more than five minutes ago." %}</p>
-  {% if grants|length > 1 %}
-    <div class="list-filter" data-list-filter hidden>
-      <label for="roster-filter">{% translate "Search assigned agents" %}</label>
-      <input type="search" id="roster-filter" aria-controls="assigned-agents" autocomplete="off">
-      <p role="status" hidden>{% translate "No matching agents." %}</p>
-    </div>
-  {% endif %}
+  {% include "accounts/assigned_agent_filter.html" with agents=grants only %}
   <ul class="ticket-list staff-roster" id="assigned-agents">
     {% for grant in grants %}
       <li>
