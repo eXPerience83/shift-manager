@@ -3,7 +3,9 @@
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from io import StringIO
 from threading import Barrier
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pyotp
@@ -11,6 +13,7 @@ import pytest
 from cryptography.fernet import Fernet
 from django.contrib.auth import SESSION_KEY
 from django.core.exceptions import PermissionDenied
+from django.core.management import CommandError, call_command
 from django.db import DatabaseError, connections
 from django.test import Client
 from django.urls import reverse
@@ -18,6 +21,7 @@ from django.utils import timezone
 
 from shift_manager.accounts import sessions
 from shift_manager.accounts.factors import enroll, enroll_report_factor
+from shift_manager.accounts.management.commands import enroll_factor
 from shift_manager.accounts.models import (
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
@@ -31,7 +35,13 @@ from shift_manager.accounts.models import (
     TrustedDevice,
     User,
 )
-from shift_manager.accounts.recovery import RecoveryError, _reconcile_report_policy
+from shift_manager.accounts.recovery import (
+    RecoveryError,
+    _identity,
+    _reconcile_report_policy,
+    _reconcile_users,
+    fingerprint,
+)
 from shift_manager.accounts.sessions import VERIFIED, session_limits, session_time
 from shift_manager.accounts.trusted_devices import DEVICE_COOKIE
 from shift_manager.queue.report_access import (
@@ -752,7 +762,9 @@ def test_report_enrollment_separates_login_from_fresh_report_proof(agent, monkey
         enroll_report_factor(user, seed=seed, code="invalid")
     _, recovery = enroll_report_factor(user, seed=seed, code=code)
     assert len(recovery) == 8
-    assert client.get(reverse("home"), secure=True).url.startswith(reverse("sign-in"))
+    denied = client.get(reverse("location-queue", args=[store.pk]), secure=True)
+    assert denied.url.startswith(reverse("sign-in"))
+    assert SESSION_KEY not in client.session
     assert sign_in(client, user, credential).url == reverse("home")
     assert "generation" not in client.session[VERIFIED]
     assert "password_only_policy" in client.session[VERIFIED]
@@ -767,7 +779,9 @@ def test_report_enrollment_separates_login_from_fresh_report_proof(agent, monkey
         enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).at(now))
     enroll(user)
     assert not ReportProof.objects.filter(user=user).exists()
-    assert client.get(reverse("home"), secure=True).url.startswith(reverse("sign-in"))
+    denied = client.get(reverse("location-queue", args=[store.pk]), secure=True)
+    assert denied.url.startswith(reverse("sign-in"))
+    assert SESSION_KEY not in client.session
     assert sign_in(client, user, credential).url == reverse("factor")
     assert list(FactorEvent.objects.filter(user=user).values_list("action", flat=True)) == [
         "reports",
@@ -810,9 +824,65 @@ def test_login_promotion_survives_removal_of_the_trigger(agent, change):
     user.refresh_from_db()
     assert user.login_mfa_required
     assert FactorEvent.objects.filter(user=user, action="promoted").count() == 1
-    assert client.get(reverse("home"), secure=True).url.startswith(reverse("sign-in"))
+    denied = client.get(reverse("location-queue", args=[store.pk]), secure=True)
+    assert denied.url.startswith(reverse("sign-in"))
+    assert SESSION_KEY not in client.session
     assert sign_in(client, user, credential).url == reverse("factor")
     Factor.objects.filter(user=user).delete()
     assert sign_in(client, user, credential).url == reverse("factor")
     with pytest.raises(PermissionDenied):
         enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).now())
+
+
+def test_restore_never_downgrades_login_after_factor_loss(agent, settings):
+    user, credential, store = agent
+    org = store.organization
+    org.agent_mfa_required = False
+    org.save(update_fields=["agent_mfa_required"])
+    seed = pyotp.random_base32()
+    enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).now())
+    current = {
+        "identity": _identity(user),
+        "active": True,
+        "staff": False,
+        "superuser": False,
+        "password": fingerprint(user.password),
+        "login_mfa_required": False,
+        "factor": None,
+    }
+    reference = {"users": {str(user.pk): current}, "mfa_key": fingerprint(settings.MFA_KEY)}
+    for value in (None, 0, "false"):
+        current["login_mfa_required"] = value
+        with pytest.raises(RecoveryError, match="login MFA"):
+            _reconcile_users(reference)
+    current["login_mfa_required"] = False
+    _reconcile_users(reference)
+    user.refresh_from_db()
+    assert user.login_mfa_required
+    assert not Factor.objects.filter(user=user).exists()
+    assert sign_in(Client(), user, credential).url == reverse("factor")
+
+
+def test_report_only_terminal_requires_confirmation_and_fresh_factor(agent, monkeypatch):
+    user, _, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    stream = SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(enroll_factor, "sys", SimpleNamespace(stdin=stream, stdout=stream))
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    output = StringIO()
+    monkeypatch.setattr(enroll_factor, "getpass", lambda prompt: "invalid")
+    with pytest.raises(CommandError, match="denied"):
+        call_command("enroll_factor", user.username, "--reports-only", stdout=output)
+    assert not Factor.objects.filter(user=user).exists()
+    assert "recovery codes" not in output.getvalue()
+    output = StringIO()
+
+    def confirm(prompt):
+        seed = output.getvalue().splitlines()[0].rsplit(": ", 1)[1]
+        return pyotp.TOTP(seed).now()
+
+    monkeypatch.setattr(enroll_factor, "getpass", confirm)
+    call_command("enroll_factor", user.username, "--reports-only", stdout=output)
+    assert len(output.getvalue().splitlines()) == 10
+    assert FactorEvent.objects.get(user=user).action == "reports"
+    assert not User.objects.get(pk=user.pk).login_mfa_required
