@@ -57,7 +57,7 @@ Update affected guides with integrated behavior. Follow [review rules](../AGENTS
 | E04 | #10 | Reviewed rules | M | Check pinned Opengrep safe and unsafe fixtures and least-privilege SARIF boundaries. Keep CodeQL on hold. |
 | E05 | #148 | Representative baseline | M–L | Measure queries, locks, memory and latency first. Change only evidenced bottlenecks or duplication and repeat measurements. |
 | E06 | #141 | Representative schema | M | Measure PostgreSQL growth, indexes, TOAST, compression, autovacuum, backup and restore before proposing tuning. |
-| E07 | #142 | Isolated rehearsal, P14 for acceptance | L | Verify staging, channel identity, encrypted off-host backup, independent journal and keys, fresh restore and migration-compatible rollback. |
+| E07 | #142 | Isolated rehearsal, P14 for acceptance | L | [#309](https://github.com/eXPerience83/shift-manager/pull/309) records existing upgrade guards and journal replay. Verify staging, channel identity, encrypted off-host backup, independent journal and keys, fresh restore and migration-compatible rollback. |
 | E08 | #14/#16 | P15, P16 for startup | M | Validate bounded diagnostics, physical devices, network and representative load in authorized isolation. Separate sessions and locations. |
 | E09 | #9/#150/#171 | Exact candidate | M–L | Further licensing work awaits the validated infrastructure pilot. Reconcile rights, SBOM, vulnerabilities, notices, sources and Debian discovery. Require real native Python evidence and separate admission decisions. |
 | E10 | #107/#1 | Authorized installation rehearsal | L | Validate fresh-server runbook, least privilege, ownership, governance and maintenance continuity. Record gaps before any production decision. |
