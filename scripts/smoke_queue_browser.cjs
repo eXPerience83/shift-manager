@@ -252,18 +252,23 @@ async function verifyPalettePreferences(page) {
   assert(defaultPalette, "Organization default palette is missing.");
   const menu = page.locator(".user-menu");
   const selector = menu.locator("#palette");
+  smokeStage = "palette preferences: organization";
   await menu.locator("summary").click();
   assert.equal(await selector.inputValue(), "organization");
 
   const override = defaultPalette === "blue" ? "green" : "blue";
+  smokeStage = "palette preferences: personal override";
   await selector.selectOption(override);
   assert.equal(await html.getAttribute("data-palette"), override);
+  smokeStage = "palette preferences: personal reload";
   await page.reload();
   assert.equal(await html.getAttribute("data-palette"), override);
 
   await menu.locator("summary").click();
+  smokeStage = "palette preferences: reset";
   await selector.selectOption("organization");
   assert.equal(await html.getAttribute("data-palette"), defaultPalette);
+  smokeStage = "palette preferences: organization reload";
   await page.reload();
   assert.equal(await html.getAttribute("data-palette"), defaultPalette);
 }
@@ -1631,6 +1636,7 @@ async function verifyQueuePriority(page, queueUrl) {
     const bottomNavigation = page.locator(".agent-frame .sidebar nav").first();
     const nav = await bottomNavigation.boundingBox();
     const visibleBottom = nav && nav.y > height / 2 ? nav.y : height;
+    smokeStage = `B02 waiting queue layout: ${width} × ${height}`;
     for (const control of controls) {
       const rect = await control.boundingBox();
       assert(
@@ -2791,12 +2797,14 @@ async function smoke() {
       await verifyUnavailableAppearanceStorage(page, queueUrl);
       await verifyAdministrativeSurfaces(browser, queueUrl);
     }
+    smokeStage = "short menu reachability";
     await page.setViewportSize({ width: 667, height: 375 });
     const shortMenu = page.locator(".user-menu");
     await shortMenu.locator("summary").click();
     // Trial clicks verify pointer reachability without signing out mid-test.
     await shortMenu.getByRole("button", { name: "Sign out" }).click({ trial: true });
     await shortMenu.locator("summary").click();
+    smokeStage = "queue navigation: visible destinations";
     const navigation = page.getByRole("navigation", { name: "Main navigation" });
     for (const name of ["Agenda", "Pending follow-ups"]) {
       assert.equal(
@@ -2813,6 +2821,7 @@ async function smoke() {
       [1024, 768],
       [1440, 900],
     ]) {
+      smokeStage = `queue navigation: ${width} × ${height}`;
       await page.setViewportSize({ width, height });
       const links = navigation.getByRole("link");
       assert.equal(await links.count(), 4);
@@ -2824,6 +2833,7 @@ async function smoke() {
         assert(bounds.x + bounds.width <= width);
       }
     }
+    smokeStage = "queue navigation: collapse and restore";
     const sidebarToggle = page.getByRole("button", { name: "Toggle navigation" });
     await sidebarToggle.focus();
     await page.keyboard.press("Enter");
@@ -2833,6 +2843,7 @@ async function smoke() {
     assert.equal(await sidebarToggle.getAttribute("aria-expanded"), "false");
     await sidebarToggle.click();
     await page.setViewportSize({ width: 360, height: 800 });
+    smokeStage = "queue navigation: 200% text";
     await page.setViewportSize({ width: 320, height: 568 });
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
@@ -2946,6 +2957,7 @@ async function smoke() {
     }
     smokeStage = "landscape logout and cache";
     await page.goto(queueUrl);
+    smokeStage = "short menu reachability";
     await page.setViewportSize({ width: 667, height: 375 });
     await signOut(page);
     const redirected = await page.goto(queueUrl);
