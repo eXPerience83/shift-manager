@@ -127,6 +127,31 @@ def _apply(db, checkpoint, organization_id, entries, action, fields=None):
     return count
 
 
+def erase_arrival_names(entries):
+    """Erase name-only arrival rows while the caller holds the originating store lock."""
+    identified = list(
+        VisitDetails.objects.filter(entry__in=entries)
+        .exclude(customer_name="")
+        .select_related("entry")
+    )
+    if not identified:
+        return
+    if any(
+        item.privacy != Privacy.ORDINARY
+        or any(getattr(item, name) for name in VISIT_PERSONAL_FIELDS if name != "customer_name")
+        for item in identified
+    ):
+        raise privacy_journal.JournalError("An arrival record requires separate review.")
+    visits = [item.entry for item in identified]
+    if not settings.VISIT_PRIVACY_JOURNAL and privacy_journal.current():
+        # The isolated synthetic profile has no recovery journal.
+        VisitDetails.objects.filter(entry__in=visits).delete()
+        return
+    with privacy_journal.journal(writing=True) as db:
+        checkpoint = _require_checkpoint(db)
+        _apply(db, checkpoint, visits[0].location.organization_id, visits, "erase")
+
+
 @transaction.atomic
 def _apply_batch(db, location_id, organization_id, audit, after):
     # Store, then organization, then checkpoint. Same store lock as closing,
