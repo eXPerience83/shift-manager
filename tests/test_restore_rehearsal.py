@@ -27,7 +27,7 @@ django.setup()
 
 from django.contrib.sessions.models import Session  # noqa: E402
 
-from shift_manager.accounts.factors import enroll, verify_factor  # noqa: E402
+from shift_manager.accounts.factors import enroll, reveal_setup_seed, verify_factor  # noqa: E402
 from shift_manager.accounts.models import (  # noqa: E402
     Factor,
     Location,
@@ -667,12 +667,18 @@ def verify_restore(state):
         branch = Client()
         assert sign_in(branch, "branch").status_code == 302
         assert verify(branch, state["branch_code"], recovery=True).status_code == 302
-        allowed = branch.post(
-            reverse("export-my-visits", args=[state["other"]]),
-            {"day": timezone.localdate().isoformat()},
-            secure=True,
-            headers={"host": "localhost"},
+        path = reverse("export-my-visits", args=[state["other"]])
+        data = {"day": timezone.localdate().isoformat()}
+        options = {"secure": True, "headers": {"host": "localhost"}}
+        assert branch.post(path, data, **options).status_code == 403
+        seed = reveal_setup_seed(user("branch").factor.encrypted_seed)
+        challenge = branch.post(
+            reverse("verify-report", args=[state["other"]]),
+            {"code": pyotp.TOTP(seed).now()},
+            **options,
         )
+        assert challenge.status_code == 302
+        allowed = branch.post(path, data, **options)
         assert allowed.status_code == 200 and allowed.headers["Content-Type"].startswith("text/csv")
         assert b"Email" not in allowed.content
         assert not LocationGrant.objects.filter(user=user("revoked")).exists()
