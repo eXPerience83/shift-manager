@@ -710,6 +710,18 @@ msgstr "Accesos directos de la tienda"
 msgid "Unassigned follow-ups"
 msgstr "Seguimientos sin asignar"
 
+msgid "Select an agent"
+msgstr "Selecciona un comercial"
+
+msgid "Assign selected follow-ups"
+msgstr "Asignar los seguimientos seleccionados"
+
+msgid "No eligible agents in this store."
+msgstr "No hay comerciales disponibles en esta tienda."
+
+msgid "The assignment has changed. Check the selected follow-ups."
+msgstr "La asignación ha cambiado. Revisa los seguimientos seleccionados."
+
 msgid "No unassigned follow-ups."
 msgstr "No hay seguimientos sin asignar."
 

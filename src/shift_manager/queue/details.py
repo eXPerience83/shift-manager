@@ -464,16 +464,16 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 @login_required
-def my_visits(request, location_id, interaction_id=None):
+def my_visits(request, location_id, interaction_id=None, *, task_only=False):
     request.exception_reporter_filter = PrivateVisitReporter()
     try:
-        return _my_visits(request, location_id, interaction_id)
+        return _my_visits(request, location_id, interaction_id, task_only=task_only)
     except DatabaseError:
         return HttpResponse(_("The visit could not be loaded or updated. Try again."), status=503)
 
 
 @transaction.atomic
-def _my_visits(request, location_id, interaction_id):
+def _my_visits(request, location_id, interaction_id, *, task_only):
     writing = interaction_id is not None and request.method == "POST"
     reads_details = (
         interaction_id is not None or request.method == "POST" or request.GET.get("pending") == "1"
@@ -490,12 +490,14 @@ def _my_visits(request, location_id, interaction_id):
     )
     hidden = effective_hidden_fields(organization)
     interventions = Interaction.objects.filter(
-        entry__location=store, agent=request.user, ended_at__isnull=False
+        entry__location=store, ended_at__isnull=False
     ).select_related("entry__service_category")
     context = {"store": store, "store_timezone": ZoneInfo(store.timezone_name)}
     now = timezone.now()
+    pending = interaction_id is None and request.GET.get("pending") == "1"
+    if not pending and not task_only:
+        interventions = interventions.filter(agent=request.user)
     if interaction_id is None:
-        pending = request.GET.get("pending") == "1"
         if pending and "follow_up" in hidden:
             raise Http404
         show_next_contact = pending and "next_contact" not in hidden
@@ -521,7 +523,7 @@ def _my_visits(request, location_id, interaction_id):
         searching = request.method == "POST"
         if searching and not pending:
             interventions = ordinary_interventions(interventions, store, organization, now)
-        interventions, search = filter_visits(request, interventions, hidden)
+        interventions, search = filter_visits(request, interventions, hidden, tasks=pending)
         invalid = searching and not search.is_valid()
         if searching:
             interventions = interventions.select_related("entry__details")
@@ -561,6 +563,15 @@ def _my_visits(request, location_id, interaction_id):
         return response
 
     origin, return_url = visit_return(store, hidden, request.GET)
+    if task_only:
+        if origin not in ("agenda", "pending"):
+            origin, return_url = visit_return(store, hidden, {"origin": "pending"})
+        interventions = resolvable_interventions(
+            interventions.filter(entry__details__follow_up_grant__user=request.user),
+            store,
+            organization,
+            now,
+        )
     selected = get_object_or_404(interventions, pk=interaction_id)
     values = []
     details = None
@@ -615,6 +626,12 @@ def _my_visits(request, location_id, interaction_id):
 
     if details:
         hidden = effective_hidden_fields(organization, details)
+        if task_only:
+            hidden.update({"customer_type", "customer_name", "email", "carrier"})
+            if legacy_follow_up:
+                hidden.update(
+                    {"document_type", "document_number", "phone", "notes", "next_contact"}
+                )
         fields = {
             "customer_type": details.get_customer_type_display(),
             "customer_name": details.customer_name,
@@ -634,6 +651,7 @@ def _my_visits(request, location_id, interaction_id):
         ]
     context.update(
         intervention=selected,
+        task_only=task_only,
         return_url=return_url,
         origin=origin,
         detail_values=values,

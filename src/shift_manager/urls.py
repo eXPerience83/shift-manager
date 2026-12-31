@@ -123,9 +123,20 @@ urlpatterns = [
     path("queue/<int:location_id>/visits/", details.my_visits, name="my-visits"),
     path("queue/<int:location_id>/follow-ups/", agenda.weekly_agenda, name="my-follow-up-agenda"),
     path(
+        "queue/<int:location_id>/follow-ups/<int:interaction_id>/",
+        details.my_visits,
+        {"task_only": True},
+        name="my-follow-up",
+    ),
+    path(
         "queue/<int:location_id>/follow-ups/unassigned/",
         agenda.unassigned_follow_ups,
         name="unassigned-follow-ups",
+    ),
+    path(
+        "queue/<int:location_id>/follow-ups/assign/",
+        staff.assign_follow_ups,
+        name="assign-follow-ups",
     ),
     path(
         "queue/<int:location_id>/follow-ups/store/",

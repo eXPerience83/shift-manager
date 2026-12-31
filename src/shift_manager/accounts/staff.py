@@ -1,21 +1,41 @@
 """Allow store administrators to manage only the local agent grant."""
 
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import PermissionDenied
-from django.db import IntegrityError, transaction
-from django.http import Http404
+from django.db import IntegrityError, OperationalError, transaction
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
-from shift_manager.accounts.models import Factor, Location, LocationGrant, LocationGrantEvent, User
+from shift_manager.accounts.models import (
+    Factor,
+    Location,
+    LocationGrant,
+    LocationGrantEvent,
+    Organization,
+    User,
+)
 from shift_manager.accounts.permissions import locations_for
 from shift_manager.accounts.sessions import VERIFIED, session_time
+from shift_manager.queue import privacy_journal
 from shift_manager.queue.field_policy import effective_hidden_fields
+from shift_manager.queue.follow_up import unassigned_follow_up_ids
 from shift_manager.queue.models import FollowUpEvent, Interaction, VisitDetails
+from shift_manager.queue.service import eligible_agents
+
+
+def eligible_follow_up_grants(user, store):
+    return (
+        store.grants.filter(role=LocationGrant.Role.AGENT, user__in=eligible_agents(user, store))
+        .select_related("user")
+        .order_by("user__username")
+    )
 
 
 class AgentForm(UserCreationForm):
@@ -146,3 +166,77 @@ def revoke_agent(request, location_id, grant_id):
     )
     grant.delete()
     return redirect("manage-staff", location_id=location_id)
+
+
+def _selection(data):
+    numbers = data.getlist("tickets")
+    recipients = data.getlist("recipient")
+    if len(recipients) != 1 or not 1 <= len(numbers) <= 25:
+        raise Http404
+    values = [*numbers, *recipients]
+    if not all(
+        item.isascii() and item.isdigit() and len(item) <= 19 and 0 < int(item) < 2**63
+        for item in values
+    ):
+        raise Http404
+    selected = {int(number) for number in numbers}
+    if len(selected) != len(numbers):
+        raise Http404
+    return selected, int(recipients[0])
+
+
+@sensitive_post_parameters()
+@never_cache
+@require_POST
+@login_required
+def assign_follow_ups(request, location_id):
+    try:
+        return _assign_follow_ups(request, location_id)
+    except OperationalError as error:
+        if getattr(error.__cause__, "sqlstate", None) != "55P03":
+            raise
+        return HttpResponse(
+            _("The assignment has changed. Check the selected follow-ups."), status=409
+        )
+
+
+@transaction.atomic
+def _assign_follow_ups(request, location_id):
+    store = _admin_location(request, location_id, mutation=True)
+    numbers, grant_id = _selection(request.POST)
+    recipient = get_object_or_404(
+        eligible_follow_up_grants(request.user, store).select_for_update(
+            no_key=True, nowait=True, of=("self", "user")
+        ),
+        pk=grant_id,
+    )
+    organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
+    if "follow_up" in effective_hidden_fields(organization):
+        raise Http404
+    if not privacy_journal.current():
+        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+    tasks = unassigned_follow_up_ids(store, organization, timezone.now()).filter(
+        entry__number__in=numbers
+    )
+    entries = list(tasks.values_list("entry_id", flat=True))
+    if (
+        len(entries) != len(numbers)
+        or not eligible_follow_up_grants(request.user, store).filter(pk=grant_id).exists()
+    ):
+        return HttpResponse(
+            _("The assignment has changed. Check the selected follow-ups."), status=409
+        )
+    # The store lock serializes withdrawal, assignment, resolution and privacy writes.
+    # Check recent MFA again after waiting for the recipient and organization.
+    _admin_location(request, location_id, mutation=True)
+    VisitDetails.objects.filter(entry_id__in=entries).update(follow_up_grant=recipient)
+    FollowUpEvent.objects.bulk_create(
+        FollowUpEvent(
+            entry_id=entry_id,
+            actor=request.user,
+            subject=recipient.user,
+            action=FollowUpEvent.Action.ASSIGNED,
+        )
+        for entry_id in entries
+    )
+    return redirect("unassigned-follow-ups", location_id)

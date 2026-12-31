@@ -1,6 +1,6 @@
 {% extends "shell.html" %}
 {% load i18n tz %}
-{% block title %}{% translate "My completed interventions" %} · Shift Manager{% endblock %}
+{% block title %}{% if task_only %}{% translate "Pending follow-ups" %}{% else %}{% translate "My completed interventions" %}{% endif %} · Shift Manager{% endblock %}
 {% block content %}
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>
@@ -9,10 +9,12 @@
 </header>
 <section class="panel">
   <dl>
+    {% if not task_only %}
     <dt>{% translate "Started" %}</dt><dd>{{ intervention.started_at|timezone:store_timezone }}</dd>
     <dt>{% translate "Ended" %}</dt><dd>{{ intervention.ended_at|timezone:store_timezone }}</dd>
     {% if show_category and intervention.entry.category_label %}
       <dt>{% translate "Category" %}</dt><dd>{{ intervention.entry.get_category_display }}</dd>
+    {% endif %}
     {% endif %}
     {% for label, value in detail_values %}
       <dt>{{ label }}</dt><dd>{{ value|linebreaksbr }}</dd>

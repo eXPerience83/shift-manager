@@ -16,7 +16,7 @@ from test_visit_retention import saved_visit
 from shift_manager.accounts.models import Location, LocationGrant, User
 from shift_manager.accounts.recovery import RecoveryError, _follow_up_proofs, _reconcile_follow_ups
 from shift_manager.queue.follow_up import closure_expired_through, unassigned_follow_up_ids
-from shift_manager.queue.models import Interaction, VisitDetails
+from shift_manager.queue.models import FollowUpEvent, Interaction, VisitDetails
 from shift_manager.queue.retention import expires_on
 
 
@@ -98,6 +98,73 @@ def test_recovery_keeps_only_proven_pending_assignments(scenario):
     _reconcile_follow_ups({})
     first.details.refresh_from_db()
     assert first.details.follow_up and first.details.follow_up_grant_id is None
+
+
+@pytest.mark.django_db
+def test_reassigned_follow_up_is_operational_only(scenario):
+    store, _, actor, colleague = scenario
+    now = datetime.now(UTC)
+    entry, final = saved_follow_up(
+        store,
+        actor,
+        now,
+        follow_up=True,
+        next_contact=now.date(),
+        customer_name="Fictional pseudonym",
+        email="hidden@example.invalid",
+        carrier="name:Private carrier",
+    )
+    recipient = LocationGrant.objects.get(user=colleague, location=store)
+    VisitDetails.objects.filter(entry=entry).update(follow_up_grant=recipient)
+    client = sign_in(colleague)
+    original = sign_in(actor)
+    history = reverse("my-visits", args=[store.pk])
+    pending = history + "?pending=1"
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    detail = reverse("my-visit", args=[store.pk, final.pk])
+    task = reverse("my-follow-up", args=[store.pk, final.pk])
+    assert client.get(detail, secure=True).status_code == 404
+    assert original.get(task, secure=True).status_code == 404
+    assert original.post(detail, {"action": "resolve"}, secure=True).status_code == 404
+    assert task.encode() not in client.get(history, secure=True).content
+    assert task.encode() not in original.get(pending, secure=True).content
+    for route in (pending, agenda):
+        assert task.encode() in client.get(route, secure=True).content
+        assert task.encode() in client.post(route, {"customer": "delivery"}, secure=True).content
+        for term in ("pseudonym", "hidden@example.invalid"):
+            result = client.post(route, {"customer": term}, secure=True)
+            assert result.status_code == 200 and task.encode() not in result.content
+    page = client.get(task, secure=True)
+    assert page.status_code == 200
+    assert "Confirm synthetic delivery" in page.text and "+12025550123" in page.text
+    for private in ("Fictional pseudonym", "hidden@example.invalid", "Private carrier"):
+        assert private not in page.text
+    assert client.post(task, {"action": "resolve"}, secure=True).status_code == 302
+    assert client.get(task, secure=True).status_code == 404
+    assert FollowUpEvent.objects.get(entry=entry).actor == colleague
+    assert Interaction.objects.get(pk=final.pk).agent == actor
+    assert entry.created_by == actor
+
+
+@pytest.mark.django_db
+def test_task_projection_revokes_access_when_details_become_hidden(scenario):
+    store, _, actor, colleague = scenario
+    entry, final = saved_follow_up(store, actor, datetime.now(UTC), follow_up=True)
+    grant = LocationGrant.objects.get(user=colleague, location=store)
+    VisitDetails.objects.filter(entry=entry).update(follow_up_grant=grant)
+    client = sign_in(colleague)
+    task = reverse("my-follow-up", args=[store.pk, final.pk])
+    store.organization.hidden_visit_fields = ["phone"]
+    store.organization.save(update_fields=["hidden_visit_fields"])
+    page = client.get(task, secure=True)
+    assert page.status_code == 200
+    assert "Confirm synthetic delivery" not in page.text and "+12025550123" not in page.text
+    assert client.post(task, {"action": "reschedule"}, secure=True).status_code == 400
+    store.organization.hidden_visit_fields = ["follow_up"]
+    store.organization.save(update_fields=["hidden_visit_fields"])
+    assert client.get(task, secure=True).status_code == 404
+    assert client.post(task, {"action": "resolve"}, secure=True).status_code == 404
+    assert VisitDetails.objects.get(entry=entry).follow_up
 
 
 @pytest.mark.django_db
@@ -275,12 +342,12 @@ def test_personal_week_uses_store_calendar_and_links_only_owned_tasks(scenario, 
     days = response.context["days"]
     assert [day for day, _, _ in days] == [date(2028, 12, day) for day in range(25, 32)]
     assert [count for _, count, _ in days] == [0] * 6 + [1]
-    assert list(response.context["contacts"]) == [(ending.pk, ending.entry.number)]
+    assert list(response.context["contacts"]) == [(ending.pk, ending.entry.number, actor.pk)]
     next_week = client.get(response.context["next"], secure=True)
     assert next_week.context["days"][0][:2] == (date(2029, 1, 1), 1)
     assert next_week.context["days"][-1][0] == date(2029, 1, 7)
     monday = client.get(next_week.context["days"][0][2], secure=True)
-    assert list(monday.context["contacts"]) == [(following.pk, following.entry.number)]
+    assert list(monday.context["contacts"]) == [(following.pk, following.entry.number, actor.pk)]
     assert client.get(next_week.context["today"], secure=True).context["day"] == date(2028, 12, 31)
     assert client.get(url, {"day": "2028-02-29"}, secure=True).context["day"] == date(2028, 2, 29)
     assert client.get(url, {"day": "2029-02-29"}, secure=True).status_code == 404
@@ -329,7 +396,7 @@ def test_search_notes_only_in_authorized_visits_before_counts(scenario, monkeypa
         )
         if url == agenda:
             assert result.context["total"] == result.context["day_total"] == 1
-            assert list(result.context["contacts"]) == [(final.pk, final.entry.number)]
+            assert list(result.context["contacts"]) == [(final.pk, final.entry.number, actor.pk)]
         else:
             assert result.context["page"].paginator.count == 1
 
@@ -459,7 +526,7 @@ def test_personal_agenda_search_pages_use_post_and_keep_safe_day(scenario, monke
         in first.content
     )
     second = client.post(url, payload | {"page": 2}, secure=True)
-    assert list(second.context["contacts"]) == [(final.pk, final.entry.number)]
+    assert list(second.context["contacts"]) == [(final.pk, final.entry.number, actor.pk)]
     assert b'origin=agenda&amp;day=2028-02-29"' in second.content
     assert second.context["list_url"] == url
     assert client.post(url, {"customer": "missing"}, secure=True).context["day_total"] == 0
@@ -658,7 +725,7 @@ def test_incomplete_follow_ups_are_not_counted_but_can_be_resolved(scenario, mon
     assert client.get(queue, secure=True).context["reminder"]["total"] == 1
     assert detail.encode() not in client.get(pending, secure=True).content
     assert list(client.get(agenda, secure=True).context["contacts"]) == [
-        (valid_intervention.pk, valid.number)
+        (valid_intervention.pk, valid.number, actor.pk)
     ]
     assert sign_in(colleague).post(detail, {"action": "resolve"}, secure=True).status_code == 404
     assert b'name="next_contact"' not in client.get(detail, secure=True).content
