@@ -5,10 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from cryptography.fernet import Fernet
+from django.contrib.sessions.models import Session
 from django.db import connections
 from django.urls import reverse
 from test_visit_details import sign_in
 
+from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent, VisitDetails
 
@@ -155,6 +157,38 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings, monkeypa
         assert after.context["timings"]["count"] == 0
     else:
         assert after.status_code == 403
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("change", ["factor", "login", "grants", "policy"])
+def test_report_checks_persisted_authorization_at_delivery(settings, monkeypatch, change):
+    from shift_manager.queue import reports
+
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    actor = User.objects.create_user(username="synthetic-commercial")
+    grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    client = sign_in(actor)
+    original = reports.render
+
+    def change_after_render(*args, **kwargs):
+        response = original(*args, **kwargs)
+        if change == "factor":
+            enroll(actor)
+        elif change == "login":
+            Session.objects.filter(session_key=client.session.session_key).delete()
+        elif change == "grants":
+            grant.delete()
+            LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+        else:
+            Organization.objects.filter(pk=organization.pk).update(hidden_visit_fields=["notes"])
+        return response
+
+    monkeypatch.setattr(reports, "render", change_after_render)
+    response = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert response.status_code == 403
+    assert b"Synthetic North" not in response.content
 
 
 @pytest.mark.django_db(transaction=True)
