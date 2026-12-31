@@ -1324,3 +1324,18 @@ msgstr "Selecciona una fecha antes de indicar la hora."
 
 msgid "Territory"
 msgstr "Territorio"
+
+msgid "Territories"
+msgstr "Territorios"
+
+msgid "No territory"
+msgstr "Sin territorio"
+
+msgid "Add territory"
+msgstr "Añadir territorio"
+
+msgid "Save territory"
+msgstr "Guardar territorio"
+
+msgid "Coordinators"
+msgstr "Coordinadores"
