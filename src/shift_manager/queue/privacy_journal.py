@@ -101,6 +101,10 @@ def _add_task_identity(db):
         "CHECK ((kind = 'visit' AND location IS NULL) OR "
         "(kind = 'task' AND typeof(location) = 'integer' AND location > 0))"
     )
+    db.execute(
+        "ALTER TABLE privacy_operations ADD COLUMN expired INTEGER NOT NULL DEFAULT 0 "
+        "CHECK (expired = 0 OR (expired = 1 AND kind = 'task' AND action = 'erase'))"
+    )
     db.execute("PRAGMA user_version=2")
 
 
@@ -214,7 +218,7 @@ def append(db, organization_id, entries, action, *, fields=None):
     return _append(db, references, action, fields, kind="visit", location=None)
 
 
-def append_tasks(db, organization_id, tasks, action, *, fields=None):
+def append_tasks(db, organization_id, tasks, action, *, fields=None, expired=False):
     locations = {task.location_id for task in tasks}
     if len(locations) != 1 or any(
         task.location.organization_id != organization_id for task in tasks
@@ -222,10 +226,10 @@ def append_tasks(db, organization_id, tasks, action, *, fields=None):
         raise JournalError("Tasks must belong to a single store in the organization.")
     location = locations.pop()
     references = [(organization_id, task.pk, task.created_at.isoformat()) for task in tasks]
-    return _append(db, references, action, fields, kind="task", location=location)
+    return _append(db, references, action, fields, kind="task", location=location, expired=expired)
 
 
-def _append(db, references, action, fields, *, kind, location):
+def _append(db, references, action, fields, *, kind, location, expired=False):
     with db:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version != 2:
@@ -238,9 +242,9 @@ def _append(db, references, action, fields, *, kind, location):
             value = json.dumps([reference, fields], separators=(",", ":")).encode()
             payload = _cipher(db, bind=True).encrypt(value)
         db.executemany(
-            "INSERT INTO privacy_operations (organization, entry, arrived_at, action, payload, kind, location) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [(*reference, action, payload, kind, location) for reference in references],
+            "INSERT INTO privacy_operations (organization, entry, arrived_at, action, payload, kind, location, expired) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [(*reference, action, payload, kind, location, expired) for reference in references],
         )
         if action == "erase":
             db.executemany(
