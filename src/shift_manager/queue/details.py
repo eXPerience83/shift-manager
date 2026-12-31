@@ -43,6 +43,7 @@ from shift_manager.queue.models import (
     VISIT_NOTES_MAX_LENGTH,
     VISIT_PERSONAL_FIELDS,
     Carrier,
+    FollowUpEvent,
     Interaction,
     ServiceCategory,
     VisitDetails,
@@ -428,6 +429,10 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
             visit = active.entry
             if any(value for name, value in form.cleaned_data.items() if name != "category"):
                 form.instance.entry = visit
+                if form.instance.follow_up:
+                    form.instance.follow_up_grant = LocationGrant.objects.get(
+                        location=store, user=request.user, role=LocationGrant.Role.AGENT
+                    )
                 form.save()
             if browser_finish:
                 return HttpResponse(status=204, headers={"X-Visit-Completion": "finished"})
@@ -506,7 +511,10 @@ def _my_visits(request, location_id, interaction_id):
         }
         if pending:
             interventions = pending_interventions(
-                interventions, store, organization, now
+                interventions.filter(entry__details__follow_up_grant__user=request.user),
+                store,
+                organization,
+                now,
             ).select_related("entry__details")
             if period in date_filters:
                 interventions = interventions.filter(**date_filters[period])
@@ -558,8 +566,9 @@ def _my_visits(request, location_id, interaction_id):
     details = None
     selected_query = interventions.filter(pk=selected.pk)
     visible = ordinary_interventions(selected_query, store, organization, now)
-    resolvable = resolvable_interventions(selected_query, store, organization, now)
-    eligible = pending_interventions(selected_query, store, organization, now)
+    assigned = selected_query.filter(entry__details__follow_up_grant__user=request.user)
+    resolvable = resolvable_interventions(assigned, store, organization, now)
+    eligible = pending_interventions(assigned, store, organization, now)
     if (resolvable if writing else visible).exists():
         records = VisitDetails.objects.filter(entry_id=selected.entry_id)
         if writing:
@@ -581,6 +590,13 @@ def _my_visits(request, location_id, interaction_id):
             updates = {}
             if action == "resolve":
                 updates["follow_up"] = False
+                updates["follow_up_grant"] = None
+                FollowUpEvent.objects.create(
+                    entry_id=selected.entry_id,
+                    actor=request.user,
+                    subject=request.user,
+                    action=FollowUpEvent.Action.RESOLVED,
+                )
                 if "next_contact" not in hidden:
                     updates["next_contact"] = None
             elif action == "reschedule" and "next_contact" in follow_up_form.fields:

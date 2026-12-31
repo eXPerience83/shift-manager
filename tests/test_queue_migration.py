@@ -4,6 +4,7 @@ from datetime import timedelta
 
 import pytest
 from django.db import connection
+from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
@@ -290,9 +291,10 @@ def test_creation_upgrade_preserves_legacy_tickets_and_blocks_loss_of_operations
         created.refresh_from_db()
         assert created.creation_request == "enqueue:1"
     finally:
+        # A refused downgrade may already have removed later relations.
+        MigrationExecutor(connection).migrate(leaf_targets)
         if created is not None:
             created.delete()
-        MigrationExecutor(connection).migrate(leaf_targets)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -349,9 +351,213 @@ def test_carrier_snapshot_upgrade_keeps_legacy_details_and_blocks_loss():
         created.save(update_fields=["carrier"])
         with pytest.raises(RuntimeError, match="carrier snapshots"):
             MigrationExecutor(connection).migrate([previous])
-        created.refresh_from_db()
+        created.refresh_from_db(fields=["carrier"])
         assert created.carrier == "unknown"
     finally:
+        MigrationExecutor(connection).migrate(leaf_targets)
         if created is not None:
             created.delete()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("previous_recovery", [False, True])
+def test_follow_up_assignment_upgrade_preserves_history_and_guards_pending_downgrade(
+    previous_recovery,
+):
+    previous = ("queue", "0013_visit_carrier")
+    latest = ("queue", "0014_follow_up_assignment")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    old_targets = [previous, *(target for target in leaf_targets if target[0] != "queue")]
+    details = None
+    try:
+        executor.migrate(old_targets)
+        apps = executor.loader.project_state(old_targets).apps
+        org = apps.get_model("accounts", "Organization").objects.create(name="Synthetic")
+        locations = apps.get_model("accounts", "Location")
+        store = locations.objects.create(organization=org, name="North")
+        other = locations.objects.create(organization=org, name="South")
+        users = apps.get_model("accounts", "User")
+        grants = apps.get_model("accounts", "LocationGrant")
+        grant_events = apps.get_model("accounts", "LocationGrantEvent")
+        entries = apps.get_model("queue", "QueueEntry")
+        interactions = apps.get_model("queue", "Interaction")
+        details = apps.get_model("queue", "VisitDetails")
+        closed = timezone.now() - timedelta(days=2)
+        if previous_recovery:
+            receipts = apps.get_model("accounts", "RecoveryCheckpoint")
+            receipts.objects.create(pk=1, recovery_id="a" * 32, reference_digest="b" * 64)
+            receipts.objects.filter(pk=1).update(completed_at=closed)
+        expected = {}
+        history = {}
+        for number, scenario in enumerate(
+            [
+                "eligible",
+                "after_recovery",
+                "transfer_across_recovery",
+                "absent",
+                "other_store",
+                "revoked_reissued",
+                "inactive_user",
+                "active_interaction",
+                "multiple_finals",
+                "no_interaction",
+                "no_follow_up",
+            ],
+            start=1,
+        ):
+            agent = users.objects.create(username=f"synthetic-follow-up-{scenario}")
+            if scenario == "inactive_user":
+                agent.is_active = False
+                agent.save(update_fields=["is_active"])
+            grant = None
+            if scenario != "absent":
+                grant = grants.objects.create(
+                    user=agent, location=other if scenario == "other_store" else store, role="agent"
+                )
+            entry = entries.objects.create(location=store, number=number, created_by=agent)
+            detail = details.objects.create(
+                entry=entry,
+                follow_up=scenario != "no_follow_up",
+                next_contact=closed.date(),
+                notes=f"Synthetic {scenario}",
+                carrier="other",
+            )
+            after_recovery = scenario in {"after_recovery", "transfer_across_recovery"}
+            eligible = after_recovery or (scenario == "eligible" and not previous_recovery)
+            expected[detail.pk] = grant.pk if eligible else None
+            history[detail.pk] = (
+                entry.pk,
+                agent.pk,
+                detail.follow_up,
+                detail.next_contact,
+                detail.notes,
+                detail.carrier,
+            )
+            if scenario != "no_interaction":
+                ended = closed + timedelta(days=1) if after_recovery else closed
+                if scenario == "transfer_across_recovery":
+                    sender = users.objects.create(username="synthetic-transfer-sender")
+                    interactions.objects.create(
+                        entry=entry,
+                        agent=sender,
+                        started_at=closed - timedelta(hours=1),
+                        ended_at=closed,
+                        transferred=True,
+                    )
+                interactions.objects.create(
+                    entry=entry, agent=agent, started_at=closed, ended_at=ended
+                )
+            if scenario == "active_interaction":
+                interactions.objects.create(entry=entry, agent=agent, started_at=closed)
+            if scenario == "multiple_finals":
+                interactions.objects.create(
+                    entry=entry, agent=agent, started_at=closed, ended_at=closed
+                )
+            if scenario == "revoked_reissued":
+                event = grant_events.objects.create(
+                    location=store, actor=agent, subject=agent, role="agent", action="revoked"
+                )
+                grant_events.objects.filter(pk=event.pk).update(at=closed + timedelta(hours=1))
+                grant_events.objects.create(
+                    location=store, actor=agent, subject=agent, role="agent", action="assigned"
+                )
+        original_interactions = list(
+            interactions.objects.order_by("pk").values_list(
+                "pk", "entry_id", "agent_id", "started_at", "ended_at", "transferred", "origin"
+            )
+        )
+
+        MigrationExecutor(connection).migrate([latest])
+        new_apps = MigrationExecutor(connection).loader.project_state([latest]).apps
+        new_details = new_apps.get_model("queue", "VisitDetails")
+        assert dict(new_details.objects.values_list("pk", "follow_up_grant_id")) == expected
+        for detail in new_details.objects.select_related("entry"):
+            assert detail.follow_up_unverified == (
+                previous_recovery
+                and detail.notes
+                not in {
+                    "Synthetic after_recovery",
+                    "Synthetic transfer_across_recovery",
+                    "Synthetic no_interaction",
+                }
+            )
+            assert (
+                detail.entry_id,
+                detail.entry.created_by_id,
+                detail.follow_up,
+                detail.next_contact,
+                detail.notes,
+                detail.carrier,
+            ) == history[detail.pk]
+        assert (
+            list(
+                new_apps.get_model("queue", "Interaction")
+                .objects.order_by("pk")
+                .values_list(
+                    "pk", "entry_id", "agent_id", "started_at", "ended_at", "transferred", "origin"
+                )
+            )
+            == original_interactions
+        )
+        with pytest.raises(IrreversibleError):
+            MigrationExecutor(connection).migrate([previous])
+        assert dict(new_details.objects.values_list("pk", "follow_up_grant_id")) == expected
+
+        new_details.objects.update(follow_up=False, follow_up_grant=None)
+        if previous_recovery:
+            with pytest.raises(IrreversibleError):
+                MigrationExecutor(connection).migrate(old_targets)
+        else:
+            MigrationExecutor(connection).migrate(old_targets)
+        assert details.objects.count() == len(expected)
+    finally:
+        if details is not None:
+            # Keep the synthetic rows from preventing restoration after a failed assertion.
+            details.objects.update(follow_up=False)
+        MigrationExecutor(connection).migrate(leaf_targets)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_follow_up_assignment_downgrade_blocks_event_history():
+    previous = ("queue", "0013_visit_carrier")
+    latest = ("queue", "0014_follow_up_assignment")
+    executor = MigrationExecutor(connection)
+    leaf_targets = executor.loader.graph.leaf_nodes()
+    old_targets = [previous, *(target for target in leaf_targets if target[0] != "queue")]
+    events = None
+    event_id = None
+    try:
+        executor.migrate(old_targets)
+        apps = executor.loader.project_state(old_targets).apps
+        org = apps.get_model("accounts", "Organization").objects.create(name="Synthetic")
+        store = apps.get_model("accounts", "Location").objects.create(
+            organization=org, name="North"
+        )
+        actor = apps.get_model("accounts", "User").objects.create(username="synthetic-event")
+        entry = apps.get_model("queue", "QueueEntry").objects.create(
+            location=store, number=1, created_by=actor
+        )
+        MigrationExecutor(connection).migrate([latest])
+        new_apps = MigrationExecutor(connection).loader.project_state([latest]).apps
+        events = new_apps.get_model("queue", "FollowUpEvent")
+        event = events.objects.create(
+            entry_id=entry.pk, actor_id=actor.pk, subject_id=actor.pk, action="resolved"
+        )
+        event_id = event.pk
+        with pytest.raises(IrreversibleError):
+            MigrationExecutor(connection).migrate([previous])
+        assert events.objects.filter(
+            pk=event_id,
+            entry_id=entry.pk,
+            actor_id=actor.pk,
+            subject_id=actor.pk,
+            action="resolved",
+        ).exists()
+        events.objects.filter(pk=event_id).delete()
+        event_id = None
+        MigrationExecutor(connection).migrate(old_targets)
+    finally:
+        if events is not None and event_id is not None:
+            events.objects.filter(pk=event_id).delete()
         MigrationExecutor(connection).migrate(leaf_targets)

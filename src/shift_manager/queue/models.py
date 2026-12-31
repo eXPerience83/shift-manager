@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.utils.translation import gettext, gettext_noop
 from django.utils.translation import gettext_lazy as _
 
-from shift_manager.accounts.models import Location, Organization
+from shift_manager.accounts.models import Location, LocationGrant, Organization
 
 BUILT_IN_CATEGORY_NAMES = {
     "general": gettext_noop("General enquiry"),
@@ -223,6 +223,11 @@ class VisitDetails(models.Model):
     email = models.EmailField(blank=True)
     notes = models.TextField(max_length=VISIT_NOTES_MAX_LENGTH, blank=True)
     follow_up = models.BooleanField(default=False)
+    # A recovered task without proof needs a deliberate assignment, even after correction.
+    follow_up_unverified = models.BooleanField(default=False, editable=False)
+    follow_up_grant = models.ForeignKey(
+        LocationGrant, on_delete=models.SET_NULL, null=True, editable=False, related_name="+"
+    )
     next_contact = models.DateField(null=True, blank=True)
 
     class Meta:
@@ -246,6 +251,24 @@ class VisitDetails(models.Model):
 
     def carrier_label(self):
         return dict(CARRIER_OPTIONS).get(self.carrier, self.carrier.removeprefix("name:"))
+
+
+class FollowUpEvent(models.Model):
+    class Action(models.TextChoices):
+        ASSIGNED = "assigned", "Assigned"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+        RESOLVED = "resolved", "Resolved"
+
+    entry = models.ForeignKey(QueueEntry, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    subject = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    action = models.CharField(max_length=9, choices=Action.choices)
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Follow-up {self.action} for entry {self.entry_id}"
 
 
 class VisitPrivacyAudit(models.Model):

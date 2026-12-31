@@ -12,7 +12,7 @@ from django.db.models import Exists, OuterRef, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
-from shift_manager.accounts.models import Location, Organization
+from shift_manager.accounts.models import Location, LocationGrant, LocationGrantEvent, Organization
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.identifiers import normalize_document, normalize_phone
 from shift_manager.queue.models import (
@@ -76,12 +76,43 @@ def _require_checkpoint(db):
     return checkpoint
 
 
+def _original_grant(entry_id):
+    # A rectification may reinstate the flag but cannot reinstate a withdrawn grant.
+    final = Interaction.objects.filter(entry_id=entry_id, transferred=False)
+    visits = list(final.select_related("entry")[:2])
+    if len(visits) != 1:
+        return None
+    visit = visits[0]
+    if visit.ended_at is None:
+        return None
+    scope = {"location_id": visit.entry.location_id, "role": LocationGrant.Role.AGENT}
+    if LocationGrantEvent.objects.filter(
+        **scope, subject_id=visit.agent_id, at__gte=visit.ended_at
+    ).exists():
+        return None
+    return LocationGrant.objects.filter(
+        **scope, user_id=visit.agent_id, user__is_active=True
+    ).first()
+
+
 def _update_details(records, action, fields=None):
     if action == "erase":
         count, _ = records.delete()
         return count
     if action == "rectify":
-        return records.exclude(privacy=Privacy.BLOCKED).update(**fields)
+        records = records.exclude(privacy=Privacy.BLOCKED)
+        if "follow_up" in fields:
+            current = records.values_list("entry_id", "follow_up_unverified").first()
+            if current is None:
+                return 0
+            entry_id, unverified = current
+            fields = {
+                **fields,
+                "follow_up_grant": (
+                    _original_grant(entry_id) if fields["follow_up"] and not unverified else None
+                ),
+            }
+        return records.update(**fields)
     if action == "release":
         return records.filter(privacy=Privacy.RESTRICTED).update(privacy=Privacy.ORDINARY)
     state = HELD_STATES[action]

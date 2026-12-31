@@ -79,13 +79,14 @@ def test_reassignment_requires_platform_mfa_and_refuses_pending_work(assignments
     assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 409
     visit.ended_at = timezone.now()
     visit.save(update_fields=["ended_at"])
-    details = VisitDetails.objects.create(entry=ticket, follow_up=True)
+    details = VisitDetails.objects.create(entry=ticket, follow_up=True, follow_up_grant=grant)
     assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 409
-    details.follow_up = False
-    details.save(update_fields=["follow_up"])
+    details.follow_up_grant = None
+    details.save(update_fields=["follow_up_grant"])
     assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 302
     assert operator.post(url, {"destination": target.pk}, secure=True).status_code == 404
     assert VisitDetails.objects.get(entry=ticket).pk == details.pk
+    assert VisitDetails.objects.get(entry=ticket).follow_up
     assert Interaction.objects.get(entry=ticket).agent_id == grant.user_id
 
 
@@ -262,7 +263,9 @@ def test_move_uses_live_retention_and_preserves_held_pending_work(assignments, m
     ticket = QueueEntry.objects.create(location=source, number=1, created_by=grant.user)
     Interaction.objects.create(entry=ticket, agent=grant.user, started_at=old, ended_at=old)
     privacy = VisitDetails.Privacy.RESTRICTED if policy == "held" else VisitDetails.Privacy.ORDINARY
-    VisitDetails.objects.create(entry=ticket, follow_up=True, privacy=privacy)
+    VisitDetails.objects.create(
+        entry=ticket, follow_up=True, follow_up_grant=grant, privacy=privacy
+    )
     if policy == "changed":
         move = reassignment._move
 

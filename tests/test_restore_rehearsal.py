@@ -196,6 +196,17 @@ def prepare():
         )
         state["store"], state["other"] = store.pk, other.pk
         state["visits"] = [closed_visit(store, user("current"), i) for i in range(1, 5)]
+        state["tasks"] = {}
+        for number, label in enumerate(("current", "revoked", "factor"), start=5):
+            agent = user(label)
+            entry_id = closed_visit(store, agent, number)
+            grant = LocationGrant.objects.get(
+                user=agent, location=store, role=LocationGrant.Role.AGENT
+            )
+            VisitDetails.objects.filter(entry_id=entry_id).update(
+                follow_up=True, follow_up_grant=grant, phone="+12025550123", notes="Synthetic task"
+            )
+            state["tasks"][label] = entry_id
         carrier = Carrier.objects.create(organization=organization, name="Synthetic network")
         VisitDetails.objects.filter(entry_id__in=state["visits"]).update(
             carrier=f"name:{carrier.name}"
@@ -248,6 +259,11 @@ def advance(state):
             agent_idle_minutes=45, agent_absolute_minutes=900
         )
         LocationGrant.objects.filter(user=user("revoked")).delete()
+        # A reissued grant with the same role and location cannot revive the old assignment.
+        LocationGrant.objects.filter(user=user("factor")).delete()
+        LocationGrant.objects.create(
+            user=user("factor"), location=store, role=LocationGrant.Role.AGENT
+        )
         LocationGrant.objects.create(
             user=user("current"), location=other, role=LocationGrant.Role.COORDINATOR
         )
@@ -470,6 +486,30 @@ def verify_restore(state):
             assert RecoveryCheckpoint.objects.get(pk=1).recovery_id == state["baseline"]
             assert request(client, "ready").status_code == 503
             transaction.set_rollback(True)
+        with transaction.atomic():
+            # A matching live proof still blocks this proposed move without an active visit.
+            rejected = require_error(
+                "recover_access",
+                "apply",
+                input=moved_path,
+                expected_sha256=sha256(moved_data).hexdigest(),
+                isolated=True,
+            )
+            assert "unresolved work for a commercial reassignment" in rejected
+            transaction.set_rollback(True)
+        with transaction.atomic():
+            # The older backup alone must not block a verified move after release.
+            moved["pending_follow_ups"] = []
+            moved_data = json.dumps(moved).encode()
+            moved_path.write_bytes(moved_data)
+            apply_reference(moved_path, sha256(moved_data).hexdigest())
+            assigned = LocationGrant.objects.get(user_id=current_id, role=LocationGrant.Role.AGENT)
+            assert assigned.location_id == state["other"]
+            previous = VisitDetails.objects.get(entry_id=state["tasks"]["current"])
+            assert previous.entry.location_id == state["store"]
+            assert previous.follow_up and previous.follow_up_unverified
+            assert previous.follow_up_grant_id is None
+            transaction.set_rollback(True)
         moved_path.unlink()
         # Exercise a physically incompatible schema after reconciliation has started.
         with transaction.atomic():
@@ -646,7 +686,20 @@ def verify_restore(state):
             user("current"), store.pk, category=creation["category"], operation_id=operation_id
         )
         assert replay == waiting
-        assert QueueEntry.objects.filter(location=store).count() == len(state["visits"]) + 1
+        assert QueueEntry.objects.filter(location=store).count() == (
+            len(state["visits"]) + len(state["tasks"]) + 1
+        )
+        for label, entry_id in state["tasks"].items():
+            task = VisitDetails.objects.select_related("follow_up_grant").get(entry_id=entry_id)
+            assert task.follow_up and task.entry.location_id == store.pk
+            assert task.entry.interactions.get().agent_id == user(label).pk
+            if label == "current":
+                assert task.follow_up_grant.user_id == user(label).pk
+            else:
+                assert task.follow_up_grant_id is None
+                assert task.follow_up_unverified
+        assert LocationGrant.objects.filter(user=user("factor"), location=store).exists()
+        print("Verified pending work after unchanged, withdrawn and reissued assignments.")
         snapshot = request(client, "queue-snapshot", store.pk)
         assert (
             snapshot.status_code == 200 and b"<strong data-waiting>1</strong>" in snapshot.content

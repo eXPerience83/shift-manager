@@ -127,8 +127,11 @@ def has_unresolved_assignment_work(user_id, store):
     visits = Interaction.objects.filter(agent_id=user_id)
     if visits.filter(ended_at__isnull=True).exists():
         return True
-    follow_ups = visits.filter(
+    follow_ups = Interaction.objects.filter(
         entry__location=store,
+        entry__details__follow_up_grant__location=store,
+        entry__details__follow_up_grant__role=Role.AGENT,
+        entry__details__follow_up_grant__user_id=user_id,
         ended_at__isnull=False,
         transferred=False,
         entry__details__follow_up=True,
@@ -177,20 +180,23 @@ def _store_follow_ups(interventions, store, organization, now):
 def _active_agent_grant(store):
     return Exists(
         LocationGrant.objects.filter(
-            location=store, user_id=OuterRef("agent_id"), role=Role.AGENT, user__is_active=True
+            pk=OuterRef("entry__details__follow_up_grant_id"),
+            location=store,
+            role=Role.AGENT,
+            user__is_active=True,
         )
     )
 
 
 def resolvable_interventions(interventions, store, organization, now):
-    """Allow an authorized final agent to resolve even an incomplete old task."""
+    """Allow an authorized assignee to resolve even an incomplete old task."""
     return _store_follow_ups(interventions, store, organization, now).filter(
         _active_agent_grant(store)
     )
 
 
 def unassigned_follow_up_ids(store, organization, now):
-    """Identify pending work without a live originating grant inside an authorized store."""
+    """Identify pending work without a live assignment inside an authorized store."""
     tasks = _store_follow_ups(Interaction.objects.all(), store, organization, now)
     return tasks.filter(~_active_agent_grant(store)).values_list("pk", flat=True)
 
@@ -216,7 +222,10 @@ def reminder(request, location_id):
     now = timezone.now()
     today = now.astimezone(ZoneInfo(store.timezone_name)).date()
     pending = pending_interventions(
-        Interaction.objects.filter(agent=request.user), store, organization, now
+        Interaction.objects.filter(entry__details__follow_up_grant__user=request.user),
+        store,
+        organization,
+        now,
     )
     metrics = {"total": Count("pk")}
     show_dates = "next_contact" not in hidden
