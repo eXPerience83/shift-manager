@@ -26,7 +26,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST, require_safe
 
-from shift_manager.accounts.models import LocationGrant, Organization, Territory
+from shift_manager.accounts.models import LocationGrant, Organization, Territory, TerritoryEvent
 from shift_manager.accounts.permissions import grants_for, locations_for
 from shift_manager.queue.models import Interaction, QueueEntry
 from shift_manager.queue.report_access import (
@@ -50,7 +50,36 @@ def _local_date(timestamp, zone):
     )
 
 
-def _location_summary(locations, start, end, now, *, derived=False):
+def _historical_closures(locations, start, end):
+    """Classify already-authorized closures by event time, including unknown history."""
+    scope = locations.filter(pk=OuterRef("entry__location_id"))
+    moves = TerritoryEvent.objects.filter(
+        organization_id=OuterRef("entry__location__organization_id"),
+        location_id=OuterRef("entry__location_id"),
+        action=TerritoryEvent.Action.MOVE,
+        at__lte=OuterRef("ended_at"),
+    ).order_by("-at", "-pk")
+    return (
+        Interaction.objects.filter(transferred=False)
+        .alias(
+            local_end=_local_date(F("ended_at"), F("entry__location__timezone_name")),
+            authorized=Exists(
+                scope.filter(Q(direct_location=F("pk")) | Q(visible_since__lt=OuterRef("ended_at")))
+            ),
+        )
+        .filter(authorized=True, local_end__range=(start, end))
+        .annotate(
+            known=Exists(moves),
+            territory=Subquery(moves.values("territory_id")[:1]),
+            territory_name=Subquery(moves.values("territory__name")[:1]),
+        )
+        .values("entry__location_id", "known", "territory", "territory_name")
+        .annotate(closed=Count("pk"))
+        .order_by("entry__location_id", "territory_name", "territory")
+    )
+
+
+def _location_summary(locations, start, end, now, *, derived=False, include_closed=True):
     """Return aggregate rows for a pre-authorized, single-organization queryset.
 
     This calculation does not establish authorization or validate report access.
@@ -98,15 +127,14 @@ def _location_summary(locations, start, end, now, *, derived=False):
         waiting = waiting.filter(location_id=OuterRef("direct_location"))
         active = active.filter(entry__location_id=OuterRef("direct_location"))
     fields = ("pk", "name", "direct") if derived else ("pk", "name")
-    return (
+    rows = (
         locations.order_by()
         .values(*fields)
-        .annotate(
-            waiting=Coalesce(Subquery(waiting), 0),
-            active=Coalesce(Subquery(active), 0),
-            closed=Coalesce(Subquery(closed), 0),
-        )
+        .annotate(waiting=Coalesce(Subquery(waiting), 0), active=Coalesce(Subquery(active), 0))
     )
+    if include_closed:
+        return rows.annotate(closed=Coalesce(Subquery(closed), 0))
+    return rows
 
 
 @transaction.atomic
@@ -237,8 +265,17 @@ def territory_coordination(request, organization_id):
                 direct=Value(False),
             )
         rows = list(
-            _location_summary(locations, start, end, now, derived=True).order_by("name", "pk")
+            _location_summary(
+                locations, start, end, now, derived=True, include_closed=False
+            ).order_by("name", "pk")
         )
+        by_store = {row["pk"]: row for row in rows}
+        for row in rows:
+            row.update(closed=0, history=[])
+        for group in _historical_closures(locations, start, end):
+            row = by_store[group["entry__location_id"]]
+            row["history"].append(group)
+            row["closed"] += group["closed"]
         context.update(
             day=start, end_day=end, rows=rows, closed_total=sum(row["closed"] for row in rows)
         )

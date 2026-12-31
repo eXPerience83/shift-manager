@@ -1351,3 +1351,6 @@ msgstr "Se cierran las sesiones y se retiran los dispositivos de confianza. La v
 
 msgid "Save sign-in policy"
 msgstr "Guardar política de acceso"
+
+msgid "Unknown territory"
+msgstr "Territorio desconocido"

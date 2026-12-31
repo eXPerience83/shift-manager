@@ -34,6 +34,14 @@
             {% endif %}
             <div><dt>{% translate "Completed visits" %}</dt><dd>{{ row.closed }}</dd></div>
           </dl>
+          {% if row.history %}
+            <dl>
+              {% for group in row.history %}
+                <dt>{% if not group.known %}{% translate "Unknown territory" %}{% elif not group.territory %}{% translate "No territory" %}{% else %}{{ group.territory_name }}{% endif %}</dt>
+                <dd>{{ group.closed }}</dd>
+              {% endfor %}
+            </dl>
+          {% endif %}
           {% if not organization or row.direct %}
           <div class="actions">
             <a class="button" href="{% url 'location-queue' row.pk %}" aria-label="{% translate 'Open queue' %} · {{ row.name }}">{% translate "Open queue" %}</a>
