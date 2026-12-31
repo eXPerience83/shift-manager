@@ -565,6 +565,7 @@ main {
   border-top: 1px solid var(--line);
 }
 .staff-roster li {
+  padding-block: 0.5rem;
   flex-wrap: wrap;
   gap: 0.5rem;
 }

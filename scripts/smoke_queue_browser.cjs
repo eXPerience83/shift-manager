@@ -1121,11 +1121,17 @@ async function verifyAdminAcceptance(browser, origin) {
           const name = link.previousElementSibling;
           const left = name.getBoundingClientRect();
           const right = link.getBoundingClientRect();
+          const row = link.closest("li").getBoundingClientRect();
+          const style = getComputedStyle(link);
+          const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
           return (
             link === document.activeElement &&
             link.matches(":focus-visible") &&
             name.scrollWidth <= name.clientWidth &&
-            (left.right <= right.left || left.bottom <= right.top) &&
+            style.outlineStyle !== "none" &&
+            (left.right < right.left - outline || left.bottom < right.top - outline) &&
+            row.top < right.top - outline &&
+            row.bottom > right.bottom + outline &&
             right.height >= 44
           );
         }),
