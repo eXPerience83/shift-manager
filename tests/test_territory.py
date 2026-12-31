@@ -12,6 +12,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.http import Http404
 from django.test import Client, RequestFactory
 from django.urls import reverse
+from django.utils import timezone
 from test_platform_admin import sign_in as verified_client
 
 from shift_manager.accounts.factors import enroll
@@ -19,6 +20,7 @@ from shift_manager.accounts.models import (
     Location,
     LocationGrant,
     Organization,
+    ReportProof,
     Territory,
     TerritoryEvent,
     TerritoryGrant,
@@ -207,9 +209,18 @@ def test_territory_changes_keep_direct_scope_and_invalidate_affected_subjects(sc
     enroll(user)
     user.refresh_from_db()
     device, _ = new_device(user, user.factor.generation)
+    ReportProof.objects.create(
+        user=user,
+        organization=organization,
+        session_digest="a" * 64,
+        scope_digest="b" * 64,
+        issued_at=timezone.now(),
+        expires_at=timezone.now(),
+    )
     enroll(other)
     change_territory_grant(request, organization.pk, first.pk, user.pk, 0, grant=True)
     assert not type(device).objects.filter(pk=device.pk).exists()
+    assert not ReportProof.objects.filter(user=user).exists()
     change_territory_grant(request, organization.pk, second.pk, other.pk, 0, grant=True)
     assign_location(request, organization.pk, store.pk, first.pk, 0)
     assign_location(request, organization.pk, store.pk, second.pk, 1)
