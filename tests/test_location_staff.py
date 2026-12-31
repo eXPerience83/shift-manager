@@ -397,8 +397,16 @@ def test_assign_individual_and_batch_with_private_inbox_and_audit(assignment_cas
 
 
 @pytest.mark.django_db(transaction=True)
-def test_withdrawal_and_assignment_serialize_on_the_original_store(assignment_case):
+@pytest.mark.parametrize("operation", ["assign", "resolve"])
+def test_withdrawal_serializes_with_follow_up_changes(assignment_case, operation):
     client, _, store, entries, grant = assignment_case
+    path = reverse("assign-follow-ups", args=[store.pk])
+    data = {"tickets": [1, 2], "recipient": grant.pk}
+    if operation == "resolve":
+        assert client.post(path, data, secure=True).status_code == 302
+        client = sign_in(grant.user)
+        path = reverse("my-follow-up", args=[store.pk, entries[0].interactions.get().pk])
+        data = {"action": "resolve"}
     manager = User.objects.create_user(username="synthetic-second-manager")
     LocationGrant.objects.create(
         location=store, user=manager, role=LocationGrant.Role.LOCATION_ADMIN
@@ -414,25 +422,24 @@ def test_withdrawal_and_assignment_serialize_on_the_original_store(assignment_ca
             connections.close_all()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        assign = pool.submit(
-            send,
-            client,
-            reverse("assign-follow-ups", args=[store.pk]),
-            {"tickets": [1, 2], "recipient": grant.pk},
-        )
+        change = pool.submit(send, client, path, data)
         revoke = pool.submit(send, second, reverse("revoke-agent", args=[store.pk, grant.pk]), {})
-        result = assign.result()
-        assert result in (302, 404)
+        result = change.result()
+        assert result in ((302, 404) if operation == "assign" else (302, 403))
         assert revoke.result() == 302
     assert not LocationGrant.objects.filter(pk=grant.pk).exists()
-    assert (
-        VisitDetails.objects.filter(
-            entry__in=entries, follow_up=True, follow_up_grant__isnull=True
-        ).count()
-        == 3
-    )
+    details = VisitDetails.objects.filter(entry__in=entries)
+    assert not details.filter(follow_up_grant__isnull=False).exists()
     actions = list(FollowUpEvent.objects.order_by("pk").values_list("action", flat=True))
-    assert actions == (["assigned", "assigned", "withdrawn", "withdrawn"] if result == 302 else [])
+    if operation == "resolve" and result == 302:
+        assert not details.get(entry=entries[0]).follow_up
+        assert details.filter(follow_up=True).count() == 2
+        assert actions == ["assigned", "assigned", "resolved", "withdrawn"]
+        assert FollowUpEvent.objects.get(action="resolved").actor_id == grant.user_id
+    else:
+        assert details.filter(follow_up=True).count() == 3
+        assigned = operation == "resolve" or result == 302
+        assert actions == (["assigned", "assigned", "withdrawn", "withdrawn"] if assigned else [])
 
 
 @pytest.mark.django_db
