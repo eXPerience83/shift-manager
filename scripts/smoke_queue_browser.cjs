@@ -1264,6 +1264,18 @@ async function verifyAdminAcceptance(browser, origin) {
         .getByRole("link", { name: /Administrative roles/ })
         .click();
       await admin.getByRole("heading", { name: "Administrative roles" }).waitFor();
+      const rolesFilter = admin.getByLabel("Search by username or role");
+      const roles = admin.locator("#administrative-roles li:visible");
+      await rolesFilter.fill("synthetic-coordinator");
+      assert.equal(await roles.count(), 1);
+      await rolesFilter.fill("coordinator");
+      assert.equal(await roles.count(), 2);
+      await rolesFilter.fill("no-synthetic-match");
+      await admin.getByText("No matching roles.").waitFor();
+      assert.equal(await roles.count(), 0);
+      assert.equal(await admin.locator("#assigned-agents li:visible").count(), 4);
+      await rolesFilter.fill("");
+      assert.equal(await roles.count(), 4);
       const longAgent = `synthetic-${"longname".repeat(12)}`;
       const reassignment = admin.getByRole("link", { name: `Reassign agent ${longAgent}` });
       assert.equal(await reassignment.count(), 1);
