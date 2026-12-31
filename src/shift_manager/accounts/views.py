@@ -123,7 +123,9 @@ def factor(request):
         generation = verify_factor(user, form.cleaned_data["code"], recovery=recovery)
         if generation is not None:
             request.session.pop(PENDING, None)
-            response = _start_session(request, user, generation=str(generation))
+            response = _start_session(
+                request, user, generation=str(generation), method="recovery" if recovery else "totp"
+            )
             if not recovery and form.cleaned_data.get("remember_device"):
                 if remembered := new_device(user, generation):
                     set_device_cookie(response, *remembered)

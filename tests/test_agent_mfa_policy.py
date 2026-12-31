@@ -17,11 +17,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from shift_manager.accounts import sessions
-from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.factors import enroll, enroll_report_factor
 from shift_manager.accounts.models import (
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
     Factor,
+    FactorEvent,
     Location,
     LocationGrant,
     Organization,
@@ -733,3 +734,85 @@ def test_report_policy_change_during_verification_does_not_issue_a_proof(device_
     now += timedelta(seconds=30)
     assert client.post(url, {"code": pyotp.TOTP(seed).at(now)}, secure=True).status_code == 302
     assert ReportProof.objects.get().expires_at == now + timedelta(minutes=1)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_enrollment_separates_login_from_fresh_report_proof(agent, monkeypatch):
+    user, credential, store = agent
+    org = store.organization
+    org.agent_mfa_required = False
+    org.save(update_fields=["agent_mfa_required"])
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("home")
+    seed = pyotp.random_base32()
+    code = pyotp.TOTP(seed).at(now)
+    with pytest.raises(PermissionDenied):
+        enroll_report_factor(user, seed=seed, code="invalid")
+    _, recovery = enroll_report_factor(user, seed=seed, code=code)
+    assert len(recovery) == 8
+    assert client.get(reverse("home"), secure=True).url.startswith(reverse("sign-in"))
+    assert sign_in(client, user, credential).url == reverse("home")
+    assert "generation" not in client.session[VERIFIED]
+    assert "password_only_policy" in client.session[VERIFIED]
+    assert not TrustedDevice.objects.filter(user=user).exists()
+    request = client.get(reverse("location-queue", args=[store.pk]), secure=True).wsgi_request
+    assert not report_proof_valid(request, store.pk)
+    assert not issue_report_proof(request, store.pk, code)
+    now += timedelta(seconds=30)
+    assert issue_report_proof(request, store.pk, pyotp.TOTP(seed).at(now))
+    assert report_proof_valid(request, store.pk)
+    with pytest.raises(PermissionDenied):
+        enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).at(now))
+    enroll(user)
+    assert not ReportProof.objects.filter(user=user).exists()
+    assert client.get(reverse("home"), secure=True).url.startswith(reverse("sign-in"))
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert list(FactorEvent.objects.filter(user=user).values_list("action", flat=True)) == [
+        "reports",
+        "reset",
+    ]
+
+
+@pytest.mark.parametrize("change", ["policy", "coordinator", "administrator"])
+def test_login_promotion_survives_removal_of_the_trigger(agent, change):
+    user, credential, store = agent
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    operator = verified_client(root)
+    org = store.organization
+    org.agent_mfa_required = False
+    org.save(update_fields=["agent_mfa_required"])
+    seed = pyotp.random_base32()
+    enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).now())
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("home")
+    if change == "policy":
+        path = reverse("agent-mfa-policy", args=[org.pk])
+        for setting in ("True", "False"):
+            assert (
+                operator.post(path, {"agent_mfa_required": setting}, secure=True).status_code == 302
+            )
+    else:
+        role = (
+            LocationGrant.Role.COORDINATOR
+            if change == "coordinator"
+            else LocationGrant.Role.LOCATION_ADMIN
+        )
+        path = reverse("platform-roles", args=[org.pk, store.pk])
+        assert (
+            operator.post(path, {"username": user.username, "role": role}, secure=True).status_code
+            == 302
+        )
+        grant = LocationGrant.objects.get(user=user, role=role)
+        revoke = reverse("revoke-platform-role", args=[org.pk, store.pk, grant.pk])
+        assert operator.post(revoke, secure=True).status_code == 302
+    user.refresh_from_db()
+    assert user.login_mfa_required
+    assert FactorEvent.objects.filter(user=user, action="promoted").count() == 1
+    assert client.get(reverse("home"), secure=True).url.startswith(reverse("sign-in"))
+    assert sign_in(client, user, credential).url == reverse("factor")
+    Factor.objects.filter(user=user).delete()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    with pytest.raises(PermissionDenied):
+        enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).now())

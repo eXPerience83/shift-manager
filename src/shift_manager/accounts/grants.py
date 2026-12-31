@@ -10,6 +10,7 @@ from django.utils.translation import gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
+from shift_manager.accounts.factors import promote_login_mfa
 from shift_manager.accounts.models import Location, LocationGrant, LocationGrantEvent, User
 from shift_manager.accounts.platform import require_platform_admin, require_recent_platform_factor
 
@@ -49,6 +50,7 @@ def _assign_grant(store, actor, subject_id, role):
     )
     _, created = LocationGrant.objects.get_or_create(location=store, user=subject, role=role)
     if created:
+        promote_login_mfa(subject)
         LocationGrantEvent.objects.create(
             location=store,
             actor=actor,
