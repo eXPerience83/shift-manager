@@ -15,6 +15,7 @@ from shift_manager.accounts.models import (
     Factor,
     Location,
     Organization,
+    ReportProof,
     Territory,
     TerritoryEvent,
     TerritoryGrant,
@@ -116,6 +117,7 @@ def _invalidate(user_ids):
     )
     User.objects.filter(pk__in=subjects).update(assignment_revision=F("assignment_revision") + 1)
     TrustedDevice.objects.filter(user_id__in=subjects).delete()
+    ReportProof.objects.filter(user_id__in=subjects).delete()
 
 
 @transaction.atomic

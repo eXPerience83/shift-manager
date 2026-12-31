@@ -21,6 +21,7 @@ from shift_manager.accounts.models import (
     Location,
     LocationGrant,
     Organization,
+    ReportProof,
     Territory,
     TerritoryEvent,
     TerritoryGrant,
@@ -220,8 +221,21 @@ def test_territory_changes_keep_direct_scope_and_invalidate_affected_subjects(sc
     change_territory_grant(request, organization.pk, first.pk, user.pk, 0, grant=True)
     assert not type(device).objects.filter(pk=device.pk).exists()
     change_territory_grant(request, organization.pk, second.pk, other.pk, 0, grant=True)
+    now = timezone.now()
+    for subject, digest in ((user, "a"), (other, "b")):
+        ReportProof.objects.create(
+            user=subject,
+            organization=organization,
+            session_digest=digest * 64,
+            scope_digest="c" * 64,
+            issued_at=now,
+            expires_at=now + timedelta(minutes=15),
+        )
     assign_location(request, organization.pk, store.pk, first.pk, 0)
+    assert not ReportProof.objects.filter(user=user).exists()
+    assert ReportProof.objects.filter(user=other).exists()
     assign_location(request, organization.pk, store.pk, second.pk, 1)
+    assert not ReportProof.objects.filter(user=other).exists()
     with pytest.raises(TerritoryConflict):
         assign_location(request, organization.pk, store.pk, first.pk, 0)
     with pytest.raises(TerritoryConflict):
