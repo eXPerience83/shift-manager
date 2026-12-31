@@ -1883,17 +1883,22 @@ async function verifyFocusedQueue(browser, page, queueUrl, subject) {
     const first = await add();
     smokeStage = "focus regression: add second ticket";
     const second = await add();
+    smokeStage = "focus regression: refresh after peer creation";
     const snapshotPath = new URL("snapshot/", queueUrl).pathname;
     const snapshot = page.waitForResponse(
       (response) => new URL(response.url()).pathname === snapshotPath,
     );
     await refreshQueue(page);
     const snapshotResponse = await snapshot;
+    smokeStage = "focus regression: verify snapshot privacy";
     assert(snapshotResponse.ok());
     assert(!(await snapshotResponse.text()).includes(arrivalName));
+    smokeStage = "focus regression: verify queue privacy after refresh";
     await call(page, second).waitFor();
     assert(!(await page.locator(".board-list").textContent()).includes(arrivalName));
+    smokeStage = "focus regression: preserve the arrival draft";
     assert.equal(await arrival.inputValue(), draftName);
+    smokeStage = "focus regression: preserve arrival focus";
     assert(await arrival.evaluate((field) => field === document.activeElement));
     await call(page, first).focus();
 

@@ -337,7 +337,15 @@ if (connection) {
         categoryNotice.hidden = false;
         categoryNotice.textContent = categoryNotice.dataset.message;
       }
-      if (focused && !focused.isConnected) {
+      // Moving the arrival draft between forms can detach and reattach the same
+      // node. Its connection is restored before the browser restores focus.
+      if (
+        focused?.id === "arrival-name" &&
+        focused.isConnected &&
+        document.activeElement !== focused
+      ) {
+        focused.focus({ preventScroll: true });
+      } else if (focused && !focused.isConnected) {
         const key = focused.dataset.queueFocus;
         const replacement =
           key && snapshot.querySelector(`[data-queue-focus="${CSS.escape(key)}"]`);
