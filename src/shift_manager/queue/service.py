@@ -1,10 +1,12 @@
 """Authorized queue operations. Serialize writes per store, never across stores."""
 
+from zoneinfo import ZoneInfo
+
 from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, OperationalError, connection, transaction
-from django.db.models import Max, OuterRef, Q, Subquery
-from django.db.models.functions import Coalesce
+from django.db.models import Exists, Max, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
@@ -46,13 +48,39 @@ def _location(user, location_id, *, roles, lock=False):
     return location
 
 
-def entries_for(user, location_id):
+def _local_day(entries, location, now):
+    zone = ZoneInfo(location.timezone_name)
+    return entries.alias(arrival_day=TruncDate("arrived_at", tzinfo=zone)), now.astimezone(
+        zone
+    ).date()
+
+
+@transaction.atomic
+def expire_unserved_batch(location_id):
+    """Complete one bounded pass under the same lock as claims and dispositions."""
+    location = Location.objects.select_for_update(no_key=True).get(pk=location_id)
+    unserved = QueueEntry.objects.filter(
+        location=location,
+        interactions__isnull=True,
+        inactive_reason__in=("", QueueEntry.InactiveReason.ABSENT),
+    )
+    entries, day = _local_day(unserved, location, timezone.now())
+    ids = list(
+        entries.filter(arrival_day__lt=day).order_by("pk").values_list("pk", flat=True)[:200]
+    )
+    return unserved.filter(pk__in=ids).update(inactive_reason=QueueEntry.InactiveReason.EXPIRED)
+
+
+def entries_for(user, location_id, *, now=None):
     location = _location(user, location_id, roles=QUEUE_READ_ROLES)
     interactions = Interaction.objects.filter(entry=OuterRef("pk"))
     active = interactions.filter(ended_at__isnull=True)
     absences = QueueEvent.objects.filter(entry_id=OuterRef("pk"), action=QueueEvent.Action.ABSENT)
+    entries, day = _local_day(
+        QueueEntry.objects.filter(location=location), location, now or timezone.now()
+    )
     return (
-        QueueEntry.objects.filter(location=location)
+        entries.filter(Q(arrival_day=day) | Exists(interactions))
         .select_related("service_category")
         .annotate(
             first_service_at=Subquery(interactions.order_by("pk").values("started_at")[:1]),
@@ -121,6 +149,14 @@ def enqueue(user, location_id, *, category="", operation_id=None):
     request = f"enqueue:{category}"
     existing = _replay(user, location, operation_id, request)
     if existing is not None:
+        zone = ZoneInfo(location.timezone_name)
+        if existing.inactive_reason == QueueEntry.InactiveReason.EXPIRED or (
+            existing.inactive_reason in ("", QueueEntry.InactiveReason.ABSENT)
+            and existing.arrived_at.astimezone(zone).date()
+            != timezone.now().astimezone(zone).date()
+            and not existing.interactions.exists()
+        ):
+            raise QueueConflict(_("That ticket is no longer waiting."))
         return existing
     return _new_entry(user, location, category, operation_id, request)
 
@@ -134,11 +170,13 @@ def change_queue_disposition(user, location_id, *, entry_id, action):
         QueueEvent.Action.CANCEL: ("", reason.CANCELLED),
         QueueEvent.Action.RESTORE: (reason.ABSENT, ""),
     }[action]
-    entries = QueueEntry.objects.filter(location=location)
-    entry = entries.filter(pk=entry_id, inactive_reason=required, interactions__isnull=True).first()
+    at = timezone.now()
+    entries, day = _local_day(QueueEntry.objects.filter(location=location), location, at)
+    entry = entries.filter(
+        pk=entry_id, inactive_reason=required, interactions__isnull=True, arrival_day=day
+    ).first()
     if entry is None:
         raise QueueConflict(_("That ticket cannot be changed from its current state."))
-    at = timezone.now()
     entry.inactive_reason = resulting
     fields = ["inactive_reason"]
     if action == QueueEvent.Action.RESTORE:
@@ -184,8 +222,10 @@ def start_service(
             return _owned_interaction(user, location, existing.pk, original.pk)
     if agent_is_busy(user.pk):
         raise QueueConflict(_("The agent already has an active visit."))
-    waiting = QueueEntry.objects.filter(
-        location=location, inactive_reason="", interactions__isnull=True
+    now = timezone.now()
+    entries, day = _local_day(QueueEntry.objects.filter(location=location), location, now)
+    waiting = entries.filter(
+        arrival_day=day, inactive_reason="", interactions__isnull=True
     ).order_by(QUEUE_ORDER, "number")
     first = waiting.first()
     origin = Interaction.Origin

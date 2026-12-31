@@ -79,7 +79,8 @@ def locations(request):
 @require_http_methods(["GET", "HEAD", "POST"])
 @login_required
 def location_queue(request, location_id):
-    entries = entries_for(request.user, location_id)
+    captured_at = timezone.now()
+    entries = entries_for(request.user, location_id, now=captured_at)
     locations = locations_for(request.user, roles=QUEUE_READ_ROLES)
     store = get_object_or_404(locations.select_related("organization"), pk=location_id)
     form = QueueCommand(request.POST if request.method == "POST" else None)
@@ -105,7 +106,7 @@ def location_queue(request, location_id):
         else:
             status, problem = 400, gettext("Check the ticket and category, then try again.")
 
-    context = _queue_context(request, store, entries)
+    context = _queue_context(request, store, entries, captured_at=captured_at)
     context["problem"] = problem
     context["queue_diagnostics"] = settings.QUEUE_DIAGNOSTICS
     return render(request, "queue/location.html", context, status=status)
@@ -115,7 +116,8 @@ def location_queue(request, location_id):
 @require_safe
 @login_required
 def snapshot(request, location_id):
-    entries = entries_for(request.user, location_id)
+    captured_at = timezone.now()
+    entries = entries_for(request.user, location_id, now=captured_at)
     store = get_object_or_404(locations_for(request.user, roles=QUEUE_READ_ROLES), pk=location_id)
     # Older pages may still be polling with the previous shell and no cancellation prompt.
     lifecycle_controls = request.GET.get("lifecycle") == "1"
@@ -126,13 +128,16 @@ def snapshot(request, location_id):
             request,
             store,
             entries,
+            captured_at=captured_at,
             lifecycle_controls=lifecycle_controls,
             transfer_controls=request.GET.get("transfer") == "1",
         ),
     )
 
 
-def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer_controls=True):
+def _queue_context(
+    request, store, entries, *, captured_at, lifecycle_controls=True, transfer_controls=True
+):
     active = entries.filter(
         Q(first_service_at__isnull=True) | Q(active_agent_id__isnull=False), inactive_reason=""
     )
@@ -161,7 +166,6 @@ def _queue_context(request, store, entries, *, lifecycle_controls=True, transfer
         except DatabaseError:
             # A count timeout must leave the operational queue usable.
             pass
-    captured_at = timezone.now()
     can_create = not roles.isdisjoint(QUEUE_CREATE_ROLES)
     signer = _creation_signer(request, store.pk) if can_create else None
     return {

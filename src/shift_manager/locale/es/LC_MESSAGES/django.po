@@ -302,6 +302,9 @@ msgstr "Cancelar turno %(number)s"
 msgid "Cancel ticket %(number)s permanently?"
 msgstr "¿Cancelar definitivamente el turno %(number)s?"
 
+msgid "Expired"
+msgstr "Caducado"
+
 msgid "Cancelled"
 msgstr "Cancelado"
 
