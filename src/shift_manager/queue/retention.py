@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Subquery
 from django.utils import timezone
-from django.utils.dateparse import parse_date
+from django.utils.dateparse import parse_date, parse_time
 
 from shift_manager.accounts.models import Location, LocationGrant, LocationGrantEvent, Organization
 from shift_manager.queue import privacy_journal
@@ -329,11 +329,9 @@ def access(organization, entry_id):
 
 
 def _correction(details, proposed):
-    if (
-        not isinstance(proposed, dict)
-        or not proposed
-        or proposed.keys() - set(VISIT_PERSONAL_FIELDS)
-    ):
+    task = isinstance(details, StandaloneTaskDetails)
+    allowed = TASK_FIELDS if task else VISIT_PERSONAL_FIELDS
+    if not isinstance(proposed, dict) or not proposed or proposed.keys() - set(allowed):
         raise privacy_journal.JournalError("Supply only supported visit details in the correction.")
     before = {field: getattr(details, field) for field in proposed}
     try:
@@ -341,9 +339,10 @@ def _correction(details, proposed):
             if field == "follow_up":
                 if not isinstance(value, bool):
                     raise ValueError
-            elif field == "next_contact":
+            elif field in ("next_contact", "contact_time"):
                 if value is not None:
-                    value = parse_date(value) if isinstance(value, str) else None
+                    parse = parse_date if field == "next_contact" else parse_time
+                    value = parse(value) if isinstance(value, str) else None
                     if value is None:
                         raise ValueError
             else:
@@ -360,18 +359,37 @@ def _correction(details, proposed):
                 number = normalize_document(details.document_type, details.document_number)
                 if "document_number" in proposed:
                     details.document_number = number
-        details.full_clean(exclude={"entry", "privacy"}, validate_unique=False)
+        details.full_clean(exclude={"task" if task else "entry", "privacy"}, validate_unique=False)
     except ValidationError, ValueError:
         raise privacy_journal.JournalError(
             "The correction contains invalid values or incompatible visit fields."
         ) from None
     return {
         field: getattr(details, field).isoformat()
-        if field == "next_contact" and details.next_contact is not None
+        if field in ("next_contact", "contact_time") and getattr(details, field) is not None
         else getattr(details, field)
         for field in proposed
         if before[field] != getattr(details, field)
     }
+
+
+def _check_rights(state, action, dispose_block):
+    if state is None:
+        return "no-details"
+    if dispose_block and state != Privacy.BLOCKED:
+        raise privacy_journal.JournalError("Legal-block disposal requires a blocked record.")
+    if action == "erase" and state == Privacy.BLOCKED and not dispose_block:
+        raise privacy_journal.JournalError(
+            "Held visit details require an approved disposal procedure."
+        )
+    if action == "release":
+        if state == Privacy.BLOCKED:
+            raise privacy_journal.JournalError("A legal block cannot be lifted as a restriction.")
+        if state != Privacy.RESTRICTED:
+            return "no-change"
+    if action in HELD_STATES and state >= HELD_STATES[action]:
+        return "already-protected"
+    return None
 
 
 @transaction.atomic
@@ -390,25 +408,8 @@ def protect(organization, entry_id, action, *, proposed=None, dispose_block=Fals
                 return "no-change"
         else:
             state = records.values_list("privacy", flat=True).first()
-            if state is None:
-                return "no-details"
-            if dispose_block and state != Privacy.BLOCKED:
-                raise privacy_journal.JournalError(
-                    "Legal-block disposal requires a blocked record."
-                )
-            if action == "erase" and state == Privacy.BLOCKED and not dispose_block:
-                raise privacy_journal.JournalError(
-                    "Held visit details require an approved disposal procedure."
-                )
-            if action == "release":
-                if state == Privacy.BLOCKED:
-                    raise privacy_journal.JournalError(
-                        "A legal block cannot be lifted as a restriction."
-                    )
-                if state != Privacy.RESTRICTED:
-                    return "no-change"
-            if action in HELD_STATES and state >= HELD_STATES[action]:
-                return "already-protected"
+            if outcome := _check_rights(state, action, dispose_block):
+                return outcome
         if _apply(db, checkpoint, organization.pk, [entry], action, fields):
             _audit_right(organization, "dispose" if dispose_block else action)
             return "applied"
@@ -427,6 +428,74 @@ TASK_FIELDS = frozenset(
         "contact_time",
     )
 )
+
+
+def _locked_task(organization, task_id):
+    task = StandaloneTask.objects.filter(pk=task_id, location__organization=organization).first()
+    if task is None:
+        raise privacy_journal.JournalError("No matching task in this organization.")
+    store = Location.objects.select_for_update().get(pk=task.location_id, organization=organization)
+    organization = Organization.objects.select_for_update(no_key=True).get(pk=organization.pk)
+    task = StandaloneTask.objects.select_for_update().get(pk=task_id, location=store)
+    task.location = store
+    return task, organization
+
+
+@transaction.atomic
+def access_task(organization, task_id):
+    task, organization = _locked_task(organization, task_id)
+    with privacy_journal.journal() as db:
+        _require_checkpoint(db)
+        details = (
+            StandaloneTaskDetails.objects.filter(task=task).exclude(privacy=Privacy.BLOCKED).first()
+        )
+        if details is None:
+            raise privacy_journal.JournalError(
+                "No task details eligible for ordinary rights access."
+            )
+        _audit_right(organization, "task-access")
+        return {
+            "task": task.pk,
+            "created_on": task.created_on.isoformat(),
+            "details": {field: getattr(details, field) for field in sorted(TASK_FIELDS)},
+        }
+
+
+@transaction.atomic
+def protect_task(organization, task_id, action, *, proposed=None, dispose_block=False):
+    task, organization = _locked_task(organization, task_id)
+    with privacy_journal.journal(writing=True) as db:
+        checkpoint = _require_checkpoint(db)
+        details = StandaloneTaskDetails.objects.filter(task=task).first()
+        if details is None:
+            return "no-details"
+        fields = None
+        if action == "rectify":
+            if details.privacy == Privacy.BLOCKED:
+                raise privacy_journal.JournalError("No task details eligible for rectification.")
+            fields = _correction(details, proposed)
+            if not fields:
+                return "no-change"
+        elif outcome := _check_rights(details.privacy, action, dispose_block):
+            return outcome
+        if action == "release" and organization.visit_retention_months:
+            day = timezone.localdate(timezone=ZoneInfo(task.origin_zone))
+            if expires_on(task.created_on, organization.visit_retention_months) <= day:
+                action = "erase"
+        checkpoint.revision = privacy_journal.append_tasks(
+            db, organization.pk, [task], action, fields=fields
+        )
+        if action == "erase":
+            _erase_task(task, StandaloneTask.Status.ERASED)
+        else:
+            if action != "rectify":
+                details.privacy = HELD_STATES.get(action, Privacy.ORDINARY)
+            details.save()
+            task.revision += 1
+            task.save(update_fields=["revision"])
+        checkpoint.save(update_fields=["revision"])
+        _audit_right(organization, "task-dispose" if dispose_block else f"task-{action}")
+        return "applied"
 
 
 def _erase_task(task, status):
@@ -479,12 +548,7 @@ def _replay_task(db, organization_id, location_id, task_id, created, action, pay
         )
         if not fields or fields.keys() - TASK_FIELDS:
             raise privacy_journal.JournalError("The task correction contains unknown fields.")
-        for field, value in fields.items():
-            setattr(details, field, value)
-        try:
-            details.full_clean(exclude={"task"}, validate_unique=False)
-        except ValidationError:
-            raise privacy_journal.JournalError("The task correction is invalid.") from None
+        _correction(details, fields)
     else:
         raise privacy_journal.JournalError("A task operation cannot be replayed safely.")
     details.save()

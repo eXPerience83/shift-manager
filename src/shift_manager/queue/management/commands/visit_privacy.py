@@ -72,6 +72,7 @@ class Command(BaseCommand):
             operation = verbs.add_parser(action)
             operation.add_argument("organization", type=int)
             operation.add_argument("entry", type=int)
+            operation.add_argument("--task", action="store_true")
             if action == "access":
                 operation.add_argument("--output", required=True, type=Path)
             elif action == "rectify":
@@ -129,10 +130,12 @@ class Command(BaseCommand):
                         label = f"{label} standalone tasks"
                     self._report(label, organization.pk, months, cutoff, count)
                 elif action == "access":
-                    _write_copy(options["output"], retention.access(organization, options["entry"]))
+                    access = retention.access_task if options["task"] else retention.access
+                    _write_copy(options["output"], access(organization, options["entry"]))
                 else:
                     proposed = _read_correction(options["input"]) if action == "rectify" else None
-                    outcome = retention.protect(
+                    protect = retention.protect_task if options["task"] else retention.protect
+                    outcome = protect(
                         organization,
                         options["entry"],
                         action,
