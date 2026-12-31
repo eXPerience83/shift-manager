@@ -19,6 +19,9 @@ from shift_manager.queue.models import (
     VISIT_PERSONAL_FIELDS,
     Interaction,
     QueueEntry,
+    StandaloneTask,
+    StandaloneTaskDetails,
+    StandaloneTaskEvent,
     VisitDetails,
     VisitPrivacyAudit,
     VisitPrivacyCheckpoint,
@@ -372,6 +375,84 @@ def protect(organization, entry_id, action, *, proposed=None, dispose_block=Fals
         return "no-change"
 
 
+TASK_FIELDS = frozenset(
+    (
+        "customer_type",
+        "customer_name",
+        "document_type",
+        "document_number",
+        "phone",
+        "notes",
+        "next_contact",
+        "contact_time",
+    )
+)
+
+
+def _erase_task(task, status):
+    StandaloneTaskDetails.objects.filter(task=task).delete()
+    if task.status in (StandaloneTask.Status.EXPIRED, StandaloneTask.Status.ERASED):
+        return 0
+    task.assignee = None
+    task.status = status
+    task.revision += 1
+    task.save(update_fields=["assignee", "status", "revision"])
+    StandaloneTaskEvent.objects.create(
+        task=task,
+        action=status,
+        subject=task.created_by,
+    )
+    return 1
+
+
+def _replay_task(db, organization_id, location_id, task_id, created, action, payload, revision):
+    task = StandaloneTask.objects.select_related("location").filter(pk=task_id).first()
+    if task is None:
+        return 0
+    if (task.location.organization_id, task.location_id, task.created_at.isoformat()) != (
+        organization_id,
+        location_id,
+        created,
+    ):
+        raise privacy_journal.JournalError("A restored task does not match the journal.")
+    if action == "erase":
+        return _erase_task(task, StandaloneTask.Status.ERASED)
+    details = StandaloneTaskDetails.objects.filter(task=task).first()
+    if details is None:
+        raise privacy_journal.JournalError("The restored task has no protected details.")
+    if action in HELD_STATES:
+        details.privacy = max(details.privacy, HELD_STATES[action])
+    elif action == "release" and details.privacy == Privacy.RESTRICTED:
+        details.privacy = Privacy.ORDINARY
+    elif action == "rectify" and details.privacy != Privacy.BLOCKED:
+        if payload is None:
+            superseded = db.execute(
+                "SELECT 1 FROM privacy_operations WHERE kind='task' AND location=? "
+                "AND organization=? AND entry=? AND arrived_at=? AND action='erase' AND revision>? LIMIT 1",
+                (location_id, organization_id, task_id, created, revision),
+            ).fetchone()
+            if superseded:
+                return 0
+            raise privacy_journal.JournalError("A required task correction is missing.")
+        fields = privacy_journal.decrypt_patch(
+            db, ("task", location_id, organization_id, task_id, created), payload
+        )
+        if not fields or fields.keys() - TASK_FIELDS:
+            raise privacy_journal.JournalError("The task correction contains unknown fields.")
+        for field, value in fields.items():
+            setattr(details, field, value)
+        try:
+            details.full_clean(exclude={"task"}, validate_unique=False)
+        except ValidationError:
+            raise privacy_journal.JournalError("The task correction is invalid.") from None
+    else:
+        raise privacy_journal.JournalError("A task operation cannot be replayed safely.")
+    details.save()
+    task.revision += 1
+    task.save(update_fields=["revision"])
+    return 1
+
+
 @transaction.atomic
 def replay(expected_revision, expected_journal=None):
     """Replay only in isolation before enabling traffic on a restored database."""
@@ -399,7 +480,8 @@ def replay(expected_revision, expected_journal=None):
         if checkpoint.journal_id != identity or checkpoint.revision > latest:
             raise privacy_journal.JournalError("The journal cannot account for this database.")
         pending = db.execute(
-            "SELECT revision, organization, entry, arrived_at, action, payload FROM privacy_operations "
+            "SELECT revision, organization, entry, arrived_at, action, payload, kind, location "
+            "FROM privacy_operations "
             "WHERE revision > ? ORDER BY revision",
             (checkpoint.revision,),
         )
@@ -407,10 +489,28 @@ def replay(expected_revision, expected_journal=None):
         replayed_placeholders = set()
         deferred_notes = {}
         applied = checkpoint.revision
-        for revision, organization_id, entry_id, arrived_at, action, payload in pending:
+        for (
+            revision,
+            organization_id,
+            entry_id,
+            arrived_at,
+            action,
+            payload,
+            kind,
+            location,
+        ) in pending:
             if revision != applied + 1:
                 raise privacy_journal.JournalError("The replay journal has missing revisions.")
             applied = revision
+            if kind == "task":
+                count = _replay_task(
+                    db, organization_id, location, entry_id, arrived_at, action, payload, revision
+                )
+                if count:
+                    counts[organization_id] += count
+                continue
+            if kind != "visit" or location is not None:
+                raise privacy_journal.JournalError("The journal record type is invalid.")
             entry = QueueEntry.objects.filter(pk=entry_id).select_related("location").first()
             if entry is None:
                 # The visit may have been created after this backup.
@@ -427,7 +527,8 @@ def replay(expected_revision, expected_journal=None):
                     # Erasure scrubs prior ciphertext in the same journal transaction.
                     superseded = db.execute(
                         "SELECT 1 FROM privacy_operations WHERE organization = ? AND entry = ? "
-                        "AND arrived_at = ? AND action = 'erase' AND revision > ? LIMIT 1",
+                        "AND arrived_at = ? AND action = 'erase' AND revision > ? "
+                        "AND kind = 'visit' AND location IS NULL LIMIT 1",
                         (*reference, revision),
                     ).fetchone()
                     if not superseded:
