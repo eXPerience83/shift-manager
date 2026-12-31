@@ -160,6 +160,8 @@ def test_password_only_request_does_not_inherit_grants_added_after_session_check
     check = sessions.session_factor_is_valid
 
     def change_grants(session_user, marker):
+        # The session middleware races once. Delivery checks see the new state.
+        monkeypatch.setattr(sessions, "session_factor_is_valid", check)
         valid = check(session_user, marker)
         LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.COORDINATOR)
         return valid
@@ -349,6 +351,8 @@ def test_trusted_request_does_not_inherit_grants_added_after_session_check(
     check = sessions.session_factor_is_valid
 
     def change_grants(session_user, marker):
+        # The session middleware races once. Delivery checks see the new state.
+        monkeypatch.setattr(sessions, "session_factor_is_valid", check)
         valid = check(session_user, marker)
         LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.COORDINATOR)
         return valid
