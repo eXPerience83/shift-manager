@@ -204,7 +204,9 @@ def prepare():
         )
         state["store"], state["other"] = store.pk, other.pk
         contact = {"notes": "Synthetic independent action", "phone": "+12025550123"}
-        state["tasks"] = [create_task(current_agent, store.pk, contact)[0] for _ in range(3)]
+        # Isolate the follow-up move from the independent task holder's obligations.
+        task_owner = user("changed-password")
+        state["tasks"] = [create_task(task_owner, store.pk, contact)[0] for _ in range(3)]
         assert all(state["tasks"])
         territory = Territory.objects.create(organization=organization, name="Synthetic territory")
         store.territory = territory
@@ -598,7 +600,7 @@ def verify_restore(state):
         corrected_task, restricted_task, erased_task = state["tasks"]
         details = StandaloneTaskDetails.objects.get(task_id=corrected_task)
         assert details.notes == "Synthetic corrected action"
-        assert details.task.assignee.user == user("current")
+        assert details.task.assignee.user == user("changed-password")
         assert (
             StandaloneTaskDetails.objects.get(task_id=restricted_task).privacy
             == VisitDetails.Privacy.RESTRICTED
