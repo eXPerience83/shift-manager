@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import HTTPSHandler, ProxyHandler, build_opener
+from zoneinfo import ZoneInfo
 
 import django
 from cryptography import x509
@@ -80,7 +81,14 @@ def seed(profile):
 
     from shift_manager.accounts.factors import enroll
     from shift_manager.accounts.models import Location, LocationGrant, User
-    from shift_manager.queue.models import Interaction, QueueEntry, ServiceCategory, VisitDetails
+    from shift_manager.queue.models import (
+        Interaction,
+        QueueEntry,
+        ServiceCategory,
+        StandaloneTask,
+        StandaloneTaskDetails,
+        VisitDetails,
+    )
 
     if connection.introspection.table_names():
         raise RuntimeError("The synthetic database must be empty before migrations.")
@@ -156,6 +164,17 @@ def seed(profile):
             VisitDetails.objects.create(
                 entry=entry, follow_up=True, notes="Synthetic handover note", phone="+12025550123"
             )
+        now = datetime.now(UTC)
+        task = StandaloneTask.objects.create(
+            location=location,
+            created_by=users[0],
+            created_at=now,
+            created_on=now.astimezone(ZoneInfo(location.timezone_name)).date(),
+            origin_zone=location.timezone_name,
+        )
+        StandaloneTaskDetails.objects.create(
+            task=task, notes="Synthetic independent handover", phone="+12025550123"
+        )
     return {**credentials, "SHIFT_SMOKE_LOCATION": location.name}
 
 

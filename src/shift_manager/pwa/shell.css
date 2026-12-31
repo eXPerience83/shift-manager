@@ -584,6 +584,19 @@ main {
 .ticket-list li + li {
   border-top: 1px solid var(--line);
 }
+.assignment-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 48px;
+  cursor: pointer;
+}
+.assignment-list input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+}
 .staff-roster li {
   padding-block: 0.5rem;
   flex-wrap: wrap;
