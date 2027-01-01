@@ -950,6 +950,7 @@ async function verifyAdminAcceptance(browser, origin) {
       selector: /^\/queue\/$/,
       "roster-invalid": /^\/queue\/\d+\/staff\/$/,
       identity: /^\/organizations\/\d+\/identity\/$/,
+      assignment: /^\/queue\/\d+\/follow-ups\/unassigned\/$/,
     };
     assert(
       permitted[screen]?.test(new URL(page.url()).pathname),
@@ -1055,7 +1056,50 @@ async function verifyAdminAcceptance(browser, origin) {
     smokeStage = "admin: unassigned follow-ups";
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("link", { name: "Unassigned follow-ups" }).click();
+    const assignment = page.locator("main form");
+    assert.equal(await assignment.getByRole("checkbox").count(), 2);
+    assert.doesNotMatch(await page.locator("main").textContent(), /handover note|5550123/);
+    const recipient = assignment.getByRole("combobox", { name: "Agent", exact: true });
+    await recipient.selectOption({ label: "synthetic-single-agent" });
+    await recipient.focus();
+    for (const ticket of await assignment.getByRole("checkbox", { name: /^Ticket \d+$/ }).all()) {
+      await page.keyboard.press("Tab");
+      assert(
+        await ticket.evaluate((input) => {
+          const label = input.closest("label").getBoundingClientRect();
+          const control = input.getBoundingClientRect();
+          const style = getComputedStyle(input);
+          const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+          return (
+            input.matches(":focus-visible") &&
+            parseFloat(style.outlineWidth) > 0 &&
+            label.height >= 48 &&
+            label.width >= 48 &&
+            control.top >= outline &&
+            control.bottom + outline <= innerHeight &&
+            control.left >= outline &&
+            control.right + outline <= innerWidth
+          );
+        }),
+        "Each ticket needs a visible keyboard focus and a full-size label",
+      );
+      await page.keyboard.press("Space");
+      assert(await ticket.isChecked());
+    }
+    assert.equal(await assignment.getByRole("checkbox", { checked: true }).count(), 2);
+    await page.keyboard.press("Tab");
+    assert(
+      await assignment
+        .getByRole("button", { name: "Assign selected follow-ups" })
+        .evaluate((button) => button.matches(":focus-visible")),
+    );
+    await page.evaluate(() => document.activeElement.blur());
+    await capture(page, "assignment", "en", "system", { width: 390, height: 844 });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await capture(page, "assignment", "en", "system", { width: 1440, height: 900 });
+    await assignment.getByRole("button", { name: "Assign selected follow-ups" }).click();
     await page.getByText("No unassigned follow-ups.").waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
     for (const language of ["es", "en"]) {
       await page.locator(".user-menu summary").click();
       await page.locator("#language").selectOption(language);
@@ -1068,7 +1112,7 @@ async function verifyAdminAcceptance(browser, origin) {
     }
     await page.locator("main").getByRole("link", { name: "Manage agents" }).click();
     await page.setViewportSize({ width: 1440, height: 900 });
-    passed("Store manager inbox and bilingual mobile empty state");
+    passed("Store manager inbox, private batch assignment and bilingual mobile empty state");
     smokeStage = "admin: invitation return";
     await page.locator("main").getByRole("link", { name: "Create activation link" }).click();
     await page.locator("main").getByRole("link", { name: "Manage agents" }).click();

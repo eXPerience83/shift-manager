@@ -47,6 +47,8 @@ def visit_return(store, hidden, params):
             origin = None
     elif origin == "pending" and "follow_up" not in hidden:
         query["pending"] = "1"
+        if params.get("review") == "1":
+            query["review"] = "1"
         period = params.get("period")
         if period in PENDING_PERIODS and "next_contact" not in hidden:
             query["period"] = period
@@ -124,9 +126,9 @@ def closure_expired_through(today, months):
 
 def has_unresolved_assignment_work(user_id, store):
     """Check assignment blockers without exposing records or relying on UI visibility."""
-    visits = Interaction.objects.filter(agent_id=user_id)
-    if visits.filter(ended_at__isnull=True).exists():
+    if Interaction.objects.filter(agent_id=user_id, ended_at__isnull=True).exists():
         return True
+    # The final intervention stays with its original agent even after a task handover.
     follow_ups = Interaction.objects.filter(
         entry__location=store,
         entry__details__follow_up_grant__location=store,

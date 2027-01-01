@@ -8,6 +8,25 @@
   <a href="{% url 'manage-staff' store.pk %}">{% translate "Manage agents" %}</a>
 </header>
 <section class="panel">
+  {% if recipients %}
+    <form method="post" class="stack" action="{% url 'assign-follow-ups' store.pk %}">
+      {% csrf_token %}
+      <label for="recipient">{% translate "Agent" %}</label>
+      <select id="recipient" name="recipient" required>
+        <option value="">{% translate "Select an agent" %}</option>
+        {% for grant in recipients %}
+          <option value="{{ grant.pk|unlocalize }}">{{ grant.user.username }}</option>
+        {% endfor %}
+      </select>
+      <ul class="ticket-list assignment-list">
+        {% for number in page %}
+          <li><label><input type="checkbox" name="tickets" value="{{ number|unlocalize }}"> {% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</label></li>
+        {% endfor %}
+      </ul>
+      <button class="button primary" type="submit">{% translate "Assign selected follow-ups" %}</button>
+    </form>
+  {% else %}
+    {% if page %}<p>{% translate "No eligible agents in this store." %}</p>{% endif %}
   <ul class="ticket-list">
     {% for number in page %}
       <li>{% blocktranslate %}Ticket {{ number }}{% endblocktranslate %}</li>
@@ -15,6 +34,7 @@
       <li>{% translate "No unassigned follow-ups." %}</li>
     {% endfor %}
   </ul>
+  {% endif %}
 </section>
 {% if page.has_other_pages %}
   <nav class="actions pagination" aria-label="{% translate 'Ticket pages' %}">

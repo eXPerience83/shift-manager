@@ -16,7 +16,7 @@ class VisitSearchForm(forms.Form):
     )
 
 
-def filter_visits(request, visits, hidden):
+def filter_visits(request, visits, hidden, *, tasks=False):
     """Apply the same field policy before counting or paginating any personal search."""
     fields = {"customer_name", "document_number", "phone", "email", "notes"} - hidden
     searching = request.method == "POST"
@@ -43,6 +43,8 @@ def filter_visits(request, visits, hidden):
         match = Q(**{f"entry__details__{field}__icontains": term})
         if field == "document_number" and "customer_type" in hidden:
             match &= Q(entry__details__document_type__in=visible_document_types(hidden))
+        if tasks and field in {"email", "customer_name"}:
+            match &= Q(agent=request.user)
         matches |= match
     if "phone" in fields:
         for fragment in phone_search_fragments(term):

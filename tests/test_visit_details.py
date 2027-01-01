@@ -1,5 +1,7 @@
 """Exercise optional closure and the personal-data boundary through the actual views."""
 
+import re
+
 import pytest
 from cryptography.fernet import Fernet
 from django.core.exceptions import ValidationError
@@ -795,7 +797,12 @@ def test_hidden_customer_type_cannot_be_inferred_from_company_document(scenario)
         assert (paths[kind].encode() in result.content) == (kind == "passport")
         for response in (detail, report):
             assert (number.encode() in response.content) == (kind == "passport")
-            assert b"CIF" not in response.content
+        # A masked CSRF token can contain the same three letters as the document label.
+        markup = re.sub(
+            rb'(?<=name="csrfmiddlewaretoken" value=")[a-zA-Z0-9]{64}(?=")', b"", detail.content
+        )
+        assert b"CIF" not in markup
+    assert b"CIF" not in report.content
     assert VisitDetails.objects.filter(document_number="A00000000").exists()
     new = enqueue_synthetic(actor, store.pk)
     current = start_synthetic(actor, store.pk)

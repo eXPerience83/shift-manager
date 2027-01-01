@@ -20,6 +20,7 @@ from django.views.decorators.http import require_http_methods
 
 from shift_manager.accounts.models import LocationGrant
 from shift_manager.accounts.permissions import locations_for
+from shift_manager.accounts.staff import eligible_follow_up_grants
 from shift_manager.queue import privacy_journal
 from shift_manager.queue.details import PrivateVisitReporter
 from shift_manager.queue.field_policy import effective_hidden_fields, require_current_visit_policy
@@ -50,7 +51,12 @@ def unassigned_follow_ups(request, location_id):
     tasks = unassigned_follow_up_ids(store, organization, timezone.now())
     numbers = tasks.order_by("entry__number", "pk").values_list("entry__number", flat=True)
     page = Paginator(numbers, 25).get_page(request.GET.get("page"))
-    response = render(request, "queue/unassigned_follow_ups.html", {"store": store, "page": page})
+    recipients = eligible_follow_up_grants(request.user, store) if page else ()
+    response = render(
+        request,
+        "queue/unassigned_follow_ups.html",
+        {"store": store, "page": page, "recipients": recipients},
+    )
     require_current_visit_policy(organization)
     if not privacy_journal.current():
         return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
@@ -128,7 +134,7 @@ def _weekly_agenda(request, location_id, team):
     searching = request.method == "POST"
     search = None
     if not team:
-        pending, search = filter_visits(request, pending, hidden)
+        pending, search = filter_visits(request, pending, hidden, tasks=True)
     week = pending.filter(**{f"{CONTACT_DATE}__range": (days[0], days[-1])})
     counts = dict(week.values_list(CONTACT_DATE).annotate(total=Count("pk")))
     selected = week.filter(**{CONTACT_DATE: day})
@@ -171,7 +177,9 @@ def _weekly_agenda(request, location_id, team):
             ],
         )
     else:
-        results = selected.order_by("entry__number", "pk").values_list("pk", "entry__number")
+        results = selected.order_by("entry__number", "pk").values_list(
+            "pk", "entry__number", "agent_id"
+        )
         page = (request.POST if searching else request.GET).get("page")
         context.update(
             contacts=Paginator(results, 25).get_page(page),

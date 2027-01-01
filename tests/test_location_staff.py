@@ -1,9 +1,12 @@
 """Prove delegated staff management cannot cross a store or grant privileges."""
 
 import secrets
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from cryptography.fernet import Fernet
+from django.db import connections
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -336,3 +339,193 @@ def test_staff_roster_presents_existing_actions_before_optional_direct_creation(
     assert f'<form method="post" action="{path}"' in content[creation:]
     assert '<details class="panel stack" id="new-agent">' in content
     assert not LocationGrantEvent.objects.exists()
+
+
+@pytest.fixture
+def assignment_case(local_admin):
+    client, manager = local_admin
+    org = Organization.objects.create(name="Synthetic assignment organization")
+    store = Location.objects.create(organization=org, name="Synthetic assignment store")
+    LocationGrant.objects.create(
+        location=store, user=manager, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    former = User.objects.create_user(username="synthetic-former-agent")
+    entries = [
+        saved_follow_up(
+            store, former, timezone.now(), follow_up=True, customer_name="Private name"
+        )[0]
+        for _ in range(3)
+    ]
+    recipient = User.objects.create_user(
+        username="synthetic-recipient", password=secrets.token_urlsafe(24)
+    )
+    enroll(recipient)
+    grant = LocationGrant.objects.create(
+        location=store, user=recipient, role=LocationGrant.Role.AGENT
+    )
+    return client, manager, store, entries, grant
+
+
+@pytest.mark.django_db
+def test_assign_individual_and_batch_with_private_inbox_and_audit(assignment_case):
+    client, manager, store, entries, grant = assignment_case
+    inbox = reverse("unassigned-follow-ups", args=[store.pk])
+    path = reverse("assign-follow-ups", args=[store.pk])
+    # The recovery restriction prevents automatic reattachment, while an explicit
+    # manager choice may still assign the unowned work in its original store.
+    VisitDetails.objects.filter(entry=entries[0]).update(follow_up_unverified=True)
+    response = client.get(inbox, secure=True)
+    assert list(response.context["page"]) == [1, 2, 3]
+    assert list(response.context["recipients"]) == [grant]
+    assert "Private name" not in response.text
+    assert "Confirm synthetic delivery" not in response.text
+    assert "+12025550123" not in response.text
+    for numbers in ([1], [2, 3]):
+        response = client.post(path, {"tickets": numbers, "recipient": grant.pk}, secure=True)
+        assert response.status_code == 302 and response.url == inbox
+    assert not list(client.get(inbox, secure=True).context["page"])
+    assert set(
+        VisitDetails.objects.filter(entry__in=entries).values_list("follow_up_grant_id", flat=True)
+    ) == {grant.pk}
+    assert VisitDetails.objects.get(entry=entries[0]).follow_up_unverified
+    events = FollowUpEvent.objects.filter(action=FollowUpEvent.Action.ASSIGNED)
+    assert set(events.values_list("entry_id", flat=True)) == {entry.pk for entry in entries}
+    assert events.count() == 3
+    assert all(
+        event.actor_id == manager.pk and event.subject_id == grant.user_id for event in events
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("operation", ["assign", "resolve"])
+def test_withdrawal_serializes_with_follow_up_changes(assignment_case, operation):
+    client, _, store, entries, grant = assignment_case
+    path = reverse("assign-follow-ups", args=[store.pk])
+    data = {"tickets": [1, 2], "recipient": grant.pk}
+    if operation == "resolve":
+        assert client.post(path, data, secure=True).status_code == 302
+        client = sign_in(grant.user)
+        path = reverse("my-follow-up", args=[store.pk, entries[0].interactions.get().pk])
+        data = {"action": "resolve"}
+    manager = User.objects.create_user(username="synthetic-second-manager")
+    LocationGrant.objects.create(
+        location=store, user=manager, role=LocationGrant.Role.LOCATION_ADMIN
+    )
+    second = sign_in(manager)
+    start = Barrier(2, timeout=10)
+
+    def send(browser, path, data):
+        try:
+            start.wait()
+            return browser.post(path, data, secure=True).status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        change = pool.submit(send, client, path, data)
+        revoke = pool.submit(send, second, reverse("revoke-agent", args=[store.pk, grant.pk]), {})
+        result = change.result()
+        assert result in ((302, 404) if operation == "assign" else (302, 403))
+        assert revoke.result() == 302
+    assert not LocationGrant.objects.filter(pk=grant.pk).exists()
+    details = VisitDetails.objects.filter(entry__in=entries)
+    assert not details.filter(follow_up_grant__isnull=False).exists()
+    actions = list(FollowUpEvent.objects.order_by("pk").values_list("action", flat=True))
+    if operation == "resolve" and result == 302:
+        assert not details.get(entry=entries[0]).follow_up
+        assert details.filter(follow_up=True).count() == 2
+        assert actions == ["assigned", "assigned", "resolved", "withdrawn"]
+        assert FollowUpEvent.objects.get(action="resolved").actor_id == grant.user_id
+    else:
+        assert details.filter(follow_up=True).count() == 3
+        assigned = operation == "resolve" or result == 302
+        assert actions == (["assigned", "assigned", "withdrawn", "withdrawn"] if assigned else [])
+
+
+@pytest.mark.django_db
+def test_assignment_rejects_stale_batch_atomically(assignment_case):
+    client, _, store, entries, grant = assignment_case
+    path = reverse("assign-follow-ups", args=[store.pk])
+    assert (
+        client.post(path, {"tickets": [1], "recipient": grant.pk}, secure=True).status_code == 302
+    )
+    assert (
+        client.post(path, {"tickets": [1, 2], "recipient": grant.pk}, secure=True).status_code
+        == 409
+    )
+    assert (
+        client.post(path, {"tickets": [2, 999], "recipient": grant.pk}, secure=True).status_code
+        == 409
+    )
+    assert list(
+        VisitDetails.objects.filter(entry__in=entries)
+        .order_by("entry__number")
+        .values_list("follow_up_grant_id", flat=True)
+    ) == [grant.pk, None, None]
+    assert FollowUpEvent.objects.filter(action=FollowUpEvent.Action.ASSIGNED).count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("invalid", ["missing", "outside", "inactive", "wrong_role", "unusable"])
+def test_assignment_rejects_ineligible_recipients(assignment_case, invalid):
+    client, _, store, entries, grant = assignment_case
+    other = Location.objects.create(organization=store.organization, name="Synthetic other store")
+    if invalid == "missing":
+        recipient = ""
+    elif invalid == "outside":
+        grant.location = other
+        grant.save(update_fields=["location"])
+        recipient = grant.pk
+    elif invalid == "wrong_role":
+        grant.role = LocationGrant.Role.COORDINATOR
+        grant.save(update_fields=["role"])
+        recipient = grant.pk
+    else:
+        user = grant.user
+        if invalid == "inactive":
+            user.is_active = False
+            user.save(update_fields=["is_active"])
+        else:
+            user.set_unusable_password()
+            user.save(update_fields=["password"])
+        recipient = grant.pk
+    inbox = client.get(reverse("unassigned-follow-ups", args=[store.pk]), secure=True)
+    if invalid != "missing":
+        assert not list(inbox.context["recipients"])
+    response = client.post(
+        reverse("assign-follow-ups", args=[store.pk]),
+        {"tickets": [1, 2], "recipient": recipient},
+        secure=True,
+    )
+    assert response.status_code == 404
+    assert not VisitDetails.objects.filter(
+        entry__in=entries, follow_up_grant__isnull=False
+    ).exists()
+    assert not FollowUpEvent.objects.filter(action=FollowUpEvent.Action.ASSIGNED).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("denial", ["role", "mfa", "hidden"])
+def test_assignment_requires_authorization_recent_mfa_and_visible_field(assignment_case, denial):
+    client, manager, store, entries, grant = assignment_case
+    if denial == "role":
+        LocationGrant.objects.filter(location=store, user=manager).update(
+            role=LocationGrant.Role.COORDINATOR
+        )
+    elif denial == "mfa":
+        session = client.session
+        session[VERIFIED] = {**session[VERIFIED], "start": session_time() - 301}
+        session.save()
+    else:
+        store.organization.hidden_visit_fields = ["follow_up"]
+        store.organization.save(update_fields=["hidden_visit_fields"])
+    response = client.post(
+        reverse("assign-follow-ups", args=[store.pk]),
+        {"tickets": [1, 2], "recipient": grant.pk},
+        secure=True,
+    )
+    assert response.status_code == (403 if denial == "mfa" else 404)
+    assert not VisitDetails.objects.filter(
+        entry__in=entries, follow_up_grant__isnull=False
+    ).exists()
+    assert not FollowUpEvent.objects.filter(action=FollowUpEvent.Action.ASSIGNED).exists()

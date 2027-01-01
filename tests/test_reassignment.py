@@ -90,6 +90,60 @@ def test_reassignment_requires_platform_mfa_and_refuses_pending_work(assignments
     assert Interaction.objects.get(entry=ticket).agent_id == grant.user_id
 
 
+@pytest.mark.parametrize("same_organization", [True, False])
+def test_move_checks_the_current_assignee_and_keeps_origin_history(assignments, same_organization):
+    source, target, outside, grant, root = assignments
+    destination = target if same_organization else outside
+    recipient = User.objects.create_user(username="synthetic-local-recipient")
+    assigned = LocationGrant.objects.create(user=recipient, location=source, role=ROLE.AGENT)
+    ticket = QueueEntry.objects.create(location=source, number=1, created_by=grant.user)
+    interaction = Interaction.objects.create(
+        entry=ticket, agent=grant.user, started_at=ticket.arrived_at, ended_at=timezone.now()
+    )
+    detail = VisitDetails.objects.create(
+        entry=ticket,
+        follow_up=True,
+        follow_up_grant=assigned,
+        phone="+12025550123",
+        notes="Synthetic local task",
+    )
+    operator = sign_in(root)
+    assert (
+        operator.post(move_url(assigned), {"destination": destination.pk}, secure=True).status_code
+        == 409
+    )
+    assert (
+        operator.post(move_url(grant), {"destination": destination.pk}, secure=True).status_code
+        == 302
+    )
+    detail.refresh_from_db()
+    interaction.refresh_from_db()
+    assert detail.follow_up and detail.follow_up_grant == assigned
+    assert ticket.created_by_id == interaction.agent_id == grant.user_id
+    assert ticket.location_id == source.pk
+    task = reverse("my-follow-up", args=[source.pk, interaction.pk])
+    assert sign_in(recipient).get(task, secure=True).status_code == 200
+    updated = User.objects.get(pk=grant.user_id)
+    password = secrets.token_urlsafe(24)
+    updated.set_password(password)
+    updated.save(update_fields=["password"])
+    _, codes = enroll(updated)
+    client = Client()
+    assert client.post(
+        reverse("sign-in"), {"username": updated.username, "password": password}, secure=True
+    ).url == reverse("factor")
+    assert client.post(
+        reverse("factor"), {"code": codes[0], "recovery": "on"}, secure=True
+    ).url == reverse("home")
+    assert client.get(task, secure=True).status_code == 403
+    assert (
+        client.get(
+            reverse("my-follow-up", args=[destination.pk, interaction.pk]), secure=True
+        ).status_code
+        == 404
+    )
+
+
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("same_organization", [True, False])
 def test_audited_move_revokes_sessions_and_detailed_old_scope(assignments, same_organization):

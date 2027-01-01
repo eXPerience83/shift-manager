@@ -4,11 +4,16 @@
 {% block content %}
 <header class="pagehead">
   <p class="eyebrow">{{ store.name }}</p>
-  <h1>{% if pending %}{% translate "Pending follow-ups" context "primary navigation" %} · {{ page.paginator.count }}{% else %}{% translate "Reports" %}{% endif %}</h1>
+  <h1>{% if review %}{% translate "Follow-ups to review" %}{% elif pending %}{% translate "Pending follow-ups" context "primary navigation" %} · {{ page.paginator.count }}{% else %}{% translate "Reports" %}{% endif %}</h1>
   {% if not pending %}{% include 'queue/report_navigation.html' with can_serve=True history=True %}{% endif %}
   <a href="{% url 'location-queue' store.pk %}">{% translate "Back to queue" %}</a>
   {% if show_follow_up %}
     {% if pending %}
+      {% if review %}
+        <a href="?pending=1">{% translate "All pending follow-ups" %}</a>
+      {% elif needs_review %}
+        <a href="?pending=1&amp;review=1">{% translate "Follow-ups to review" %}</a>
+      {% endif %}
       {% if show_next_contact %}
         <a href="{% url 'my-follow-up-agenda' store.pk %}">{% translate "My follow-up agenda" %}</a>
         {% if not searching %}{% include 'queue/pending_filters.html' %}{% endif %}
@@ -35,10 +40,10 @@
 <ul class="location-list">
   {% for intervention in page %}
     <li class="panel">
-      <a href="{% url 'my-visit' store.pk intervention.pk %}?origin={% if pending %}pending{% else %}history{% endif %}{% if period %}&amp;period={{ period|urlencode }}{% endif %}{% if not searching %}&amp;page={{ page.number|unlocalize }}{% endif %}">{% blocktranslate with number=intervention.entry.number %}Ticket {{ number }}{% endblocktranslate %}</a>
-      · {{ intervention.ended_at|timezone:store_timezone }}
+      <a href="{% if review or pending and intervention.agent_id != user.pk %}{% url 'my-follow-up' store.pk intervention.pk %}{% else %}{% url 'my-visit' store.pk intervention.pk %}{% endif %}?origin={% if pending %}pending{% else %}history{% endif %}{% if period %}&amp;period={{ period|urlencode }}{% endif %}{% if review %}&amp;review=1{% endif %}{% if not searching %}&amp;page={{ page.number|unlocalize }}{% endif %}">{% blocktranslate with number=intervention.entry.number %}Ticket {{ number }}{% endblocktranslate %}</a>
+      {% if not review and intervention.agent_id == user.pk %}· {{ intervention.ended_at|timezone:store_timezone }}{% endif %}
       {% if not pending and show_category and intervention.entry.category_label %}· {{ intervention.entry.get_category_display }}{% endif %}
-      {% if show_customer_name and intervention.entry.details.customer_name %}· {{ intervention.entry.details.customer_name }}{% endif %}
+      {% if show_customer_name and intervention.agent_id == user.pk and intervention.entry.details.customer_name %}· {{ intervention.entry.details.customer_name }}{% endif %}
       {% if show_next_contact and intervention.entry.details.next_contact %}· {% translate "Next contact date" %}: {{ intervention.entry.details.next_contact }}{% endif %}
       {% if pending and show_next_contact %}
         <span class="status">{% if not intervention.entry.details.next_contact %}{% translate "Unscheduled follow-ups" %}{% elif intervention.entry.details.next_contact < today %}{% translate "Overdue follow-ups" %}{% elif intervention.entry.details.next_contact == today %}{% translate "Due today" %}{% else %}{% translate "Upcoming follow-ups" %}{% endif %}</span>
