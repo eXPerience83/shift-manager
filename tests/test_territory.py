@@ -274,6 +274,122 @@ def test_territory_changes_require_recent_superadmin_and_same_organization(scena
 
 
 @pytest.mark.django_db
+def test_territory_management_is_scoped_and_checks_stale_actions(scenario):
+    user, _, organization, store, direct, territory = scenario
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    client = verified_client(root)
+    page = reverse("platform-territories", args=[organization.pk])
+    other = Organization.objects.create(name="Outside")
+    external = Territory.objects.create(organization=other, name="Not shown")
+    other_store = Location.objects.create(organization=other, name="Outside store")
+    assert (
+        page
+        in client.get(
+            reverse("platform-stores", args=[organization.pk]), secure=True
+        ).content.decode()
+    )
+    response = client.get(page, secure=True)
+    assert response.status_code == 200 and "no-store" in response.headers["Cache-Control"]
+    assert (
+        store.name in response.content.decode() and external.name not in response.content.decode()
+    )
+    assert other_store.name not in response.content.decode()
+    assert user.username not in response.content.decode()
+
+    def submit(action, **data):
+        return client.post(page, {"action": action, **data}, secure=True).status_code
+
+    assert submit("create", name=territory.name) == 400
+    assert submit("create", name="Second territory") == 302
+    assert submit("rename", territory=territory.pk, revision=0, name="Changed") == 302
+    assert submit("rename", territory=territory.pk, revision=0, name="Stale") == 409
+    assert submit("move", store=store.pk, revision=0, territory=external.pk) == 404
+    assert submit("move", store=other_store.pk, revision=0, territory=territory.pk) == 404
+    assert submit("move", store=store.pk, revision=0, territory=territory.pk) == 302
+    assert submit("move", store=store.pk, revision=1) == 400
+    assert submit("move", store=store.pk, revision=0, territory=0) == 409
+    store.refresh_from_db()
+    assert store.territory_id == territory.pk
+    assert submit("move", store=store.pk, revision=1, territory=0) == 302
+    enroll(user)
+    assert submit("grant", territory=external.pk, revision=0, username=user.username) == 404
+    assert submit("grant", territory=territory.pk, revision=3, username=user.username) == 302
+    assert user.username in client.get(page, secure=True).content.decode()
+    assert submit("revoke", territory=territory.pk, revision=3, member=user.pk) == 409
+    assert submit("revoke", territory=territory.pk, revision=4, member=user.pk) == 302
+    assert LocationGrant.objects.filter(pk=direct.pk).exists()
+    assert not TerritoryGrant.objects.exists()
+    assert TerritoryEvent.objects.filter(actor=root).count() == 6
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["create", "rename"])
+def test_territory_name_error_preserves_visible_text_without_reusing_stale_changes(
+    scenario, action
+):
+    _, _, organization, _, _, territory = scenario
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    client = verified_client(root)
+    page = reverse("platform-territories", args=[organization.pk])
+    data = {"action": action, "name": 'New "<name>\x01'}
+    if action == "rename":
+        data.update(territory=territory.pk, revision=0)
+    response = client.post(page, data, secure=True)
+    assert response.status_code == 400
+    assert "Use visible text without control characters." in response.text
+    assert 'value="New &quot;&lt;name&gt;"' in response.text
+    assert "\x01" not in response.text
+    assert response.text.count('aria-invalid="true"') == 1
+    assert response.text.count('id="territory-name-error"') == 1
+    assert response.text.count('aria-describedby="territory-name-error"') == 1
+    assert not TerritoryEvent.objects.exists()
+    if action == "rename":
+        stale = client.post(page, {**data, "revision": 1, "name": "Stale"}, secure=True)
+        assert stale.status_code == 409 and "Stale" not in stale.text
+        assert 'value="Empty territory"' in stale.text
+        assert client.post(page, {**data, "name": "Current"}, secure=True).status_code == 302
+        rejected = client.post(page, data, secure=True)
+        assert rejected.status_code == 409
+        assert 'value="Current"' in rejected.text
+        assert 'value="New &quot;&lt;name&gt;"' not in rejected.text
+        assert "territory-name-error" not in rejected.text
+        assert TerritoryEvent.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_territory_page_denies_direct_access_and_expired_verification(scenario):
+    user, _, organization, _, _, territory = scenario
+    page = reverse("platform-territories", args=[organization.pk])
+    client = verified_client(user)
+    data = {"action": "rename", "territory": territory.pk, "revision": 0, "name": "Modified"}
+    assert client.get(page, secure=True).status_code == 404
+    assert client.post(page, data, secure=True).status_code == 404
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    client = verified_client(root, age=301)
+    assert client.post(page, data, secure=True).status_code == 403
+    assert (
+        client.post(
+            page,
+            {
+                "action": "grant",
+                "territory": territory.pk,
+                "revision": 0,
+                "username": user.username,
+            },
+            secure=True,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            page, {"action": "move", "store": "x", "territory": 0, "revision": 0}, secure=True
+        ).status_code
+        == 400
+    )
+    assert not TerritoryEvent.objects.exists()
+
+
+@pytest.mark.django_db
 def test_territory_never_supplies_store_authority(scenario):
     actor, _, organization, store, direct, territory = scenario
     outside = Location.objects.create(organization=organization, name="Synthetic second")

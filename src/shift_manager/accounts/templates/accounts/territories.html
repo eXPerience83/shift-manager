@@ -1,0 +1,88 @@
+{% extends "shell.html" %}
+{% load i18n l10n %}
+{% block title %}{{ organization.name }} · {% translate "Territories" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  <h1>{% translate "Territories" %}</h1>
+  <div class="actions">
+    <a class="button" href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
+    <a class="button primary" href="#add-territory">{% translate "Add territory" %}</a>
+  </div>
+  {% if failed %}
+    <p role="alert">{% translate "Check the form and try again." %}</p>
+  {% endif %}
+</header>
+<section class="panel stack" id="add-territory">
+  <h2>{% translate "Add territory" %}</h2>
+  <form method="post" class="stack admin-form">
+    {% csrf_token %}
+    <label for="territory-name">{% translate "Name" %}</label>
+    {% if rejected_name.action == "create" %}
+      <div id="territory-name-error">{{ rejected_name.errors }}</div>
+      <input id="territory-name" name="name" required maxlength="80" value="{{ rejected_name.value }}" aria-invalid="true" aria-describedby="territory-name-error">
+    {% else %}
+      <input id="territory-name" name="name" required maxlength="80">
+    {% endif %}
+    <button class="button primary" type="submit" name="action" value="create">{% translate "Add territory" %}</button>
+  </form>
+</section>
+{% for territory in territories %}
+  <section class="panel stack">
+    <h2>{{ territory.name }}</h2>
+    <form method="post" class="stack admin-form">
+      {% csrf_token %}
+      <input type="hidden" name="territory" value="{{ territory.pk|unlocalize }}">
+      <input type="hidden" name="revision" value="{{ territory.revision|unlocalize }}">
+      <label for="name-{{ territory.pk|unlocalize }}">{% translate "Name" %} · {{ territory.name }}</label>
+      {% if rejected_name.action == "rename" and rejected_name.territory == territory.pk %}
+        <div id="territory-name-error">{{ rejected_name.errors }}</div>
+        <input id="name-{{ territory.pk|unlocalize }}" name="name" value="{{ rejected_name.value }}" required maxlength="80" aria-invalid="true" aria-describedby="territory-name-error">
+      {% else %}
+        <input id="name-{{ territory.pk|unlocalize }}" name="name" value="{{ territory.name }}" required maxlength="80">
+      {% endif %}
+      <button class="button" type="submit" name="action" value="rename">{% translate "Save territory" %}</button>
+    </form>
+    <h3>{% translate "Coordinators" %}</h3>
+    {% for grant in territory.territorygrant_set.all %}
+      <form method="post" class="actions">
+        {% csrf_token %}
+        <input type="hidden" name="territory" value="{{ territory.pk|unlocalize }}">
+        <input type="hidden" name="revision" value="{{ territory.revision|unlocalize }}">
+        <input type="hidden" name="member" value="{{ grant.user_id|unlocalize }}">
+        <span>{{ grant.user.get_username }}</span>
+        <button class="button" type="submit" name="action" value="revoke"
+                aria-label="{% translate 'Remove role' %} · {{ grant.user.get_username }} · {{ territory.name }}">{% translate "Remove role" %}</button>
+      </form>
+    {% endfor %}
+    <form method="post" class="stack admin-form">
+      {% csrf_token %}
+      <input type="hidden" name="territory" value="{{ territory.pk|unlocalize }}">
+      <input type="hidden" name="revision" value="{{ territory.revision|unlocalize }}">
+      <label for="member-{{ territory.pk|unlocalize }}">{% translate "Existing username" %} · {{ territory.name }}</label>
+      <input id="member-{{ territory.pk|unlocalize }}" name="username" required maxlength="150" autocomplete="off">
+      <button class="button" type="submit" name="action" value="grant">{% translate "Assign role" %}</button>
+    </form>
+  </section>
+{% endfor %}
+{% if territories %}
+  <section class="panel stack">
+    <h2>{% translate "Stores" %}</h2>
+    {% for store in stores %}
+      <form method="post" class="stack admin-form">
+        {% csrf_token %}
+        <input type="hidden" name="store" value="{{ store.pk|unlocalize }}">
+        <input type="hidden" name="revision" value="{{ store.territory_revision|unlocalize }}">
+        <label for="store-{{ store.pk|unlocalize }}">{{ store.name }} · {% translate "Territory" %}</label>
+        <select id="store-{{ store.pk|unlocalize }}" name="territory">
+          <option value="0">{% translate "No territory" %}</option>
+          {% for territory in territories %}
+            <option value="{{ territory.pk|unlocalize }}"{% if store.territory_id == territory.pk %} selected{% endif %}>{{ territory.name }}</option>
+          {% endfor %}
+        </select>
+        <button class="button" type="submit" name="action" value="move">{% translate "Apply" %}</button>
+      </form>
+    {% endfor %}
+  </section>
+{% endif %}
+{% endblock %}

@@ -12,6 +12,7 @@ from shift_manager.accounts import (
     platform,
     reassignment,
     staff,
+    territories,
     trusted_devices,
 )
 from shift_manager.accounts import views as account_views
@@ -46,6 +47,11 @@ urlpatterns = [
         name="organization-identity",
     ),
     path("organizations/<int:organization_id>/", platform.stores, name="platform-stores"),
+    path(
+        "organizations/<int:organization_id>/territories/",
+        territories.manage,
+        name="platform-territories",
+    ),
     path(
         "organizations/<int:organization_id>/appearance/",
         platform.appearance,
