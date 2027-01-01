@@ -58,6 +58,7 @@ def _eligible_invitee(user, store_id):
         or user.is_superuser
         or user.has_usable_password()
         or Factor.objects.filter(user=user).exists()
+        or user.territorygrant_set.exists()
     ):
         return False
     grants = list(LocationGrant.objects.filter(user=user).values_list("location_id", "role"))
@@ -83,6 +84,7 @@ def _prepare_invitee(username, store, issuer):
                 or user.is_superuser
                 or user.has_usable_password()
                 or Factor.objects.filter(user=user).exists()
+                or user.territorygrant_set.exists()
                 or LocationGrant.objects.filter(user=user).exists()
             ):
                 return None
