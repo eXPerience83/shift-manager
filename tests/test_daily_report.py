@@ -235,7 +235,7 @@ def test_report_does_not_expand_scope_for_transient_coordinator(settings, monkey
     from shift_manager.queue import reports
 
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    organization = Organization.objects.create(name="Synthetic")
+    organization = Organization.objects.create(name="Synthetic", report_mode=1)
     store = Location.objects.create(organization=organization, name="Synthetic North")
     actor = User.objects.create_user(username="synthetic-agent")
     other = User.objects.create_user(username="synthetic-other")
@@ -291,7 +291,7 @@ def test_report_uses_refreshed_activity_but_enforces_absolute_limit(
 
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     organization = Organization.objects.create(
-        name="Synthetic", agent_idle_minutes=1, agent_absolute_minutes=2
+        name="Synthetic", report_mode=1, agent_idle_minutes=1, agent_absolute_minutes=2
     )
     store = Location.objects.create(organization=organization, name="Synthetic North")
     actor = User.objects.create_user(username="synthetic-agent")
@@ -332,7 +332,7 @@ def test_report_rechecks_session_after_final_privacy_check(settings, monkeypatch
 
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     organization = Organization.objects.create(
-        name="Synthetic", agent_idle_minutes=1, agent_absolute_minutes=2
+        name="Synthetic", report_mode=1, agent_idle_minutes=1, agent_absolute_minutes=2
     )
     store = Location.objects.create(organization=organization, name="Synthetic North")
     actor = User.objects.create_user(username="synthetic-agent")
@@ -365,7 +365,7 @@ def test_report_returns_busy_when_user_is_locked(settings, route):
     from django.db import connection, transaction
 
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    organization = Organization.objects.create(name="Synthetic")
+    organization = Organization.objects.create(name="Synthetic", report_mode=1)
     store = Location.objects.create(organization=organization, name="Synthetic North")
     actor = User.objects.create_user(username="synthetic-agent")
     LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
