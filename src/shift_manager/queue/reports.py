@@ -5,7 +5,6 @@ from zoneinfo import ZoneInfo
 
 from django import forms
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.models import Avg, Count, F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, TruncDate
@@ -17,8 +16,12 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from shift_manager.accounts.models import LocationGrant
-from shift_manager.accounts.permissions import grants_for
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
+from shift_manager.queue.report_access import (
+    report_scope,
+    require_same_report_scope,
+    retry_busy_report,
+)
 from shift_manager.queue.service import QUEUE_READ_ROLES, _location
 
 
@@ -90,19 +93,17 @@ def daily_activity(interventions, start, end, *, own):
     ]
 
 
-def _report_roles(user, store):
-    return set(grants_for(user).filter(location=store).values_list("role", flat=True))
-
-
 @never_cache
 @require_safe
 @login_required
+@retry_busy_report
 def daily_report(request, location_id):
     role = LocationGrant.Role
     store = _location(request.user, location_id, roles=QUEUE_READ_ROLES)
-    roles = _report_roles(request.user, store)
-    if not roles:
-        raise PermissionDenied
+    initial = report_scope(request, store.pk)
+    # Only use roles captured in the snapshot checked again at delivery.
+    grants, *_ = initial
+    roles = {role for _, role in grants}
     can_compare = bool(roles.intersection({role.LOCATION_ADMIN, role.COORDINATOR}))
     can_serve = role.AGENT in roles
     zone = ZoneInfo(store.timezone_name)
@@ -117,7 +118,9 @@ def daily_report(request, location_id):
         "report_url": reverse("daily-report", args=[store.pk]),
     }
     if form.is_bound and not form.is_valid():
-        return render(request, "queue/daily_report.html", context, status=400)
+        response = render(request, "queue/daily_report.html", context, status=400)
+        require_same_report_scope(request, store.pk, initial)
+        return response
     filters = form.cleaned_data if form.is_bound else {}
     day = filters.get("day") or today
     end = filters.get("end_day") or day
@@ -143,6 +146,5 @@ def daily_report(request, location_id):
         )
     response = render(request, "queue/daily_report.html", context)
     # Check live grants outside the read snapshot before returning calculated totals.
-    if _report_roles(request.user, store) != roles:
-        raise PermissionDenied
+    require_same_report_scope(request, store.pk, initial)
     return response

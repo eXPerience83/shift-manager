@@ -28,6 +28,11 @@ from shift_manager.queue.details import FIELD_LABELS, ExportDateForm, PrivateVis
 from shift_manager.queue.field_policy import effective_hidden_fields
 from shift_manager.queue.follow_up import closure_expired_through
 from shift_manager.queue.models import Interaction, VisitDetails
+from shift_manager.queue.report_access import (
+    report_scope,
+    require_same_report_scope,
+    retry_busy_report,
+)
 from shift_manager.queue.reports import local_day_interventions
 from shift_manager.queue.service import _location
 
@@ -145,19 +150,28 @@ def _spreadsheet_text(value):
 @never_cache
 @require_POST
 @login_required
-@transaction.atomic
+@retry_busy_report
 def export_my_visits(request, location_id):
     request.exception_reporter_filter = PrivateVisitReporter()
+    initial, response = _export_my_visits(request, location_id)
+    if initial is not None:
+        require_same_report_scope(request, location_id, initial, personal=True, export=True)
+    return response
+
+
+@transaction.atomic
+def _export_my_visits(request, location_id):
     store = _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=True)
     organization = Organization.objects.select_for_update(no_key=True).get(pk=store.organization_id)
     if VisitExportRestriction.denies(organization.pk, store.pk, request.user.pk):
         raise PermissionDenied
     if not privacy_journal.current():
-        return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+        return None, HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+    initial = report_scope(request, store.pk, personal=True, export=True)
 
     filters = ExportDateForm(request.POST)
     if not filters.is_valid():
-        return HttpResponse(_("Choose a valid closure date."), status=400)
+        return initial, HttpResponse(_("Choose a valid closure date."), status=400)
     day = filters.cleaned_data["day"]
     zone = ZoneInfo(store.timezone_name)
     expired = (
@@ -216,4 +230,4 @@ def export_my_visits(request, location_id):
                 *(_spreadsheet_text(values.get(name)) for name in fields),
             ]
         )
-    return csv_response
+    return initial, csv_response

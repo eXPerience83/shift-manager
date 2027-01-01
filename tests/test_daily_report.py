@@ -5,10 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from cryptography.fernet import Fernet
+from django.contrib.sessions.models import Session
 from django.db import connections
 from django.urls import reverse
 from test_visit_details import sign_in
 
+from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import Location, LocationGrant, Organization, User
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent, VisitDetails
 
@@ -158,6 +160,38 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings, monkeypa
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("change", ["factor", "login", "grants", "policy"])
+def test_report_checks_persisted_authorization_at_delivery(settings, monkeypatch, change):
+    from shift_manager.queue import reports
+
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    actor = User.objects.create_user(username="synthetic-commercial")
+    grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    client = sign_in(actor)
+    original = reports.render
+
+    def change_after_render(*args, **kwargs):
+        response = original(*args, **kwargs)
+        if change == "factor":
+            enroll(actor)
+        elif change == "login":
+            Session.objects.filter(session_key=client.session.session_key).delete()
+        elif change == "grants":
+            grant.delete()
+            LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+        else:
+            Organization.objects.filter(pk=organization.pk).update(hidden_visit_fields=["notes"])
+        return response
+
+    monkeypatch.setattr(reports, "render", change_after_render)
+    response = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert response.status_code == 403
+    assert b"Synthetic North" not in response.content
+
+
+@pytest.mark.django_db(transaction=True)
 def test_report_uses_actual_local_date_when_clocks_move_back_across_midnight(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
     parent = Organization.objects.create(name="Synthetic A")
@@ -194,3 +228,165 @@ def test_report_duration_display(duration, display):
     from shift_manager.queue.templatetags.queue_display import elapsed_time
 
     assert elapsed_time(duration) == display
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_does_not_expand_scope_for_transient_coordinator(settings, monkeypatch):
+    from shift_manager.queue import reports
+
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    actor = User.objects.create_user(username="synthetic-agent")
+    other = User.objects.create_user(username="synthetic-other")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    client = sign_in(actor)
+    ended = datetime(2026, 12, 4, 12, tzinfo=UTC)
+    for number, agent in enumerate((actor, other), start=1):
+        entry = QueueEntry.objects.create(
+            location=store, number=number, created_by=agent, arrived_at=ended - timedelta(minutes=5)
+        )
+        Interaction.objects.create(
+            entry=entry, agent=agent, started_at=ended - timedelta(minutes=1), ended_at=ended
+        )
+
+    original_scope = reports.report_scope
+    original_render = reports.render
+    transient = None
+
+    def grant_after_scope(*args, **kwargs):
+        nonlocal transient
+        scope = original_scope(*args, **kwargs)
+        transient = LocationGrant.objects.create(
+            user=actor, location=store, role=LocationGrant.Role.COORDINATOR
+        )
+        return scope
+
+    def revoke_before_delivery(*args, **kwargs):
+        response = original_render(*args, **kwargs)
+        transient.delete()
+        return response
+
+    monkeypatch.setattr(reports, "report_scope", grant_after_scope)
+    monkeypatch.setattr(reports, "render", revoke_before_delivery)
+    response = client.get(
+        reverse("daily-report", args=[store.pk]), {"day": "2026-12-04"}, secure=True
+    )
+    assert response.status_code == 200
+    assert response.context["own"]
+    assert response.context["timings"]["count"] == 1
+    assert response.context["visits"] is None
+    assert b"Completed visits" not in response.content
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("absolute_expired", [False, True])
+def test_report_uses_refreshed_activity_but_enforces_absolute_limit(
+    settings, monkeypatch, absolute_expired
+):
+    from django.utils import timezone
+
+    from shift_manager.accounts import sessions
+    from shift_manager.queue import reports
+
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization = Organization.objects.create(
+        name="Synthetic", agent_idle_minutes=1, agent_absolute_minutes=2
+    )
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    actor = User.objects.create_user(username="synthetic-agent")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    client = sign_in(actor)
+    session = client.session
+    now = timezone.now()
+    timestamp = int(now.timestamp())
+    session[sessions.VERIFIED] = {
+        **session[sessions.VERIFIED],
+        "start": timestamp - (119 if absolute_expired else 60),
+        "seen": timestamp - 59,
+    }
+    session.save()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    original_render = reports.render
+
+    def advance_before_delivery(*args, **kwargs):
+        nonlocal now
+        response = original_render(*args, **kwargs)
+        now += timedelta(seconds=2)
+        return response
+
+    monkeypatch.setattr(reports, "render", advance_before_delivery)
+    response = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert response.status_code == (403 if absolute_expired else 200)
+    if absolute_expired:
+        assert b"Synthetic North" not in response.content
+    else:
+        assert client.session[sessions.VERIFIED]["seen"] == timestamp
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_rechecks_session_after_final_privacy_check(settings, monkeypatch):
+    from django.utils import timezone
+
+    from shift_manager.queue import privacy_journal, reports
+
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization = Organization.objects.create(
+        name="Synthetic", agent_idle_minutes=1, agent_absolute_minutes=2
+    )
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    actor = User.objects.create_user(username="synthetic-agent")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    client = sign_in(actor, age=119)
+    render = reports.render
+    current = privacy_journal.current
+
+    def after_wait():
+        nonlocal now
+        now += timedelta(seconds=2)
+        return current()
+
+    def before_delivery(*args, **kwargs):
+        response = render(*args, **kwargs)
+        monkeypatch.setattr(privacy_journal, "current", after_wait)
+        return response
+
+    monkeypatch.setattr(reports, "render", before_delivery)
+    response = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert response.status_code == 403
+    assert b"Synthetic North" not in response.content
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["daily-report", "my-visits", "export-my-visits"])
+def test_report_returns_busy_when_user_is_locked(settings, route):
+    from django.db import connection, transaction
+
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    actor = User.objects.create_user(username="synthetic-agent")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    client = sign_in(actor)
+    url = reverse(route, args=[store.pk])
+
+    def request_report():
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SET statement_timeout = '2s'")
+            if route == "export-my-visits":
+                response = client.post(url, {"day": "2026-12-04"}, secure=True)
+            else:
+                response = client.get(url, secure=True)
+            return response.status_code, response.content
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            User.objects.select_for_update().get(pk=actor.pk)
+            status, content = pool.submit(request_report).result(timeout=10)
+    assert status == 503
+    assert b"Synthetic North" not in content

@@ -147,6 +147,56 @@ def test_reassigned_follow_up_is_operational_only(scenario):
 
 
 @pytest.mark.django_db
+def test_own_task_projection_stays_minimal_on_direct_and_invalid_requests(scenario):
+    store, _, actor, _ = scenario
+    now = datetime.now(UTC)
+    _, final = saved_follow_up(
+        store,
+        actor,
+        now,
+        follow_up=True,
+        next_contact=now.date(),
+        customer_name="Synthetic family",
+        email="private@example.invalid",
+        carrier="name:Private carrier",
+    )
+    client = sign_in(actor)
+    history = reverse("my-visit", args=[store.pk, final.pk])
+    task = reverse("my-follow-up", args=[store.pk, final.pk])
+    assert (
+        task.encode()
+        in client.get(reverse("my-visits", args=[store.pk]) + "?pending=1", secure=True).content
+    )
+    assert "private@example.invalid" in client.get(history, secure=True).text
+    visits = reverse("my-visits", args=[store.pk])
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    for route in (visits + "?pending=1", agenda):
+        for term in ("family", "private@example.invalid"):
+            result = client.post(route, {"customer": term, "page": 2}, secure=True)
+            assert result.status_code == 200 and task.encode() not in result.content
+            if route == agenda:
+                assert result.context["total"] == result.context["day_total"] == 0
+            else:
+                assert result.context["page"].paginator.count == 0
+        result = client.post(route, {"customer": "delivery"}, secure=True)
+        assert task.encode() in result.content and "Synthetic family" not in result.text
+    for term in ("family", "private@example.invalid"):
+        result = client.post(visits, {"customer": term}, secure=True)
+        assert history.encode() in result.content and "Synthetic family" in result.text
+    for response in (
+        client.get(task + "?origin=history", secure=True),
+        client.post(task, {"action": "reschedule", "next_contact": "invalid"}, secure=True),
+    ):
+        assert "Confirm synthetic delivery" in response.text
+        assert "Synthetic family" not in response.text
+        assert (
+            "private@example.invalid" not in response.text
+            and "Private carrier" not in response.text
+        )
+        assert response.context["return_url"].endswith("?pending=1")
+
+
+@pytest.mark.django_db
 def test_task_projection_revokes_access_when_details_become_hidden(scenario):
     store, _, actor, colleague = scenario
     entry, final = saved_follow_up(store, actor, datetime.now(UTC), follow_up=True)
@@ -350,12 +400,12 @@ def test_personal_week_uses_store_calendar_and_links_only_owned_tasks(scenario, 
     days = response.context["days"]
     assert [day for day, _, _ in days] == [date(2028, 12, day) for day in range(25, 32)]
     assert [count for _, count, _ in days] == [0] * 6 + [1]
-    assert list(response.context["contacts"]) == [(ending.pk, ending.entry.number, actor.pk)]
+    assert list(response.context["contacts"]) == [(ending.pk, ending.entry.number)]
     next_week = client.get(response.context["next"], secure=True)
     assert next_week.context["days"][0][:2] == (date(2029, 1, 1), 1)
     assert next_week.context["days"][-1][0] == date(2029, 1, 7)
     monday = client.get(next_week.context["days"][0][2], secure=True)
-    assert list(monday.context["contacts"]) == [(following.pk, following.entry.number, actor.pk)]
+    assert list(monday.context["contacts"]) == [(following.pk, following.entry.number)]
     assert client.get(next_week.context["today"], secure=True).context["day"] == date(2028, 12, 31)
     assert client.get(url, {"day": "2028-02-29"}, secure=True).context["day"] == date(2028, 2, 29)
     assert client.get(url, {"day": "2029-02-29"}, secure=True).status_code == 404
@@ -390,10 +440,11 @@ def test_search_notes_only_in_authorized_visits_before_counts(scenario, monkeypa
 
     history = reverse("my-visits", args=[store.pk])
     agenda = reverse("my-follow-up-agenda", args=[store.pk])
-    address = reverse("my-visit", args=[store.pk, final.pk]).encode()
     payload = {"customer": "iphone"}
     for url in (history, history + "?pending=1&period=today", agenda):
         result = client.post(url, payload, secure=True)
+        route = "my-visit" if url == history else "my-follow-up"
+        address = reverse(route, args=[store.pk, final.pk]).encode()
         assert result.status_code == 200 and address in result.content
         assert b"Synthetic iPhone delivery" not in result.content
         assert "no-store" in result["Cache-Control"]
@@ -404,7 +455,7 @@ def test_search_notes_only_in_authorized_visits_before_counts(scenario, monkeypa
         )
         if url == agenda:
             assert result.context["total"] == result.context["day_total"] == 1
-            assert list(result.context["contacts"]) == [(final.pk, final.entry.number, actor.pk)]
+            assert list(result.context["contacts"]) == [(final.pk, final.entry.number)]
         else:
             assert result.context["page"].paginator.count == 1
 
@@ -425,6 +476,8 @@ def test_search_notes_only_in_authorized_visits_before_counts(scenario, monkeypa
     store.organization.save(update_fields=["hidden_visit_fields"])
     for url in (history, history + "?pending=1", agenda):
         result = client.post(url, payload, secure=True)
+        route = "my-visit" if url == history else "my-follow-up"
+        address = reverse(route, args=[store.pk, final.pk]).encode()
         assert result.status_code == 200 and address not in result.content
         assert "Notes" not in result.context["search"].fields["customer"].label
         if url == agenda:
@@ -469,13 +522,14 @@ def test_document_search_respects_effective_visibility_on_all_personal_lists(
     saved_visit(store, actor, now, privacy=VisitDetails.Privacy.RESTRICTED, **data)
     history = reverse("my-visits", args=[store.pk])
     agenda = reverse("my-follow-up-agenda", args=[store.pk])
-    detail = reverse("my-visit", args=[store.pk, final.pk]).encode()
     for hidden in ([], ["customer_type"], ["document_number"], ["document_type"]):
         organization.hidden_visit_fields = hidden
         organization.save(update_fields=["hidden_visit_fields"])
         visible = not hidden or (hidden == ["customer_type"] and kind != "cif")
         for url in (history, history + "?pending=1&period=today", agenda):
             result = client.post(url, {"customer": number}, secure=True)
+            route = "my-visit" if url == history else "my-follow-up"
+            detail = reverse(route, args=[store.pk, final.pk]).encode()
             assert result.status_code == 200 and (detail in result.content) == visible
             assert "no-store" in result["Cache-Control"]
             if url == agenda:
@@ -534,7 +588,7 @@ def test_personal_agenda_search_pages_use_post_and_keep_safe_day(scenario, monke
         in first.content
     )
     second = client.post(url, payload | {"page": 2}, secure=True)
-    assert list(second.context["contacts"]) == [(final.pk, final.entry.number, actor.pk)]
+    assert list(second.context["contacts"]) == [(final.pk, final.entry.number)]
     assert b'origin=agenda&amp;day=2028-02-29"' in second.content
     assert second.context["list_url"] == url
     assert client.post(url, {"customer": "missing"}, secure=True).context["day_total"] == 0
@@ -650,7 +704,8 @@ def test_hidden_company_identifier_cannot_reappear_through_follow_up_counts(scen
         assert client.get(agenda, secure=True).context["day_total"] == expected
         pending = client.get(history, {"pending": "1", "period": "today"}, secure=True)
         assert pending.context["page"].paginator.count == expected
-        assert (detail.encode() in pending.content) == bool(expected)
+        task = reverse("my-follow-up", args=[store.pk, intervention.pk])
+        assert (task.encode() in pending.content) == bool(expected)
         result = client.post(history, {"customer": "A00000000"}, secure=True)
         assert result.context["page"].paginator.count == expected
         assert (b"A00000000" in client.get(detail, secure=True).content) == bool(expected)
@@ -678,7 +733,7 @@ def test_hidden_fields_cannot_restore_pending_matches_or_date_filters(
         customer_name="Synthetic contact",
     )
     history = reverse("my-visits", args=[store.pk])
-    payload = {"customer": "Synthetic contact"}
+    payload = {"customer": "delivery"}
     today = history + "?pending=1&period=today"
     visible = client.post(today, payload, secure=True)
     assert visible.context["page"].paginator.count == 1
@@ -732,8 +787,10 @@ def test_incomplete_follow_ups_are_not_counted_but_can_be_resolved(scenario, mon
     detail = reverse("my-visit", args=[store.pk, old_intervention.pk])
     assert client.get(queue, secure=True).context["reminder"]["total"] == 1
     assert detail.encode() not in client.get(pending, secure=True).content
+    task = reverse("my-follow-up", args=[store.pk, old_intervention.pk])
+    assert task.encode() in client.get(pending + "&review=1", secure=True).content
     assert list(client.get(agenda, secure=True).context["contacts"]) == [
-        (valid_intervention.pk, valid.number, actor.pk)
+        (valid_intervention.pk, valid.number)
     ]
     assert sign_in(colleague).post(detail, {"action": "resolve"}, secure=True).status_code == 404
     assert b'name="next_contact"' not in client.get(detail, secure=True).content
@@ -944,6 +1001,8 @@ def test_visit_reads_reject_results_after_policy_change(scenario, monkeypatch, r
         if route == "pending":
             url += "?pending=1"
         request, data = client.post, {"customer": "delivery"}
+        if route in {"pending", "my-follow-up-agenda"}:
+            detail = reverse("my-follow-up", args=[store.pk, final.pk])
         marker = detail.encode()
     assert marker in request(url, data, secure=True).content
 

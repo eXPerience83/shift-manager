@@ -183,6 +183,37 @@ def test_operational_grants_do_not_authorize_personal_search_detail_or_export(se
 
 
 @pytest.mark.django_db(transaction=True)
+def test_export_discards_response_and_attachment_after_grant_change(settings, monkeypatch):
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    store = Location.objects.create(
+        organization=Organization.objects.create(name="Synthetic"), name="North"
+    )
+    actor = User.objects.create_user(username="synthetic-commercial")
+    grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    client = sign_in(actor)
+    original = exports._export_my_visits
+
+    def change_grant(*args, **kwargs):
+        result = original(*args, **kwargs)
+        assert result[1].headers["Content-Disposition"].startswith("attachment;")
+        grant.delete()
+        LocationGrant.objects.create(
+            user=actor, location=store, role=LocationGrant.Role.COORDINATOR
+        )
+        return result
+
+    monkeypatch.setattr(exports, "_export_my_visits", change_grant)
+    response = client.post(
+        reverse("export-my-visits", args=[store.pk]),
+        {"day": timezone.localdate().isoformat()},
+        secure=True,
+    )
+    assert response.status_code == 403
+    assert "Content-Disposition" not in response.headers
+    assert not response.headers["Content-Type"].startswith("text/csv")
+
+
+@pytest.mark.django_db(transaction=True)
 def test_postgresql_serializes_export_and_new_store_restriction(settings, monkeypatch):
     assert connection.vendor == "postgresql"
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")

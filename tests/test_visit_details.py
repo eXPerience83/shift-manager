@@ -298,7 +298,8 @@ def test_transfer_keeps_old_intervention_without_exposing_closing_details(scenar
     assert first.get(new_url, secure=True).status_code == 404
     assert b"Private synthetic notes" in second.get(new_url, secure=True).content
     listed = reverse("my-visits", args=[store.pk]) + "?pending=1"
-    assert new_url.encode() in second.get(listed, secure=True).content
+    task = reverse("my-follow-up", args=[store.pk, current.pk])
+    assert task.encode() in second.get(listed, secure=True).content
     assert old_url.encode() not in first.get(listed, secure=True).content
 
 
@@ -890,7 +891,7 @@ def test_follow_up_can_be_rescheduled_and_resolved_only_by_its_authorized_owner(
         ).status_code
         == 302
     )
-    detail = reverse("my-visit", args=[store.pk, intervention.pk])
+    detail = reverse("my-follow-up", args=[store.pk, intervention.pk])
     pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
     unscheduled = pending + "&period=unscheduled"
     assert detail.encode() in client.get(unscheduled, secure=True).content
