@@ -21,6 +21,8 @@ DEVICE_COOKIE = "__Host-shift-manager-device-token"
 
 
 def device_policy(user):
+    if user.territorygrant_set.exists():
+        return None
     grants = list(
         LocationGrant.objects.filter(
             user=user, user__is_active=True, user__is_staff=False, user__is_superuser=False

@@ -10,6 +10,7 @@ from shift_manager.accounts.models import (
     DEFAULT_AGENT_IDLE_MINUTES,
     Factor,
     LocationGrant,
+    TerritoryGrant,
     User,
 )
 from shift_manager.accounts.trusted_devices import device_session_is_valid
@@ -33,6 +34,7 @@ def password_only_accounts():
     return User.objects.filter(
         Exists(grants),
         ~Exists(requiring_mfa),
+        ~Exists(TerritoryGrant.objects.filter(user_id=OuterRef("pk"))),
         is_active=True,
         is_staff=False,
         is_superuser=False,
@@ -70,7 +72,7 @@ def session_factor_is_valid(user, marker):
 
 
 def session_limits(user):
-    if user.is_staff or user.is_superuser:
+    if user.is_staff or user.is_superuser or TerritoryGrant.objects.filter(user=user).exists():
         return IDLE_SECONDS, ABSOLUTE_SECONDS
     limits = LocationGrant.objects.filter(user=user).aggregate(
         privileged=Count("pk", filter=~Q(role=LocationGrant.Role.AGENT)),

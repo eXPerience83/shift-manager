@@ -27,6 +27,9 @@ from shift_manager.accounts.models import (
     Organization,
     RecoveryCheckpoint,
     StaffInvitation,
+    Territory,
+    TerritoryEvent,
+    TerritoryGrant,
     TrustedDevice,
     User,
     VisitExportRestriction,
@@ -158,7 +161,7 @@ def capture(recovery_id, *, initialize=False):
             if row[field] is not None:
                 row[field] = row[field].isoformat()
     return {
-        "version": 2,
+        "version": 3,
         "initialize": initialize,
         "id": recovery_id,
         "journal": settings.VISIT_PRIVACY_JOURNAL_ID,
@@ -189,7 +192,14 @@ def capture(recovery_id, *, initialize=False):
             "agent_idle_minutes",
             "agent_absolute_minutes",
         ),
-        "locations": _rows(Location.objects, "id", "name", "organization_id"),
+        "locations": _rows(
+            Location.objects, "id", "name", "organization_id", "territory_id", "territory_revision"
+        ),
+        "territory_history": _territory_history(),
+        "territories": _rows(Territory.objects, "id", "name", "organization_id", "revision"),
+        "territory_grants": _rows(
+            TerritoryGrant.objects, "id", "user_id", "organization_id", "territory_id"
+        ),
         "grants": _rows(LocationGrant.objects, "user_id", "location_id", "role"),
         "restrictions": restrictions,
         "pending_invitations": _pending_invitation_reference(),
@@ -285,6 +295,7 @@ def _reconcile_invitations(reference, identities, locations):
             or user.has_usable_password()
             or Factor.objects.filter(user=user).exists()
             or LocationGrant.objects.filter(user=user).exists()
+            or TerritoryGrant.objects.filter(user=user).exists()
             or StaffInvitation.objects.filter(user=user).exists()
         ):
             continue
@@ -317,6 +328,110 @@ def _session_limits(current):
     ):
         raise RecoveryError("Capture a valid current organization session policy.")
     return idle, absolute
+
+
+def _territory_history():
+    """Bind the entire ordered transition history, including moves back to a former scope."""
+    previous = {}
+    evidence = []
+    for event in TerritoryEvent.objects.order_by("pk").iterator():
+        organization = event.organization_id
+        if organization in previous and event.at <= previous[organization]:
+            raise RecoveryError("Ambiguous territory transition order.")
+        previous[organization] = event.at
+        identity = (
+            event.pk,
+            organization,
+            event.action,
+            event.location_id,
+            event.previous_id,
+            event.territory_id,
+            event.subject_id,
+            event.actor_id,
+            event.at.isoformat(),
+        )
+        evidence.append(fingerprint(repr(identity)))
+    return evidence
+
+
+def _reconcile_territories(reference, active):
+    """Retain proven assignments only. A changed store boundary needs separate review."""
+    try:
+        if reference["territory_history"] != _territory_history():
+            raise RecoveryError("The territory history differs from the current reference.")
+        scopes = reference["territories"]
+        memberships = reference["locations"]
+        grants = reference["territory_grants"]
+        current = {row["id"]: row for row in scopes}
+        stores = {row["id"]: row for row in memberships}
+        proven = {
+            (row["id"], row["organization_id"], row["territory_id"], row["user_id"])
+            for row in grants
+        }
+        if (
+            len(current) != len(scopes)
+            or len(stores) != len(memberships)
+            or len(proven) != len(grants)
+        ):
+            raise RecoveryError("Duplicate territory identity in recovery reference.")
+        for row in scopes:
+            if (
+                any(type(row[key]) is not int for key in ("id", "organization_id", "revision"))
+                or not 0 <= row["revision"] < 2**63 - 1
+                or not row["name"]
+            ):
+                raise RecoveryError("Invalid territory in recovery reference.")
+            validate_display_name(row["name"])
+        for row in memberships:
+            territory_id = row["territory_id"]
+            if (
+                any(
+                    type(row[key]) is not int
+                    for key in ("id", "organization_id", "territory_revision")
+                )
+                or not 0 <= row["territory_revision"] < 2**63 - 1
+                or (
+                    territory_id is not None
+                    and (
+                        type(territory_id) is not int
+                        or current[territory_id]["organization_id"] != row["organization_id"]
+                    )
+                )
+            ):
+                raise RecoveryError("Invalid store territory in recovery reference.")
+        for grant in proven:
+            if (
+                any(type(value) is not int for value in grant)
+                or current[grant[2]]["organization_id"] != grant[1]
+            ):
+                raise RecoveryError("Invalid scope of a territory grant.")
+        for territory in Territory.objects.all():
+            row = current[territory.pk]
+            if (
+                territory.organization_id != row["organization_id"]
+                or territory.name != row["name"]
+                or territory.revision > row["revision"]
+            ):
+                raise RecoveryError("A territory cannot be reconciled.")
+            territory.revision = row["revision"] + 1
+            territory.save(update_fields=["revision"])
+        for store in Location.objects.all():
+            row = stores[store.pk]
+            if (
+                store.territory_id != row["territory_id"]
+                or store.territory_revision > row["territory_revision"]
+            ):
+                raise RecoveryError("A store has changed territory since the archive.")
+            store.territory_revision = row["territory_revision"] + 1
+            store.save(update_fields=["territory_revision"])
+        for grant in TerritoryGrant.objects.all():
+            key = (grant.pk, grant.organization_id, grant.territory_id, grant.user_id)
+            if key not in proven or grant.user_id not in active:
+                grant.delete()
+    except (KeyError, TypeError, ValidationError) as error:
+        raise RecoveryError(
+            "Supply the current territory authority and store memberships."
+        ) from error
 
 
 def _reconcile_scopes(reference):
@@ -497,7 +612,7 @@ def reconcile(reference, digest):
     if (
         not valid_id(recovery_id)
         or type(reference["version"]) is not int
-        or reference["version"] not in (1, 2)
+        or reference["version"] not in (1, 2, 3)
         or reference["id"] != recovery_id
         or reference["journal"] != settings.VISIT_PRIVACY_JOURNAL_ID
         or reference["revision"] > int(settings.VISIT_PRIVACY_MIN_REVISION)
@@ -515,8 +630,10 @@ def reconcile(reference, digest):
         return None
     if database_id:
         raise RecoveryError("This database already has a recovery approval. Use a fresh target.")
-    if reference["version"] != 2:
-        raise RecoveryError("Capture a new version 2 reference with current session policies.")
+    if reference["version"] != 3:
+        raise RecoveryError(
+            "Capture a new version 3 reference with current territory history and session policies."
+        )
     if reference["initialize"] and not _uninitialized():
         raise RecoveryError("The initialization reference requires a fresh, empty database.")
     agents = set()
@@ -532,6 +649,7 @@ def reconcile(reference, digest):
     # assignments must still prevent a move out of their originating store.
     _reconcile_follow_ups(reference)
     _reconcile_grants(reference, active, locations)
+    _reconcile_territories(reference, active)
     _reconcile_exports(reference, identities, locations)
     # A backup can predate an operator tightening the sign-in policy.
     Organization.objects.filter(agent_mfa_required=False).update(
