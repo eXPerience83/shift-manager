@@ -40,8 +40,8 @@ def sign_in(actor, *, age=0):
 @pytest.fixture
 def scenario(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    parent = Organization.objects.create(name="Synthetic A")
-    outside = Organization.objects.create(name="Synthetic B")
+    parent = Organization.objects.create(name="Synthetic A", report_mode=1)
+    outside = Organization.objects.create(name="Synthetic B", report_mode=1)
     store = Location.objects.create(organization=parent, name="Synthetic North")
     ServiceCategory.objects.create(organization=parent, name="Synthetic reason")
     other = Location.objects.create(organization=outside, name="Synthetic West")

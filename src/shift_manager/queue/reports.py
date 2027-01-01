@@ -21,6 +21,7 @@ from shift_manager.queue.report_access import (
     report_scope,
     require_same_report_scope,
     retry_busy_report,
+    with_report_challenge,
 )
 from shift_manager.queue.service import QUEUE_READ_ROLES, _location
 
@@ -97,6 +98,7 @@ def daily_activity(interventions, start, end, *, own):
 @require_safe
 @login_required
 @retry_busy_report
+@with_report_challenge
 def daily_report(request, location_id):
     role = LocationGrant.Role
     store = _location(request.user, location_id, roles=QUEUE_READ_ROLES)

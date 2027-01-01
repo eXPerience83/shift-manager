@@ -121,18 +121,19 @@ MFA is not an optional security bypass: privileged MFA, sessions, revocation and
 
 The [report policy](https://github.com/eXPerience83/shift-manager/issues/8#issuecomment-8255683612) is independent of login MFA.
 Only a superadministrator may change either setting after sensitive-action
-reauthentication and with an audit record. Preserve privileged MFA and recovery.
+reauthentication and with an audit record. Report policy changes require a fresh
+authenticator code and advance the policy revision. Preserve privileged MFA and recovery.
 The three report modes are:
 
 1. No additional report verification.
 2. Require it for file generation, download and export, including CSV and direct equivalents.
 3. Require it for report and history queries, search, aggregates and detail, as well as mode 2.
 
-New production configurations default to mode 3. Preserve existing behavior
-through an explicit migration. Any synthetic demonstration exception needs
+New production configurations default to mode 3. The migration preserves
+existing behavior with mode 1. Any synthetic demonstration exception needs
 isolated authorization. The default report proof lasts 15 minutes. Only the superadministrator can
-configure its duration within a reviewed finite range. Navigation
-never extends it. A trusted device cannot satisfy this separate check.
+configure its duration from 1 to 30 minutes. Navigation never extends it.
+A trusted device or recovery code cannot satisfy this separate check.
 
 [Report-only enrollment](https://github.com/eXPerience83/shift-manager/issues/8#issuecomment-8262849862)
 preserves password-only login where all effective roles and login policy allow it.
@@ -145,8 +146,10 @@ sessions and devices, and independent review. Preserve reset and recovery safegu
 Keep the queue, active service, agenda and authorized task resolution available.
 Where a detail route is shared, return only the authorized operational fields
 needed for the task. Recheck access, privacy and the required proof before
-delivering results. Before implementation, independently review exact binding
-to session, policy, factor and scope, enrollment, recovery and expiry.
+delivering results outside the generation transaction. Bind the single-use
+TOTP step to the session, policy, factor generation, organization, grants
+and revisions. After verification the user repeats the search or download.
+See [recovery](VISIT_PRIVACY.md) for proof invalidation.
 
 The [CSV decision](https://github.com/eXPerience83/shift-manager/issues/108#issuecomment-8255757847) keeps one human-readable format.
 Use authorized UI labels in the selected language, including customer and

@@ -19,7 +19,7 @@ from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent, Visi
 @pytest.mark.parametrize("retains_agent", [False, True])
 def test_daily_report_counts_by_end_date_and_authorized_scope(settings, monkeypatch, retains_agent):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    parent = Organization.objects.create(name="Synthetic A")
+    parent = Organization.objects.create(name="Synthetic A", report_mode=1)
     other = Organization.objects.create(name="Synthetic B")
     store = Location.objects.create(
         organization=parent, name="Synthetic North", timezone_name="Europe/Madrid"
@@ -165,7 +165,7 @@ def test_report_checks_persisted_authorization_at_delivery(settings, monkeypatch
     from shift_manager.queue import reports
 
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    organization = Organization.objects.create(name="Synthetic")
+    organization = Organization.objects.create(name="Synthetic", report_mode=1)
     store = Location.objects.create(organization=organization, name="Synthetic North")
     actor = User.objects.create_user(username="synthetic-commercial")
     grant = LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
@@ -194,7 +194,7 @@ def test_report_checks_persisted_authorization_at_delivery(settings, monkeypatch
 @pytest.mark.django_db(transaction=True)
 def test_report_uses_actual_local_date_when_clocks_move_back_across_midnight(settings):
     settings.MFA_KEY = Fernet.generate_key().decode("ascii")
-    parent = Organization.objects.create(name="Synthetic A")
+    parent = Organization.objects.create(name="Synthetic A", report_mode=1)
     store = Location.objects.create(
         organization=parent, name="Synthetic East", timezone_name="America/St_Johns"
     )

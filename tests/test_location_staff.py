@@ -99,10 +99,11 @@ def test_unassigned_inbox_is_store_scoped_and_exposes_only_ticket_numbers(local_
     pending = reverse("my-visits", args=[store.pk]) + "?pending=1"
     response = agent_client.get(pending, secure=True)
     assert response.status_code == 200 and not list(response.context["page"])
-    visit = reverse(
-        "my-visit", args=[store.pk, store.queueentry_set.get(number=1).interactions.get().pk]
-    )
-    assert agent_client.post(visit, {"action": "resolve"}, secure=True).status_code == 404
+    args = [store.pk, store.queueentry_set.get(number=1).interactions.get().pk]
+    task = reverse("my-follow-up", args=args)
+    assert agent_client.post(task, {"action": "resolve"}, secure=True).status_code == 404
+    visit = reverse("my-visit", args=args)
+    assert agent_client.post(visit, {"action": "resolve"}, secure=True).status_code == 403
     assert (
         client.get(reverse("unassigned-follow-ups", args=[other.pk]), secure=True).status_code
         == 403
