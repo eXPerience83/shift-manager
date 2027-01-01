@@ -149,11 +149,13 @@ def test_reassigned_follow_up_is_operational_only(scenario):
 @pytest.mark.django_db
 def test_own_task_projection_stays_minimal_on_direct_and_invalid_requests(scenario):
     store, _, actor, _ = scenario
+    now = datetime.now(UTC)
     _, final = saved_follow_up(
         store,
         actor,
-        datetime.now(UTC),
+        now,
         follow_up=True,
+        next_contact=now.date(),
         customer_name="Synthetic family",
         email="private@example.invalid",
         carrier="name:Private carrier",
@@ -166,6 +168,21 @@ def test_own_task_projection_stays_minimal_on_direct_and_invalid_requests(scenar
         in client.get(reverse("my-visits", args=[store.pk]) + "?pending=1", secure=True).content
     )
     assert "private@example.invalid" in client.get(history, secure=True).text
+    visits = reverse("my-visits", args=[store.pk])
+    agenda = reverse("my-follow-up-agenda", args=[store.pk])
+    for route in (visits + "?pending=1", agenda):
+        for term in ("family", "private@example.invalid"):
+            result = client.post(route, {"customer": term, "page": 2}, secure=True)
+            assert result.status_code == 200 and task.encode() not in result.content
+            if route == agenda:
+                assert result.context["total"] == result.context["day_total"] == 0
+            else:
+                assert result.context["page"].paginator.count == 0
+        result = client.post(route, {"customer": "delivery"}, secure=True)
+        assert task.encode() in result.content and "Synthetic family" not in result.text
+    for term in ("family", "private@example.invalid"):
+        result = client.post(visits, {"customer": term}, secure=True)
+        assert history.encode() in result.content and "Synthetic family" in result.text
     for response in (
         client.get(task + "?origin=history", secure=True),
         client.post(task, {"action": "reschedule", "next_contact": "invalid"}, secure=True),
@@ -716,7 +733,7 @@ def test_hidden_fields_cannot_restore_pending_matches_or_date_filters(
         customer_name="Synthetic contact",
     )
     history = reverse("my-visits", args=[store.pk])
-    payload = {"customer": "Synthetic contact"}
+    payload = {"customer": "delivery"}
     today = history + "?pending=1&period=today"
     visible = client.post(today, payload, secure=True)
     assert visible.context["page"].paginator.count == 1

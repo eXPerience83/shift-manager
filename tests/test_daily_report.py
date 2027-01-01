@@ -325,6 +325,41 @@ def test_report_uses_refreshed_activity_but_enforces_absolute_limit(
 
 
 @pytest.mark.django_db(transaction=True)
+def test_report_rechecks_session_after_final_privacy_check(settings, monkeypatch):
+    from django.utils import timezone
+
+    from shift_manager.queue import privacy_journal, reports
+
+    settings.MFA_KEY = Fernet.generate_key().decode("ascii")
+    organization = Organization.objects.create(
+        name="Synthetic", agent_idle_minutes=1, agent_absolute_minutes=2
+    )
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    actor = User.objects.create_user(username="synthetic-agent")
+    LocationGrant.objects.create(user=actor, location=store, role=LocationGrant.Role.AGENT)
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    client = sign_in(actor, age=119)
+    render = reports.render
+    current = privacy_journal.current
+
+    def after_wait():
+        nonlocal now
+        now += timedelta(seconds=2)
+        return current()
+
+    def before_delivery(*args, **kwargs):
+        response = render(*args, **kwargs)
+        monkeypatch.setattr(privacy_journal, "current", after_wait)
+        return response
+
+    monkeypatch.setattr(reports, "render", before_delivery)
+    response = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert response.status_code == 403
+    assert b"Synthetic North" not in response.content
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("route", ["daily-report", "my-visits", "export-my-visits"])
 def test_report_returns_busy_when_user_is_locked(settings, route):
     from django.db import connection, transaction

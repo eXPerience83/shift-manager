@@ -568,7 +568,7 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
             show_follow_up="follow_up" not in hidden,
             search=search,
             searching=searching,
-            show_customer_name=searching and "customer_name" not in hidden,
+            show_customer_name=searching and not pending and "customer_name" not in hidden,
             show_category="category" not in hidden,
             show_next_contact=show_next_contact,
             period=period,
