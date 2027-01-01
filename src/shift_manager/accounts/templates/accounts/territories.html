@@ -18,8 +18,12 @@
   <form method="post" class="stack admin-form">
     {% csrf_token %}
     <label for="territory-name">{% translate "Name" %}</label>
-    {% if rejected_name.action == "create" %}{{ rejected_name.errors }}{% endif %}
-    <input id="territory-name" name="name" required maxlength="80"{% if rejected_name.action == "create" %} value="{{ rejected_name.value }}" aria-invalid="true"{% endif %}>
+    {% if rejected_name.action == "create" %}
+      <div id="territory-name-error">{{ rejected_name.errors }}</div>
+      <input id="territory-name" name="name" required maxlength="80" value="{{ rejected_name.value }}" aria-invalid="true" aria-describedby="territory-name-error">
+    {% else %}
+      <input id="territory-name" name="name" required maxlength="80">
+    {% endif %}
     <button class="button primary" type="submit" name="action" value="create">{% translate "Add territory" %}</button>
   </form>
 </section>
@@ -32,8 +36,8 @@
       <input type="hidden" name="revision" value="{{ territory.revision|unlocalize }}">
       <label for="name-{{ territory.pk|unlocalize }}">{% translate "Name" %} · {{ territory.name }}</label>
       {% if rejected_name.action == "rename" and rejected_name.territory == territory.pk %}
-        {{ rejected_name.errors }}
-        <input id="name-{{ territory.pk|unlocalize }}" name="name" value="{{ rejected_name.value }}" required maxlength="80" aria-invalid="true">
+        <div id="territory-name-error">{{ rejected_name.errors }}</div>
+        <input id="name-{{ territory.pk|unlocalize }}" name="name" value="{{ rejected_name.value }}" required maxlength="80" aria-invalid="true" aria-describedby="territory-name-error">
       {% else %}
         <input id="name-{{ territory.pk|unlocalize }}" name="name" value="{{ territory.name }}" required maxlength="80">
       {% endif %}

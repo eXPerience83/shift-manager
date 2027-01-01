@@ -340,11 +340,20 @@ def test_territory_name_error_preserves_visible_text_without_reusing_stale_chang
     assert 'value="New &quot;&lt;name&gt;"' in response.text
     assert "\x01" not in response.text
     assert response.text.count('aria-invalid="true"') == 1
+    assert response.text.count('id="territory-name-error"') == 1
+    assert response.text.count('aria-describedby="territory-name-error"') == 1
     assert not TerritoryEvent.objects.exists()
     if action == "rename":
         stale = client.post(page, {**data, "revision": 1, "name": "Stale"}, secure=True)
         assert stale.status_code == 409 and "Stale" not in stale.text
         assert 'value="Empty territory"' in stale.text
+        assert client.post(page, {**data, "name": "Current"}, secure=True).status_code == 302
+        rejected = client.post(page, data, secure=True)
+        assert rejected.status_code == 409
+        assert 'value="Current"' in rejected.text
+        assert 'value="New &quot;&lt;name&gt;"' not in rejected.text
+        assert "territory-name-error" not in rejected.text
+        assert TerritoryEvent.objects.count() == 1
 
 
 @pytest.mark.django_db

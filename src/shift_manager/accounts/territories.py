@@ -318,6 +318,7 @@ def manage(request, organization_id):
             rejected_name = {
                 "action": form.cleaned_data["action"],
                 "territory": form.cleaned_data.get("territory"),
+                "revision": form.cleaned_data.get("revision"),
                 "value": "".join(
                     char
                     for char in request.POST.get("name", "")[:80]
@@ -325,12 +326,25 @@ def manage(request, organization_id):
                 ),
                 "errors": form["name"].errors,
             }
-    territories = Territory.objects.filter(organization=organization).order_by("name")
     grants = (
         TerritoryGrant.objects.filter(organization=organization)
         .select_related("user")
         .order_by("user__username")
     )
+    territories = list(
+        Territory.objects.filter(organization=organization)
+        .order_by("name")
+        .prefetch_related(Prefetch("territorygrant_set", queryset=grants))
+    )
+    if rejected_name and rejected_name["action"] == "rename":
+        # Compare against the same rows that supply the hidden revision in the form.
+        if not any(
+            territory.pk == rejected_name["territory"]
+            and territory.revision == rejected_name["revision"]
+            for territory in territories
+        ):
+            rejected_name = None
+            status = 409
     return render(
         request,
         "accounts/territories.html",
@@ -338,9 +352,7 @@ def manage(request, organization_id):
             "organization": organization,
             "failed": status != 200,
             "rejected_name": rejected_name,
-            "territories": territories.prefetch_related(
-                Prefetch("territorygrant_set", queryset=grants)
-            ),
+            "territories": territories,
             "stores": Location.objects.filter(organization=organization).order_by("name"),
             "language_return_url": reverse("platform-territories", args=[organization.pk]),
         },
