@@ -685,11 +685,13 @@ def verify_restore(state):
         options = {"secure": True, "headers": {"host": "localhost"}}
         assert branch.post(path, data, **options).status_code == 403
         seed = reveal_setup_seed(user("branch").factor.encrypted_seed)
-        challenge = branch.post(
-            reverse("verify-report", args=[state["other"]]),
-            {"code": pyotp.TOTP(seed).now()},
-            **options,
-        )
+        now = timezone.now()
+        with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+            challenge = branch.post(
+                reverse("verify-report", args=[state["other"]]),
+                {"code": pyotp.TOTP(seed).at(now)},
+                **options,
+            )
         assert challenge.status_code == 302
         allowed = branch.post(path, data, **options)
         assert allowed.status_code == 200 and allowed.headers["Content-Type"].startswith("text/csv")
