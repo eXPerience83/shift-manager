@@ -154,9 +154,9 @@ def test_password_only_request_does_not_inherit_grants_added_after_session_check
 
     monkeypatch.setattr(sessions, "session_factor_is_valid", change_grants)
     report = client.get(reverse("daily-report", args=[store.pk]), secure=True)
-    assert report.status_code == 200
-    assert report.context["own"]
-    assert report.context["visits"] is None
+    # A new privileged grant invalidates the previously valid login proof.
+    assert report.status_code == 403
+    assert b"Completed visits" not in report.content
 
     monkeypatch.setattr(sessions, "session_factor_is_valid", check)
     assert client.get(reverse("daily-report", args=[store.pk]), secure=True).status_code == 302
@@ -343,6 +343,6 @@ def test_trusted_request_does_not_inherit_grants_added_after_session_check(
 
     monkeypatch.setattr(sessions, "session_factor_is_valid", change_grants)
     report = client.get(reverse("daily-report", args=[store.pk]), secure=True)
-    assert report.status_code == 200
-    assert report.context["own"]
-    assert report.context["visits"] is None
+    # A new privileged grant invalidates the previously valid login proof.
+    assert report.status_code == 403
+    assert b"Completed visits" not in report.content

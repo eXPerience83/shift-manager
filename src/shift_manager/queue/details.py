@@ -49,6 +49,7 @@ from shift_manager.queue.models import (
     VisitDetails,
     validate_carrier_snapshot,
 )
+from shift_manager.queue.report_access import report_scope, require_same_report_scope
 from shift_manager.queue.search import filter_visits
 from shift_manager.queue.service import (
     QueueConflict,
@@ -467,7 +468,20 @@ def _close_with_details(request, location_id, entry_id, interaction_id):
 def my_visits(request, location_id, interaction_id=None, *, task_only=False):
     request.exception_reporter_filter = PrivateVisitReporter()
     try:
-        return _my_visits(request, location_id, interaction_id, task_only=task_only)
+        pending = interaction_id is None and request.GET.get("pending") == "1"
+        initial = None
+        if not pending and not task_only:
+            # Wait for any privacy mutation under the store lock, then release
+            # the short authorization locks before rendering personal history.
+            with transaction.atomic():
+                _location(request.user, location_id, roles=[LocationGrant.Role.AGENT], lock=True)
+                if not privacy_journal.current():
+                    return HttpResponse(_("Visit details are temporarily unavailable."), status=503)
+                initial = report_scope(request, location_id, personal=True)
+        response = _my_visits(request, location_id, interaction_id, task_only=task_only)
+        if initial is not None and response.status_code in (200, 400):
+            require_same_report_scope(request, location_id, initial, personal=True)
+        return response
     except DatabaseError:
         return HttpResponse(_("The visit could not be loaded or updated. Try again."), status=503)
 
@@ -515,8 +529,8 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
         if pending:
             assigned = interventions.filter(entry__details__follow_up_grant__user=request.user)
             actionable = pending_interventions(assigned, store, organization, now)
-            # A reassigned legacy task has no personal-history link for its recipient.
-            # Keep its resolution reachable without counting it as an actionable task.
+            # Keep incomplete tasks resolvable without requesting historical access.
+            # They remain outside operational counts and date filters.
             incomplete = resolvable_interventions(assigned, store, organization, now).exclude(
                 pk__in=actionable.values("pk")
             )
@@ -525,7 +539,7 @@ def _my_visits(request, location_id, interaction_id, *, task_only):
                     raise Http404
                 interventions = incomplete
             else:
-                context["needs_review"] = incomplete.exclude(agent=request.user).exists()
+                context["needs_review"] = incomplete.exists()
                 interventions = actionable.select_related("entry__details")
             if period in date_filters:
                 interventions = interventions.filter(**date_filters[period])
