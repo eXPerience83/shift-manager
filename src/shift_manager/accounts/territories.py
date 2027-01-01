@@ -2,7 +2,7 @@
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Subquery
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -53,35 +53,40 @@ def territory_at(store, instant):
 
 
 def effective_window(user, store):
-    """Compute one current derived window without extending store operation grants."""
+    """Read live authority and its transition bounds from one database snapshot."""
     if not user.is_authenticated or not user.is_active or store.territory_id is None:
         return None
-    if not TerritoryGrant.objects.filter(
-        user=user,
-        user__assignment_revision=user.assignment_revision,
-        organization_id=store.organization_id,
+    events = TerritoryEvent.objects.filter(organization_id=store.organization_id).order_by("-pk")
+    moves = events.filter(location=store, action=TerritoryEvent.Action.MOVE)
+    grants = events.filter(
         territory_id=store.territory_id,
-    ).exists():
-        return None
-    events = TerritoryEvent.objects.filter(organization_id=store.organization_id)
-    move = events.filter(location=store, action=TerritoryEvent.Action.MOVE).order_by("-pk").first()
-    grant = (
-        events.filter(
+        subject=user,
+        action__in=(TerritoryEvent.Action.GRANT, TerritoryEvent.Action.REVOKE),
+    )
+    window = (
+        TerritoryGrant.objects.filter(
+            user=user,
+            user__is_active=True,
+            user__assignment_revision=user.assignment_revision,
+            organization_id=store.organization_id,
             territory_id=store.territory_id,
-            subject=user,
-            action__in=(TerritoryEvent.Action.GRANT, TerritoryEvent.Action.REVOKE),
+            territory__location=store,
+            territory__location__territory_revision=store.territory_revision,
         )
-        .order_by("-pk")
+        .values_list(
+            Subquery(moves.values("territory_id")[:1]),
+            Subquery(moves.values("at")[:1]),
+            Subquery(grants.values("action")[:1]),
+            Subquery(grants.values("at")[:1]),
+        )
         .first()
     )
-    if (
-        move is None
-        or move.territory_id != store.territory_id
-        or grant is None
-        or grant.action != TerritoryEvent.Action.GRANT
-    ):
+    if window is None:
+        return None
+    territory_id, moved, action, granted = window
+    if territory_id != store.territory_id or action != TerritoryEvent.Action.GRANT:
         raise PermissionDenied
-    return max(move.at, grant.at)
+    return max(moved, granted)
 
 
 def _organization(request, organization_id):

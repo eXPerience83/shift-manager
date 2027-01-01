@@ -305,7 +305,9 @@ def test_territory_never_supplies_store_authority(scenario):
 
 
 @pytest.mark.django_db
-def test_effective_history_and_live_grant_are_distinct_after_return(scenario):
+def test_effective_history_and_live_grant_are_distinct_after_return(
+    scenario, django_assert_num_queries
+):
     actor, _, org, store, direct, first = scenario
     root = User.objects.create_user(username="synthetic-root", is_superuser=True)
     request = administrator(root)
@@ -320,10 +322,12 @@ def test_effective_history_and_live_grant_are_distinct_after_return(scenario):
     granted = TerritoryEvent.objects.get(action="grant").at
     assert territory_at(store, start - timedelta(microseconds=1)) == (False, None)
     assert territory_at(store, start) == (True, first.pk)
-    assert effective_window(actor, store) == granted
+    with django_assert_num_queries(1):
+        assert effective_window(actor, store) == granted
     original = _territory_history()
     assign_location(request, org.pk, store.pk, second.pk, 1)
     moved = TerritoryEvent.objects.get(action="move", territory=second).at
+    assert effective_window(actor, store) is None
     store.refresh_from_db()
     actor.refresh_from_db()
     assert effective_window(actor, store) is None
