@@ -16,23 +16,27 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
 
-from shift_manager.accounts.factors import verify_factor
+from shift_manager.accounts.factors import promote_login_mfa, verify_factor
 from shift_manager.accounts.models import (
     MAX_AGENT_ABSOLUTE_MINUTES,
     MAX_AGENT_IDLE_MINUTES,
     MAX_REPORT_MINUTES,
     MAX_TRUSTED_DEVICE_DAYS,
+    AgentLoginPolicyEvent,
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
     Factor,
     InstanceIdentity,
     Location,
+    LocationGrant,
     Organization,
     ReportPolicyEvent,
     ReportProof,
+    TrustedDevice,
     User,
     validate_display_name,
 )
+from shift_manager.accounts.permissions import ordinary_login_candidates
 from shift_manager.accounts.sessions import VERIFIED, current_session_user, session_time
 from shift_manager.queue.models import ServiceCategory, VisitPrivacyAudit
 
@@ -270,9 +274,7 @@ class AgentMFAPolicyForm(forms.Form):
         choices=[("True", gettext_lazy("Required")), ("False", gettext_lazy("Optional"))],
         coerce=lambda value: value == "True",
         label=gettext_lazy("Agent MFA policy"),
-        help_text=gettext_lazy(
-            "Administrators and accounts with an enrolled factor always use MFA."
-        ),
+        help_text=gettext_lazy("Administrators and accounts requiring login MFA always use it."),
     )
 
 
@@ -299,6 +301,19 @@ def agent_mfa_policy(request, organization_id):
             organization.agent_mfa_required = required
             organization.agent_mfa_revision += 1
             organization.save(update_fields=["agent_mfa_required", "agent_mfa_revision"])
+            if required:
+                # Include in-flight enrollments before testing factor eligibility.
+                subjects = (
+                    User.objects.filter(
+                        locationgrant__location__organization=organization,
+                        locationgrant__role="agent",
+                    )
+                    .select_for_update(no_key=True)
+                    .order_by("pk")
+                )
+                for subject in subjects:
+                    promote_login_mfa(subject)
+                require_recent_platform_factor(request)
             AgentMFAPolicyEvent.objects.create(
                 organization=organization,
                 actor=request.user,
@@ -329,6 +344,97 @@ class ReportPolicyForm(forms.Form):
         widget=forms.PasswordInput(
             attrs={"autocomplete": "one-time-code", "inputmode": "numeric", "maxlength": 6}
         ),
+    )
+
+
+class AgentLoginForm(forms.Form):
+    username = forms.CharField(max_length=150, label=gettext_lazy("Existing username"))
+    confirm = forms.BooleanField(label=gettext_lazy("Allow password-only sign-in for this account"))
+    code = ReportPolicyForm.base_fields["code"]
+
+
+def _login_policy_subject(request, organization_id, username):
+    actor = current_session_user(request)
+    if not actor.is_superuser:
+        raise Http404
+    organization = get_object_or_404(
+        Organization.objects.select_for_update(no_key=True), pk=organization_id
+    )
+    require_recent_platform_factor(request)
+    if request.session[VERIFIED].get("method") != "totp":
+        raise PermissionDenied
+    eligible = ordinary_login_candidates().filter(
+        username=username,
+        login_mfa_required=True,
+        factor__isnull=False,
+        locationgrant__location__organization=organization,
+        locationgrant__role=LocationGrant.Role.AGENT,
+    )
+    subject = get_object_or_404(
+        eligible.select_for_update(no_key=True, of=("self",)), username=username
+    )
+    if not subject.has_usable_password():
+        raise PermissionDenied
+    grant = LocationGrant.objects.get(user=subject, role=LocationGrant.Role.AGENT)
+    scope = (
+        actor.pk,
+        subject.pk,
+        subject.assignment_revision,
+        subject.factor.generation,
+        grant.pk,
+        organization.agent_mfa_revision,
+        organization.report_revision,
+    )
+    return subject, scope
+
+
+@sensitive_variables()
+def _allow_ordinary_login(request, organization_id, data):
+    with transaction.atomic():
+        _, initial = _login_policy_subject(request, organization_id, data["username"])
+    generation = verify_factor(request.user, data["code"], recovery=False)
+    if generation is None or str(generation) != request.session[VERIFIED]["generation"]:
+        return False
+    with transaction.atomic():
+        subject, current = _login_policy_subject(request, organization_id, data["username"])
+        if current != initial:
+            raise PermissionDenied
+        subject.login_mfa_required = False
+        subject.assignment_revision += 1
+        subject.save(update_fields=["login_mfa_required", "assignment_revision"])
+        TrustedDevice.objects.filter(user=subject).delete()
+        ReportProof.objects.filter(user=subject).delete()
+        AgentLoginPolicyEvent.objects.create(
+            organization_id=organization_id,
+            actor=request.user,
+            subject=subject,
+            assignment_revision=subject.assignment_revision,
+        )
+    return True
+
+
+@sensitive_post_parameters()
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+@login_required
+def agent_login_policy(request, organization_id):
+    require_platform_admin(request)
+    organization = get_object_or_404(Organization, pk=organization_id)
+    writing = request.method == "POST"
+    form = AgentLoginForm(request.POST if writing else None)
+    if writing and form.is_valid():
+        if _allow_ordinary_login(request, organization_id, form.cleaned_data):
+            return redirect("agent-mfa-policy", organization_id=organization_id)
+        form.add_error(None, _("The code could not be verified."))
+    return render(
+        request,
+        "accounts/agent_login_policy.html",
+        {
+            "organization": organization,
+            "form": form,
+            "language_return_url": reverse("agent-login-policy", args=[organization.pk]),
+        },
+        status=400 if writing else 200,
     )
 
 

@@ -1,0 +1,18 @@
+{% extends "shell.html" %}
+{% load i18n %}
+{% block title %}{% translate "Individual sign-in policy" %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <p class="eyebrow">{{ organization.name }}</p>
+  <h1>{% translate "Individual sign-in policy" %}</h1>
+</header>
+<section class="panel stack">
+  <p>{% translate "This ends existing sessions and removes trusted devices. Report verification still follows the organization policy." %}</p>
+  <form method="post" class="stack admin-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% translate "Save sign-in policy" %}</button>
+  </form>
+  <a href="{% url 'agent-mfa-policy' organization.pk %}">{% translate "Agent MFA policy" %}</a>
+</section>
+{% endblock %}

@@ -10,6 +10,7 @@ from django.utils.translation import gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from shift_manager.accounts.factors import promote_login_mfa
 from shift_manager.accounts.models import (
     Location,
     LocationGrant,
@@ -107,6 +108,10 @@ def _move(request, grant, destination):
             ),
         ]
     )
+    if Organization.objects.filter(
+        pk=destination.organization_id, agent_mfa_required=True
+    ).exists():
+        promote_login_mfa(subject)
     subject.assignment_revision += 1
     subject.save(update_fields=["assignment_revision"])
     TrustedDevice.objects.filter(user=subject).delete()

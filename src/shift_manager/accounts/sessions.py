@@ -3,7 +3,7 @@
 from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY, logout
 from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Exists, Min, OuterRef, Q
+from django.db.models import Count, Min, Q
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
@@ -16,6 +16,7 @@ from shift_manager.accounts.models import (
     TerritoryGrant,
     User,
 )
+from shift_manager.accounts.permissions import password_only_accounts
 from shift_manager.accounts.trusted_devices import device_session_is_valid
 
 PENDING = "pending_sign_in"
@@ -28,31 +29,14 @@ def session_time():
     return int(timezone.now().timestamp())
 
 
-def password_only_accounts():
-    """Unenrolled accounts allowed to authenticate using only their password."""
-    grants = LocationGrant.objects.filter(user_id=OuterRef("pk"))
-    requiring_mfa = grants.filter(
-        ~Q(role=LocationGrant.Role.AGENT) | Q(location__organization__agent_mfa_required=True)
-    )
-    return User.objects.filter(
-        Exists(grants),
-        ~Exists(requiring_mfa),
-        ~Exists(TerritoryGrant.objects.filter(user_id=OuterRef("pk"))),
-        is_active=True,
-        is_staff=False,
-        is_superuser=False,
-        factor__isnull=True,
-    )
-
-
 def password_only_policy(user):
-    """Return one policy snapshot for an eligible unenrolled agent."""
+    """Bind the ordinary login to the grant, policy and any report-only factor."""
     grants = LocationGrant.objects.filter(user__in=password_only_accounts(), user=user)
     return (
         dict(
-            (str(grant), revision)
-            for grant, revision in grants.values_list(
-                "pk", "location__organization__agent_mfa_revision"
+            (str(grant), [revision, str(factor)] if factor else revision)
+            for grant, revision, factor in grants.values_list(
+                "pk", "location__organization__agent_mfa_revision", "user__factor__generation"
             )
         )
         or None

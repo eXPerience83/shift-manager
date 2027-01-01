@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from shift_manager.accounts.factors import promote_login_mfa
 from shift_manager.accounts.models import (
     Factor,
     Location,
@@ -210,6 +211,7 @@ def change_territory_grant(request, organization_id, territory_id, user_id, revi
         if existing.exists():
             return
         TerritoryGrant.objects.create(organization=organization, territory=territory, user=subject)
+        promote_login_mfa(subject)
         action = TerritoryEvent.Action.GRANT
     else:
         if not existing.exists():
