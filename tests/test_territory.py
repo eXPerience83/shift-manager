@@ -323,6 +323,31 @@ def test_territory_management_is_scoped_and_checks_stale_actions(scenario):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("action", ["create", "rename"])
+def test_territory_name_error_preserves_visible_text_without_reusing_stale_changes(
+    scenario, action
+):
+    _, _, organization, _, _, territory = scenario
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    client = verified_client(root)
+    page = reverse("platform-territories", args=[organization.pk])
+    data = {"action": action, "name": 'New "<name>\x01'}
+    if action == "rename":
+        data.update(territory=territory.pk, revision=0)
+    response = client.post(page, data, secure=True)
+    assert response.status_code == 400
+    assert "Use visible text without control characters." in response.text
+    assert 'value="New &quot;&lt;name&gt;"' in response.text
+    assert "\x01" not in response.text
+    assert response.text.count('aria-invalid="true"') == 1
+    assert not TerritoryEvent.objects.exists()
+    if action == "rename":
+        stale = client.post(page, {**data, "revision": 1, "name": "Stale"}, secure=True)
+        assert stale.status_code == 409 and "Stale" not in stale.text
+        assert 'value="Empty territory"' in stale.text
+
+
+@pytest.mark.django_db
 def test_territory_page_denies_direct_access_and_expired_verification(scenario):
     user, _, organization, _, _, territory = scenario
     page = reverse("platform-territories", args=[organization.pk])

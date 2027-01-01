@@ -1,5 +1,7 @@
 """Manage explicit coordination scope without adding operational store grants."""
 
+from unicodedata import category
+
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -290,6 +292,7 @@ def manage(request, organization_id):
     require_platform_admin(request)
     organization = get_object_or_404(Organization, pk=organization_id)
     status = 200
+    rejected_name = None
     if request.method == "POST":
         form = TerritoryChangeForm(request.POST)
         status = 400
@@ -310,6 +313,18 @@ def manage(request, organization_id):
                 status = 409
             else:
                 return redirect("platform-territories", organization_id)
+        if status == 400 and form.cleaned_data.get("action") in ("create", "rename"):
+            # Keep only visible text. A rejected value must never replace a stored name.
+            rejected_name = {
+                "action": form.cleaned_data["action"],
+                "territory": form.cleaned_data.get("territory"),
+                "value": "".join(
+                    char
+                    for char in request.POST.get("name", "")[:80]
+                    if not category(char).startswith("C")
+                ),
+                "errors": form["name"].errors,
+            }
     territories = Territory.objects.filter(organization=organization).order_by("name")
     grants = (
         TerritoryGrant.objects.filter(organization=organization)
@@ -322,6 +337,7 @@ def manage(request, organization_id):
         {
             "organization": organization,
             "failed": status != 200,
+            "rejected_name": rejected_name,
             "territories": territories.prefetch_related(
                 Prefetch("territorygrant_set", queryset=grants)
             ),
