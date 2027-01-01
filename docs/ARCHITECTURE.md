@@ -134,6 +134,14 @@ isolated authorization. The default report proof lasts 15 minutes. Only the supe
 configure its duration within a reviewed finite range. Navigation
 never extends it. A trusted device cannot satisfy this separate check.
 
+[Report-only enrollment](https://github.com/eXPerience83/shift-manager/issues/8#issuecomment-8262849862)
+preserves password-only login where all effective roles and login policy allow it.
+Existing factors retain login MFA. Requiring login MFA or granting a privileged
+role upgrades the requirement. Removing either condition cannot silently
+downgrade it. Any return to password-only requires an explicit audited
+superadministrator decision, recent strong verification, revocation of proofs,
+sessions and devices, and independent review. Preserve reset and recovery safeguards.
+
 Keep the queue, active service, agenda and authorized task resolution available.
 Where a detail route is shared, return only the authorized operational fields
 needed for the task. Recheck access, privacy and the required proof before
@@ -198,6 +206,9 @@ eligible agents of that store. Expose only the metadata needed to assign.
 Preserve the creator and intervention attribution. Audit reassignment and the
 eventual resolver. Deny former-store access and prevent customer details from
 following the agent or becoming visible to managers by virtue of assignment.
+The active grant identifies the current holder. Recovery without a matching
+proof leaves the task unassigned, including after correction and replay.
+A planned move checks the current holder and all active services.
 
 ### C07.3 · Territories
 
@@ -210,6 +221,15 @@ Grouping, filtering and aggregates use effective scope. Territory membership
 adds no customer-detail permission. Review migrations, server authorization,
 store moves and revocation independently before implementation. Keep the
 hierarchy flat.
+
+[Historical attribution](https://github.com/eXPerience83/shift-manager/issues/109#issuecomment-8262871515)
+uses membership at the time of each operational fact. Keep former facts with
+the former territory and later facts with the new one. Preserve unassigned and
+unknown history separately. Current entitlement governs access. A move must
+revoke derived access without reducing independent grants or exposing earlier
+facts through the new territory. Deduplicate overlapping scopes and preserve
+authorized store and organization totals. Review event boundaries and protected
+recovery before enabling territory totals.
 
 ### P07 · Arrival and expiry
 
@@ -234,6 +254,14 @@ overdue, current, upcoming, rescheduling and resolution flows. Apply the
 same store continuity, rights, visibility, retention and recovery rules even
 when Agenda is disabled. Only explicitly authorized actors may resolve or reassign a task. Keep task
 attribution separate from tickets, visits, interventions and service statistics.
+
+[Task retention](https://github.com/eXPerience83/shift-manager/issues/13#issuecomment-8262823895)
+starts on the originating store's local creation date, including open undated
+tasks. Apply the configured organization period. Edits, rescheduling,
+reassignment and resolution never restart it. Warn before scheduling on or
+after expiry. Deny operational access at expiry and end the task without
+creating a visit. Preserve rights, holds and protected replay. An unset
+period permits synthetic use only. Production defaults require separate approval.
 
 ### P09–P11 · Identity
 
