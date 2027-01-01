@@ -5,7 +5,6 @@ from zoneinfo import ZoneInfo
 
 from django import forms
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.models import Avg, Count, F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, TruncDate
@@ -17,9 +16,12 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from shift_manager.accounts.models import LocationGrant
-from shift_manager.accounts.permissions import grants_for
 from shift_manager.queue.models import Interaction, QueueEntry, QueueEvent
-from shift_manager.queue.report_access import report_scope, require_same_report_scope
+from shift_manager.queue.report_access import (
+    report_scope,
+    require_same_report_scope,
+    retry_busy_report,
+)
 from shift_manager.queue.service import QUEUE_READ_ROLES, _location
 
 
@@ -91,20 +93,17 @@ def daily_activity(interventions, start, end, *, own):
     ]
 
 
-def _report_roles(user, store):
-    return set(grants_for(user).filter(location=store).values_list("role", flat=True))
-
-
 @never_cache
 @require_safe
 @login_required
+@retry_busy_report
 def daily_report(request, location_id):
     role = LocationGrant.Role
     store = _location(request.user, location_id, roles=QUEUE_READ_ROLES)
     initial = report_scope(request, store.pk)
-    roles = _report_roles(request.user, store)
-    if not roles:
-        raise PermissionDenied
+    # Only use roles captured in the snapshot checked again at delivery.
+    grants, *_ = initial
+    roles = {role for _, role in grants}
     can_compare = bool(roles.intersection({role.LOCATION_ADMIN, role.COORDINATOR}))
     can_serve = role.AGENT in roles
     zone = ZoneInfo(store.timezone_name)
