@@ -1269,3 +1269,21 @@ msgstr "Seguridad"
 
 msgid "Privacy"
 msgstr "Privacidad"
+
+msgid "Territories"
+msgstr "Territorios"
+
+msgid "Territory"
+msgstr "Territorio"
+
+msgid "No territory"
+msgstr "Sin territorio"
+
+msgid "Add territory"
+msgstr "Añadir territorio"
+
+msgid "Save territory"
+msgstr "Guardar territorio"
+
+msgid "Coordinators"
+msgstr "Coordinadores"
