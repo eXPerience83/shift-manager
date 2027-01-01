@@ -58,10 +58,16 @@ def store_report(interventions):
         first_origin=Subquery(first_started.order_by("pk").values("origin")[:1]),
         first_absent=Subquery(first_absence.values("at")[:1]),
     )
+    # An immediate start is a service, not a queued wait of zero seconds.
+    queued = ~Q(
+        first_origin__in=(Interaction.Origin.WALK_IN_EMPTY, Interaction.Origin.WALK_IN_WAITING)
+    )
     return visits.aggregate(
         completed=Count("pk"),
         walk_ins_with_wait=Count("pk", filter=Q(first_origin=Interaction.Origin.WALK_IN_WAITING)),
-        initial_wait=Avg(Coalesce("first_absent", "first_service") - F("arrived_at")),
+        initial_wait=Avg(
+            Coalesce("first_absent", "first_service") - F("arrived_at"), filter=queued
+        ),
         rejoin_wait=Avg(F("first_service") - F("rejoined_at"), filter=Q(rejoined_at__isnull=False)),
     )
 
@@ -81,13 +87,17 @@ def daily_activity(interventions, start, end, *, own):
     daily = (
         interventions.annotate(local_end_date=F("local_end_date"))
         .values("local_end_date")
-        .annotate(interventions=Count("pk"))
+        .annotate(
+            interventions=Count("pk"),
+            transfers=Count("pk", filter=Q(transferred=True)),
+            closures=Count("pk", filter=Q(transferred=False)),
+        )
     )
     if not own:
         daily = daily.annotate(visits=Count("entry_id", filter=Q(transferred=False), distinct=True))
     by_day = {row["local_end_date"]: row for row in daily}
     return [
-        (day, by_day.get(day, {"interventions": 0, "visits": 0}))
+        (day, by_day.get(day, {"interventions": 0, "visits": 0, "transfers": 0, "closures": 0}))
         for day in (
             date.fromordinal(ordinal) for ordinal in range(start.toordinal(), end.toordinal() + 1)
         )
@@ -142,7 +152,10 @@ def daily_report(request, location_id):
             own=own,
             daily=daily_activity(interventions, day, end, own=own) if end > day else [],
             timings=interventions.aggregate(
-                count=Count("pk"), duration=Avg(F("ended_at") - F("started_at"))
+                count=Count("pk"),
+                transfers=Count("pk", filter=Q(transferred=True)),
+                closures=Count("pk", filter=Q(transferred=False)),
+                duration=Avg(F("ended_at") - F("started_at")),
             ),
             visits=None if own else store_report(interventions),
         )

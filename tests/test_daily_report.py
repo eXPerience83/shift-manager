@@ -85,13 +85,21 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings, monkeypa
         "initial_wait": timedelta(minutes=5),
         "rejoin_wait": timedelta(minutes=3),
     }
-    assert response.context["timings"] == {"count": 1, "duration": timedelta(minutes=7)}
+    assert response.context["timings"] == {
+        "count": 1,
+        "duration": timedelta(minutes=7),
+        "closures": 1,
+        "transfers": 0,
+    }
     assert b"Synthetic PII sentinel" not in response.content
     assert b"synthetic-receiver" not in response.content
     assert decoded.get(f"/queue/{outside.pk}/reports/", secure=True).status_code == 403
     period = decoded.get(url, {"day": "2026-12-03", "end_day": "2026-12-05"}, secure=True)
     assert period.context["timings"]["count"] == 2
     assert period.context["visits"]["completed"] == 1
+    assert period.context["timings"]["transfers"] == period.context["timings"]["closures"] == 1
+    assert [row["transfers"] for _, row in period.context["daily"]] == [1, 0, 0]
+    assert [row["closures"] for _, row in period.context["daily"]] == [0, 1, 0]
     assert [(row["interventions"], row["visits"]) for _, row in period.context["daily"]] == [
         (1, 0),
         (1, 1),
@@ -114,7 +122,12 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings, monkeypa
 
     own = sign_in(actor)
     first_day = own.get(url, {"day": "2026-12-03"}, secure=True)
-    assert first_day.context["timings"] == {"count": 1, "duration": timedelta(minutes=4)}
+    assert first_day.context["timings"] == {
+        "count": 1,
+        "duration": timedelta(minutes=4),
+        "closures": 0,
+        "transfers": 1,
+    }
     assert first_day.context["visits"] is None
     assert (
         own.get(url, {"day": "2026-12-04", "own": "0"}, secure=True).context["timings"]["count"]
@@ -123,6 +136,12 @@ def test_daily_report_counts_by_end_date_and_authorized_scope(settings, monkeypa
     own_period = own.get(url, {"day": "2026-12-03", "end_day": "2026-12-05"}, secure=True)
     assert [row["interventions"] for _, row in own_period.context["daily"]] == [1, 0, 0]
     assert b"Completed visits" not in own_period.content
+    assert b"Outgoing transfers" in own_period.content
+    assert b"Final closures" in own_period.content
+    assert [row["closures"] for _, row in own_period.context["daily"]] == [0, 0, 0]
+    receiver_report = sign_in(receiver).get(url, {"day": "2026-12-04"}, secure=True)
+    assert receiver_report.context["timings"]["transfers"] == 0
+    assert receiver_report.context["timings"]["closures"] == 1
     # Observe a committed revocation between the read snapshot and the response.
     from shift_manager.queue import reports
 
@@ -390,3 +409,41 @@ def test_report_returns_busy_when_user_is_locked(settings, route):
             status, content = pool.submit(request_report).result(timeout=10)
     assert status == 503
     assert b"Synthetic North" not in content
+
+
+@pytest.mark.django_db
+def test_immediate_starts_do_not_dilute_the_mean_queue_wait():
+    from shift_manager.queue.reports import store_report
+
+    organization = Organization.objects.create(name="Synthetic")
+    store = Location.objects.create(organization=organization, name="Synthetic North")
+    actor = User.objects.create_user(username="synthetic-commercial")
+    started = datetime(2026, 12, 31, 12, tzinfo=UTC)
+    for number, origin in enumerate(
+        (
+            Interaction.Origin.WALK_IN_WAITING,
+            Interaction.Origin.WALK_IN_EMPTY,
+            Interaction.Origin.FIFO,
+        ),
+        start=1,
+    ):
+        visit = QueueEntry.objects.create(
+            location=store,
+            number=number,
+            created_by=actor,
+            arrived_at=started - (timedelta(minutes=9) if number == 3 else timedelta()),
+        )
+        Interaction.objects.create(
+            entry=visit,
+            agent=actor,
+            started_at=started,
+            ended_at=started + timedelta(minutes=2),
+            origin=origin,
+        )
+    completed = Interaction.objects.filter(entry__location=store)
+    immediate = store_report(completed.exclude(origin=Interaction.Origin.FIFO))
+    assert immediate["initial_wait"] is None
+    stats = store_report(completed)
+    assert stats["completed"] == 3
+    assert stats["walk_ins_with_wait"] == 1
+    assert stats["initial_wait"] == timedelta(minutes=9)
