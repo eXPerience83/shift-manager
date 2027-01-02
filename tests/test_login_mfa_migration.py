@@ -70,3 +70,31 @@ def test_login_mfa_migration_preserves_factors_and_guards_downgrade():
         )
     finally:
         MigrationExecutor(connection).migrate(leaves)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_login_policy_history_prevents_downgrade_to_0020():
+    previous = ("accounts", "0020_login_mfa_requirement")
+    current = ("accounts", "0021_agent_login_policy")
+    executor = MigrationExecutor(connection)
+    apps = executor.loader.project_state([current]).apps
+    users = apps.get_model("accounts", "User").objects
+    actor = users.create(username="synthetic-policy-admin", is_superuser=True)
+    subject = users.create(username="synthetic-policy-agent", assignment_revision=1)
+    organization = apps.get_model("accounts", "Organization").objects.create(name="Synthetic")
+    events = apps.get_model("accounts", "AgentLoginPolicyEvent").objects
+    event = events.create(
+        actor=actor, subject=subject, organization=organization, assignment_revision=1
+    )
+
+    with pytest.raises(IrreversibleError, match="discard login policy history"):
+        executor.migrate([previous])
+
+    assert current in MigrationExecutor(connection).loader.applied_migrations
+    assert events.filter(
+        pk=event.pk,
+        actor_id=actor.pk,
+        subject_id=subject.pk,
+        organization_id=organization.pk,
+        assignment_revision=1,
+    ).exists()
