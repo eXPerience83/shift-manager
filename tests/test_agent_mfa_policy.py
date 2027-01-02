@@ -1029,3 +1029,86 @@ def test_login_policy_rechecks_role_after_user_lock_snapshot(agent, monkeypatch)
     user.refresh_from_db()
     assert user.login_mfa_required
     assert not AgentLoginPolicyEvent.objects.filter(subject=user).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("stage", ["enable", "before_code", "after_code"])
+def test_busy_policy_rolls_back_without_waiting_for_staff(agent, monkeypatch, stage):
+    from threading import Event
+
+    from django.db import connection, transaction
+
+    from shift_manager.accounts import platform
+
+    user, credential, store = agent
+    org = store.organization
+    org.agent_mfa_required = False
+    org.save(update_fields=["agent_mfa_required"])
+    enroll(user)
+    root = User.objects.create_user(
+        username="synthetic-policy-root", is_superuser=True, password=credential
+    )
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    actor_seed, _ = enroll(root)
+    client = Client()
+    assert sign_in(client, root, credential).url == reverse("factor")
+    assert verify_totp(client, actor_seed).url == reverse("home")
+    now += timedelta(seconds=30)
+    if stage == "enable":
+        url = reverse("agent-mfa-policy", args=[org.pk])
+        data = {"agent_mfa_required": "True"}
+    else:
+        url = reverse("agent-login-policy", args=[org.pk])
+        data = {"username": user.username, "confirm": "on", "code": pyotp.TOTP(actor_seed).at(now)}
+
+    acquired = Event()
+    release = Event()
+
+    def hold_user():
+        try:
+            with transaction.atomic():
+                User.objects.select_for_update(no_key=True).get(pk=user.pk)
+                acquired.set()
+                assert release.wait(10)
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def lock_user():
+            pool.submit(hold_user)
+            assert acquired.wait(10)
+
+        if stage == "after_code":
+            original = platform.verify_factor
+
+            def lock_after_code(*args, **kwargs):
+                generation = original(*args, **kwargs)
+                if generation is not None:
+                    lock_user()
+                return generation
+
+            monkeypatch.setattr(platform, "verify_factor", lock_after_code)
+        else:
+            lock_user()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SET statement_timeout = '2s'")
+            response = client.post(url, data, secure=True)
+        finally:
+            release.set()
+            with connection.cursor() as cursor:
+                cursor.execute("RESET statement_timeout")
+
+    assert response.status_code == 409
+    org.refresh_from_db()
+    user.refresh_from_db()
+    assert not org.agent_mfa_required and org.agent_mfa_revision == 0
+    assert user.login_mfa_required
+    assert not AgentMFAPolicyEvent.objects.filter(organization=org).exists()
+    assert not AgentLoginPolicyEvent.objects.filter(subject=user).exists()
+    if stage != "enable":
+        assert b"new authenticator code" in response.content
+    if stage == "after_code":
+        assert client.post(url, data, secure=True).status_code == 400

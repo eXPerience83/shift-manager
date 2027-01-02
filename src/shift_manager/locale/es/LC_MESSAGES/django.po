@@ -1060,6 +1060,9 @@ msgstr "El comercial ya tiene una atención activa."
 msgid "This account is being updated. Try again."
 msgstr "Esta cuenta se está actualizando. Inténtalo de nuevo."
 
+msgid "This account is being updated. Try again with a new authenticator code."
+msgstr "Esta cuenta se está actualizando. Inténtalo de nuevo con otro código de tu aplicación de autenticación."
+
 msgid "An organization with stores needs an active category."
 msgstr "Una organización con tiendas necesita una categoría activa."
 

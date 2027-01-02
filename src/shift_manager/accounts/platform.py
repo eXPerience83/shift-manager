@@ -1,12 +1,13 @@
 """Platform administration for organizations and their stores."""
 
+from functools import wraps
 from zoneinfo import available_timezones
 
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db import IntegrityError, transaction
-from django.http import Http404
+from django.db import IntegrityError, OperationalError, transaction
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -278,9 +279,28 @@ class AgentMFAPolicyForm(forms.Form):
     )
 
 
+def _retry_busy_policy(view):
+    @wraps(view)
+    def checked(request, *args, **kwargs):
+        try:
+            return view(request, *args, **kwargs)
+        except OperationalError as error:
+            if getattr(error.__cause__, "sqlstate", None) != "55P03":
+                raise
+            message = _("This account is being updated. Try again.")
+            if request.resolver_match.url_name == "agent-login-policy":
+                message = _(
+                    "This account is being updated. Try again with a new authenticator code."
+                )
+            return HttpResponse(message, status=409)
+
+    return checked
+
+
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 @login_required
+@_retry_busy_policy
 @transaction.atomic
 def agent_mfa_policy(request, organization_id):
     writing = request.method == "POST"
@@ -308,7 +328,7 @@ def agent_mfa_policy(request, organization_id):
                         locationgrant__location__organization=organization,
                         locationgrant__role="agent",
                     )
-                    .select_for_update(no_key=True, of=("self",))
+                    .select_for_update(no_key=True, nowait=True, of=("self",))
                     .order_by("pk")
                 )
                 for subject in subjects:
@@ -360,10 +380,10 @@ def _login_policy_subject(request, organization_id, username):
     organization = get_object_or_404(
         Organization.objects.select_for_update(no_key=True), pk=organization_id
     )
-    # The lock can wait for a concurrent grant. Check eligibility with a new
-    # statement so its snapshot includes every grant committed during that wait.
+    # Staff actions may already hold this user while waiting for the organization.
+    # Fail fast and read eligibility in a fresh statement after acquiring the lock.
     locked = get_object_or_404(
-        User.objects.select_for_update(no_key=True),
+        User.objects.select_for_update(no_key=True, nowait=True),
         username=username,
         is_active=True,
         is_staff=False,
@@ -424,6 +444,7 @@ def _allow_ordinary_login(request, organization_id, data):
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 @login_required
+@_retry_busy_policy
 def agent_login_policy(request, organization_id):
     require_platform_admin(request)
     organization = get_object_or_404(Organization, pk=organization_id)
