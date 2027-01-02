@@ -804,7 +804,9 @@ def test_login_promotion_survives_removal_of_the_trigger(agent, change):
     org.agent_mfa_required = False
     org.save(update_fields=["agent_mfa_required"])
     seed = pyotp.random_base32()
-    enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
+    now = timezone.now()
+    with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+        enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).at(now))
     client = Client()
     assert sign_in(client, user, credential).url == reverse("home")
     if change == "policy":
@@ -846,7 +848,9 @@ def test_restore_never_downgrades_login_after_factor_loss(agent, settings):
     org.agent_mfa_required = False
     org.save(update_fields=["agent_mfa_required"])
     seed = pyotp.random_base32()
-    enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
+    now = timezone.now()
+    with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+        enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).at(now))
     current = {
         "identity": _identity(user),
         "active": True,
@@ -884,15 +888,17 @@ def test_report_only_terminal_requires_confirmation_and_fresh_factor(agent, monk
     assert not Factor.objects.filter(user=user).exists()
     assert "recovery codes" not in output.getvalue()
     output = StringIO()
+    now = timezone.now()
 
     def confirm(prompt):
         if "password" in prompt:
             return credential
         seed = output.getvalue().splitlines()[0].rsplit(": ", 1)[1]
-        return pyotp.TOTP(seed).now()
+        return pyotp.TOTP(seed).at(now)
 
     monkeypatch.setattr(enroll_factor, "getpass", confirm)
-    call_command("enroll_factor", user.username, "--reports-only", stdout=output)
+    with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+        call_command("enroll_factor", user.username, "--reports-only", stdout=output)
     assert credential not in output.getvalue()
     assert len(output.getvalue().splitlines()) == 10
     assert FactorEvent.objects.get(user=user).action == "reports"
