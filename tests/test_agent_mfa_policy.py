@@ -31,6 +31,7 @@ from shift_manager.accounts.models import (
     Location,
     LocationGrant,
     Organization,
+    RecoveryCode,
     ReportPolicyEvent,
     ReportProof,
     TrustedDevice,
@@ -760,8 +761,12 @@ def test_report_enrollment_separates_login_from_fresh_report_proof(agent, monkey
     seed = pyotp.random_base32()
     code = pyotp.TOTP(seed).at(now)
     with pytest.raises(PermissionDenied):
-        enroll_report_factor(user, seed=seed, code="invalid")
-    _, recovery = enroll_report_factor(user, seed=seed, code=code)
+        enroll_report_factor(user, password=credential, seed=seed, code="invalid")
+    with pytest.raises(PermissionDenied):
+        enroll_report_factor(user, password=secrets.token_urlsafe(24), seed=seed, code=code)
+    assert not Factor.objects.filter(user=user).exists()
+    assert not RecoveryCode.objects.filter(factor__user=user).exists()
+    _, recovery = enroll_report_factor(user, password=credential, seed=seed, code=code)
     assert len(recovery) == 8
     denied = client.get(reverse("location-queue", args=[store.pk]), secure=True)
     assert denied.url.startswith(reverse("sign-in"))
@@ -777,7 +782,7 @@ def test_report_enrollment_separates_login_from_fresh_report_proof(agent, monkey
     assert issue_report_proof(request, store.pk, pyotp.TOTP(seed).at(now))
     assert report_proof_valid(request, store.pk)
     with pytest.raises(PermissionDenied):
-        enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).at(now))
+        enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).at(now))
     enroll(user)
     assert not ReportProof.objects.filter(user=user).exists()
     denied = client.get(reverse("location-queue", args=[store.pk]), secure=True)
@@ -799,7 +804,7 @@ def test_login_promotion_survives_removal_of_the_trigger(agent, change):
     org.agent_mfa_required = False
     org.save(update_fields=["agent_mfa_required"])
     seed = pyotp.random_base32()
-    enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).now())
+    enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
     client = Client()
     assert sign_in(client, user, credential).url == reverse("home")
     if change == "policy":
@@ -832,7 +837,7 @@ def test_login_promotion_survives_removal_of_the_trigger(agent, change):
     Factor.objects.filter(user=user).delete()
     assert sign_in(client, user, credential).url == reverse("factor")
     with pytest.raises(PermissionDenied):
-        enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).now())
+        enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
 
 
 def test_restore_never_downgrades_login_after_factor_loss(agent, settings):
@@ -841,7 +846,7 @@ def test_restore_never_downgrades_login_after_factor_loss(agent, settings):
     org.agent_mfa_required = False
     org.save(update_fields=["agent_mfa_required"])
     seed = pyotp.random_base32()
-    enroll_report_factor(user, seed=seed, code=pyotp.TOTP(seed).now())
+    enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
     current = {
         "identity": _identity(user),
         "active": True,
@@ -865,13 +870,15 @@ def test_restore_never_downgrades_login_after_factor_loss(agent, settings):
 
 
 def test_report_only_terminal_requires_confirmation_and_fresh_factor(agent, monkeypatch):
-    user, _, store = agent
+    user, credential, store = agent
     Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
     stream = SimpleNamespace(isatty=lambda: True)
     monkeypatch.setattr(enroll_factor, "sys", SimpleNamespace(stdin=stream, stdout=stream))
     monkeypatch.setattr("builtins.input", lambda prompt: "y")
     output = StringIO()
-    monkeypatch.setattr(enroll_factor, "getpass", lambda prompt: "invalid")
+    monkeypatch.setattr(
+        enroll_factor, "getpass", lambda prompt: credential if "password" in prompt else "invalid"
+    )
     with pytest.raises(CommandError, match="denied"):
         call_command("enroll_factor", user.username, "--reports-only", stdout=output)
     assert not Factor.objects.filter(user=user).exists()
@@ -879,11 +886,14 @@ def test_report_only_terminal_requires_confirmation_and_fresh_factor(agent, monk
     output = StringIO()
 
     def confirm(prompt):
+        if "password" in prompt:
+            return credential
         seed = output.getvalue().splitlines()[0].rsplit(": ", 1)[1]
         return pyotp.TOTP(seed).now()
 
     monkeypatch.setattr(enroll_factor, "getpass", confirm)
     call_command("enroll_factor", user.username, "--reports-only", stdout=output)
+    assert credential not in output.getvalue()
     assert len(output.getvalue().splitlines()) == 10
     assert FactorEvent.objects.get(user=user).action == "reports"
     assert not User.objects.get(pk=user.pk).login_mfa_required

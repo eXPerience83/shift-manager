@@ -74,10 +74,12 @@ def enroll(user, *, seed=None, verified_step=-1):
 
 @sensitive_variables()
 @transaction.atomic
-def enroll_report_factor(user, *, seed, code):
-    """Complete an explicitly verified report-only enrollment. Never replace a factor."""
+def enroll_report_factor(user, *, password, seed, code):
+    """Reauthenticate the account and confirm possession without replacing a factor."""
     user = User.objects.select_for_update().get(pk=user.pk, is_active=True)
     if not password_only_accounts().filter(pk=user.pk, factor__isnull=True).exists():
+        raise PermissionDenied
+    if not user.check_password(password):
         raise PermissionDenied
     now = timezone.now()
     if not re.fullmatch("[0-9]{6}", code) or not pyotp.TOTP(seed).verify(code, for_time=now):

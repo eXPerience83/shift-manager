@@ -34,9 +34,10 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"Authenticator setup key (TOTP, SHA-1, 6 digits, 30 seconds): {seed}"
             )
+            password = getpass("Confirm the account password: ")
             code = getpass("Confirm with the new authenticator code: ")
             try:
-                _, recovery = enroll_report_factor(user, seed=seed, code=code)
+                _, recovery = enroll_report_factor(user, password=password, seed=seed, code=code)
             except PermissionDenied:
                 raise CommandError(
                     "Report-only enrollment was denied. Discard the unused setup key."
