@@ -3,7 +3,9 @@
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from io import StringIO
 from threading import Barrier
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pyotp
@@ -11,26 +13,37 @@ import pytest
 from cryptography.fernet import Fernet
 from django.contrib.auth import SESSION_KEY
 from django.core.exceptions import PermissionDenied
+from django.core.management import CommandError, call_command
 from django.db import DatabaseError, connections
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
 from shift_manager.accounts import sessions
-from shift_manager.accounts.factors import enroll
+from shift_manager.accounts.factors import enroll, enroll_report_factor
+from shift_manager.accounts.management.commands import enroll_factor
 from shift_manager.accounts.models import (
+    AgentLoginPolicyEvent,
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
     Factor,
+    FactorEvent,
     Location,
     LocationGrant,
     Organization,
+    RecoveryCode,
     ReportPolicyEvent,
     ReportProof,
     TrustedDevice,
     User,
 )
-from shift_manager.accounts.recovery import RecoveryError, _reconcile_report_policy
+from shift_manager.accounts.recovery import (
+    RecoveryError,
+    _identity,
+    _reconcile_report_policy,
+    _reconcile_users,
+    fingerprint,
+)
 from shift_manager.accounts.sessions import VERIFIED, session_limits, session_time
 from shift_manager.accounts.trusted_devices import DEVICE_COOKIE
 from shift_manager.queue.report_access import (
@@ -733,3 +746,369 @@ def test_report_policy_change_during_verification_does_not_issue_a_proof(device_
     now += timedelta(seconds=30)
     assert client.post(url, {"code": pyotp.TOTP(seed).at(now)}, secure=True).status_code == 302
     assert ReportProof.objects.get().expires_at == now + timedelta(minutes=1)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_enrollment_separates_login_from_fresh_report_proof(agent, monkeypatch):
+    user, credential, store = agent
+    org = store.organization
+    org.agent_mfa_required = False
+    org.save(update_fields=["agent_mfa_required"])
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("home")
+    seed = pyotp.random_base32()
+    code = pyotp.TOTP(seed).at(now)
+    with pytest.raises(PermissionDenied):
+        enroll_report_factor(user, password=credential, seed=seed, code="invalid")
+    with pytest.raises(PermissionDenied):
+        enroll_report_factor(user, password=secrets.token_urlsafe(24), seed=seed, code=code)
+    assert not Factor.objects.filter(user=user).exists()
+    assert not RecoveryCode.objects.filter(factor__user=user).exists()
+    _, recovery = enroll_report_factor(user, password=credential, seed=seed, code=code)
+    assert len(recovery) == 8
+    denied = client.get(reverse("location-queue", args=[store.pk]), secure=True)
+    assert denied.url.startswith(reverse("sign-in"))
+    assert SESSION_KEY not in client.session
+    assert sign_in(client, user, credential).url == reverse("home")
+    assert "generation" not in client.session[VERIFIED]
+    assert "password_only_policy" in client.session[VERIFIED]
+    assert not TrustedDevice.objects.filter(user=user).exists()
+    request = client.get(reverse("location-queue", args=[store.pk]), secure=True).wsgi_request
+    assert not report_proof_valid(request, store.pk)
+    assert not issue_report_proof(request, store.pk, code)
+    now += timedelta(seconds=30)
+    assert issue_report_proof(request, store.pk, pyotp.TOTP(seed).at(now))
+    assert report_proof_valid(request, store.pk)
+    with pytest.raises(PermissionDenied):
+        enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).at(now))
+    enroll(user)
+    assert not ReportProof.objects.filter(user=user).exists()
+    denied = client.get(reverse("location-queue", args=[store.pk]), secure=True)
+    assert denied.url.startswith(reverse("sign-in"))
+    assert SESSION_KEY not in client.session
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert list(FactorEvent.objects.filter(user=user).values_list("action", flat=True)) == [
+        "reports",
+        "reset",
+    ]
+
+
+@pytest.mark.parametrize("change", ["policy", "coordinator", "administrator"])
+def test_login_promotion_survives_removal_of_the_trigger(agent, change):
+    user, credential, store = agent
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    operator = verified_client(root)
+    org = store.organization
+    org.agent_mfa_required = False
+    org.save(update_fields=["agent_mfa_required"])
+    seed = pyotp.random_base32()
+    enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("home")
+    if change == "policy":
+        path = reverse("agent-mfa-policy", args=[org.pk])
+        for setting in ("True", "False"):
+            assert (
+                operator.post(path, {"agent_mfa_required": setting}, secure=True).status_code == 302
+            )
+    else:
+        role = (
+            LocationGrant.Role.COORDINATOR
+            if change == "coordinator"
+            else LocationGrant.Role.LOCATION_ADMIN
+        )
+        path = reverse("platform-roles", args=[org.pk, store.pk])
+        assert (
+            operator.post(path, {"username": user.username, "role": role}, secure=True).status_code
+            == 302
+        )
+        grant = LocationGrant.objects.get(user=user, role=role)
+        revoke = reverse("revoke-platform-role", args=[org.pk, store.pk, grant.pk])
+        assert operator.post(revoke, secure=True).status_code == 302
+    user.refresh_from_db()
+    assert user.login_mfa_required
+    assert FactorEvent.objects.filter(user=user, action="promoted").count() == 1
+    denied = client.get(reverse("location-queue", args=[store.pk]), secure=True)
+    assert denied.url.startswith(reverse("sign-in"))
+    assert SESSION_KEY not in client.session
+    assert sign_in(client, user, credential).url == reverse("factor")
+    Factor.objects.filter(user=user).delete()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    with pytest.raises(PermissionDenied):
+        enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
+
+
+def test_restore_never_downgrades_login_after_factor_loss(agent, settings):
+    user, credential, store = agent
+    org = store.organization
+    org.agent_mfa_required = False
+    org.save(update_fields=["agent_mfa_required"])
+    seed = pyotp.random_base32()
+    enroll_report_factor(user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
+    current = {
+        "identity": _identity(user),
+        "active": True,
+        "staff": False,
+        "superuser": False,
+        "password": fingerprint(user.password),
+        "login_mfa_required": False,
+        "factor": None,
+    }
+    reference = {"users": {str(user.pk): current}, "mfa_key": fingerprint(settings.MFA_KEY)}
+    for value in (None, 0, "false"):
+        current["login_mfa_required"] = value
+        with pytest.raises(RecoveryError, match="login MFA"):
+            _reconcile_users(reference)
+    current["login_mfa_required"] = False
+    _reconcile_users(reference)
+    user.refresh_from_db()
+    assert user.login_mfa_required
+    assert not Factor.objects.filter(user=user).exists()
+    assert sign_in(Client(), user, credential).url == reverse("factor")
+
+
+def test_report_only_terminal_requires_confirmation_and_fresh_factor(agent, monkeypatch):
+    user, credential, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    stream = SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(enroll_factor, "sys", SimpleNamespace(stdin=stream, stdout=stream))
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    output = StringIO()
+    monkeypatch.setattr(
+        enroll_factor, "getpass", lambda prompt: credential if "password" in prompt else "invalid"
+    )
+    with pytest.raises(CommandError, match="denied"):
+        call_command("enroll_factor", user.username, "--reports-only", stdout=output)
+    assert not Factor.objects.filter(user=user).exists()
+    assert "recovery codes" not in output.getvalue()
+    output = StringIO()
+
+    def confirm(prompt):
+        if "password" in prompt:
+            return credential
+        seed = output.getvalue().splitlines()[0].rsplit(": ", 1)[1]
+        return pyotp.TOTP(seed).now()
+
+    monkeypatch.setattr(enroll_factor, "getpass", confirm)
+    call_command("enroll_factor", user.username, "--reports-only", stdout=output)
+    assert credential not in output.getvalue()
+    assert len(output.getvalue().splitlines()) == 10
+    assert FactorEvent.objects.get(user=user).action == "reports"
+    assert not User.objects.get(pk=user.pk).login_mfa_required
+
+
+@pytest.mark.django_db(transaction=True)
+def test_individual_login_change_requires_fresh_totp_and_audits_revocation(agent, monkeypatch):
+    user, credential, store = agent
+    org = store.organization
+    org.agent_mfa_required = False
+    org.agent_trusted_device_days = 7
+    org.save(update_fields=["agent_mfa_required", "agent_trusted_device_days"])
+    root = User.objects.create_user(
+        username="synthetic-root", is_superuser=True, password=credential
+    )
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    actor_seed, recovery = enroll(root)
+    seed, _ = enroll(user)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert verify_totp(client, seed, remember=True).url == reverse("home")
+    request = client.get(reverse("location-queue", args=[store.pk]), secure=True).wsgi_request
+    now += timedelta(seconds=30)
+    assert issue_report_proof(request, store.pk, pyotp.TOTP(seed).at(now))
+    assert TrustedDevice.objects.filter(user=user).exists()
+    assert ReportProof.objects.filter(user=user).exists()
+    url = reverse("agent-login-policy", args=[org.pk])
+    data = {"username": user.username, "confirm": "on", "code": pyotp.TOTP(actor_seed).at(now)}
+    assert client.post(url, data, secure=True).status_code == 404
+    operator = Client()
+    assert sign_in(operator, root, credential).url == reverse("factor")
+    assert (
+        operator.post(
+            reverse("factor"), {"code": recovery[0], "recovery": "on"}, secure=True
+        ).status_code
+        == 302
+    )
+    assert operator.post(url, data, secure=True).status_code == 403
+    operator = Client()
+    assert sign_in(operator, root, credential).url == reverse("factor")
+    assert verify_totp(operator, actor_seed).url == reverse("home")
+    assert operator.post(url, data, secure=True).status_code == 400
+    now += timedelta(seconds=30)
+    data["code"] = pyotp.TOTP(actor_seed).at(now)
+    assert operator.post(url, {**data, "confirm": ""}, secure=True).status_code == 400
+    outside = Organization.objects.create(name="Outside", agent_mfa_required=False)
+    assert (
+        operator.post(
+            reverse("agent-login-policy", args=[outside.pk]), data, secure=True
+        ).status_code
+        == 404
+    )
+    role = LocationGrant.objects.create(
+        user=user, location=store, role=LocationGrant.Role.COORDINATOR
+    )
+    assert operator.post(url, data, secure=True).status_code == 404
+    role.delete()
+    assert operator.post(url, data, secure=True).status_code == 302
+    assert not TrustedDevice.objects.filter(user=user).exists()
+    assert not ReportProof.objects.filter(user=user).exists()
+    user.refresh_from_db()
+    assert not user.login_mfa_required
+    assert (
+        AgentLoginPolicyEvent.objects.get(actor=root, subject=user).assignment_revision
+        == user.assignment_revision
+    )
+    assert client.get(reverse("location-queue", args=[store.pk]), secure=True).url.startswith(
+        reverse("sign-in")
+    )
+    assert sign_in(client, user, credential).url == reverse("home")
+    assert client.get(reverse("daily-report", args=[store.pk]), secure=True).status_code == 403
+
+
+@pytest.mark.django_db(transaction=True)
+def test_login_policy_rechecks_role_after_user_lock_snapshot(agent, monkeypatch):
+    from django.db import close_old_connections, connection
+
+    if connection.vendor != "postgresql":
+        pytest.skip("PostgreSQL row-lock semantics are required")
+    user, _, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    enroll(user)
+    root = User.objects.create_user(username="synthetic-policy-root", is_superuser=True)
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    actor_seed, _ = enroll(root)
+    operator = Client()
+    operator.force_login(root)
+    session = operator.session
+    session[VERIFIED] = {
+        "start": session_time(),
+        "seen": session_time(),
+        "generation": str(root.factor.generation),
+        "method": "totp",
+    }
+    session.save()
+    inserted = False
+
+    def insert_role():
+        close_old_connections()
+        try:
+            LocationGrant.objects.create(
+                user_id=user.pk, location_id=store.pk, role=LocationGrant.Role.COORDINATOR
+            )
+        finally:
+            connections.close_all()
+
+    def interleave(execute, sql, params, many, context):
+        nonlocal inserted
+        result = execute(sql, params, many, context)
+        if (
+            not inserted
+            and "FOR NO KEY UPDATE" in sql.upper()
+            and User._meta.db_table in sql
+            and user.username in (params or ())
+        ):
+            inserted = True
+            # Model the snapshot of a locking statement started before the role commits.
+            # The later eligibility statement must see the newly committed role.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(insert_role).result(timeout=10)
+        return result
+
+    with connection.execute_wrapper(interleave):
+        response = operator.post(
+            reverse("agent-login-policy", args=[store.organization_id]),
+            {"username": user.username, "confirm": "on", "code": pyotp.TOTP(actor_seed).at(now)},
+            secure=True,
+        )
+    assert inserted
+    assert response.status_code == 404
+    user.refresh_from_db()
+    assert user.login_mfa_required
+    assert not AgentLoginPolicyEvent.objects.filter(subject=user).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("stage", ["enable", "before_code", "after_code"])
+def test_busy_policy_rolls_back_without_waiting_for_staff(agent, monkeypatch, stage):
+    from threading import Event
+
+    from django.db import connection, transaction
+
+    from shift_manager.accounts import platform
+
+    user, credential, store = agent
+    org = store.organization
+    org.agent_mfa_required = False
+    org.save(update_fields=["agent_mfa_required"])
+    enroll(user)
+    root = User.objects.create_user(
+        username="synthetic-policy-root", is_superuser=True, password=credential
+    )
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    actor_seed, _ = enroll(root)
+    client = Client()
+    assert sign_in(client, root, credential).url == reverse("factor")
+    assert verify_totp(client, actor_seed).url == reverse("home")
+    now += timedelta(seconds=30)
+    if stage == "enable":
+        url = reverse("agent-mfa-policy", args=[org.pk])
+        data = {"agent_mfa_required": "True"}
+    else:
+        url = reverse("agent-login-policy", args=[org.pk])
+        data = {"username": user.username, "confirm": "on", "code": pyotp.TOTP(actor_seed).at(now)}
+
+    acquired = Event()
+    release = Event()
+
+    def hold_user():
+        try:
+            with transaction.atomic():
+                User.objects.select_for_update(no_key=True).get(pk=user.pk)
+                acquired.set()
+                assert release.wait(10)
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def lock_user():
+            pool.submit(hold_user)
+            assert acquired.wait(10)
+
+        if stage == "after_code":
+            original = platform.verify_factor
+
+            def lock_after_code(*args, **kwargs):
+                generation = original(*args, **kwargs)
+                if generation is not None:
+                    lock_user()
+                return generation
+
+            monkeypatch.setattr(platform, "verify_factor", lock_after_code)
+        else:
+            lock_user()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SET statement_timeout = '2s'")
+            response = client.post(url, data, secure=True)
+        finally:
+            release.set()
+            with connection.cursor() as cursor:
+                cursor.execute("RESET statement_timeout")
+
+    assert response.status_code == 409
+    org.refresh_from_db()
+    user.refresh_from_db()
+    assert not org.agent_mfa_required and org.agent_mfa_revision == 0
+    assert user.login_mfa_required
+    assert not AgentMFAPolicyEvent.objects.filter(organization=org).exists()
+    assert not AgentLoginPolicyEvent.objects.filter(subject=user).exists()
+    if stage != "enable":
+        assert b"new authenticator code" in response.content
+    if stage == "after_code":
+        assert client.post(url, data, secure=True).status_code == 400

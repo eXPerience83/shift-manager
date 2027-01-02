@@ -12,6 +12,9 @@
     {{ form.as_p }}
     <button class="button primary" type="submit">{% translate "Save MFA policy" %}</button>
   </form>
+  {% if not organization.agent_mfa_required %}
+    <a href="{% url 'agent-login-policy' organization.pk %}">{% translate "Individual sign-in policy" %}</a>
+  {% endif %}
   <a href="{% url 'platform-stores' organization.pk %}">{% translate "Organization stores" %}</a>
 </section>
 {% endblock %}

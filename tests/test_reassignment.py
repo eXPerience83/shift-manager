@@ -420,3 +420,76 @@ def test_move_rechecks_security_after_entering_transaction(assignments, monkeypa
     assert response.status_code == status
     assert LocationGrant.objects.filter(pk=grant.pk, location_id=grant.location_id).exists()
     assert not LocationGrantEvent.objects.filter(subject_id=grant.user_id).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_move_serializes_destination_policy_and_persists_promotion(assignments):
+    import pyotp
+
+    from shift_manager.accounts.factors import enroll_report_factor
+    from shift_manager.accounts.models import FactorEvent
+
+    if connection.vendor != "postgresql":
+        pytest.skip("PostgreSQL row-lock semantics are required")
+    source, _, destination, grant, root = assignments
+    Organization.objects.filter(
+        pk__in=[source.organization_id, destination.organization_id]
+    ).update(agent_mfa_required=False)
+    credential = secrets.token_urlsafe(24)
+    grant.user.set_password(credential)
+    grant.user.save(update_fields=["password"])
+    seed = pyotp.random_base32()
+    enroll_report_factor(grant.user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
+    operator = sign_in(root)
+    locks = []
+    enabled = False
+
+    def enable_destination():
+        close_old_connections()
+        try:
+            Organization.objects.filter(pk=destination.organization_id).update(
+                agent_mfa_required=True
+            )
+        finally:
+            connections.close_all()
+
+    def interleave(execute, sql, params, many, context):
+        nonlocal enabled
+        if "FOR NO KEY UPDATE" in sql.upper():
+            for model in (Location, Organization, User):
+                if f'"{model._meta.db_table}"' in sql:
+                    locks.append((model, sql, tuple(params or ())))
+                    break
+            if not enabled and f'"{Organization._meta.db_table}"' in sql:
+                enabled = True
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(enable_destination).result(timeout=10)
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(interleave):
+        response = operator.post(move_url(grant), {"destination": destination.pk}, secure=True)
+    assert enabled
+    assert response.status_code == 302
+    organization_locks = [(sql, params) for model, sql, params in locks if model is Organization]
+    location_index = next(i for i, (model, _, _) in enumerate(locks) if model is Location)
+    organization_index = next(i for i, (model, _, _) in enumerate(locks) if model is Organization)
+    user_index = next(
+        i
+        for i, (model, _, params) in enumerate(locks)
+        if model is User and grant.user_id in params and i > location_index
+    )
+    location_sql, location_params = locks[location_index][1:]
+    assert "ORDER BY" in location_sql.upper()
+    assert {source.pk, destination.pk}.issubset(set(location_params))
+    assert location_index < organization_index < user_index
+    assert len(organization_locks) == 1
+    sql, params = organization_locks[0]
+    assert "ORDER BY" in sql.upper()
+    assert {source.organization_id, destination.organization_id}.issubset(set(params))
+    Organization.objects.filter(pk=destination.organization_id).update(agent_mfa_required=False)
+    grant.user.refresh_from_db()
+    assert grant.user.login_mfa_required
+    assert FactorEvent.objects.filter(user=grant.user, action="promoted").count() == 1
+    assert LocationGrant.objects.filter(
+        user=grant.user, location=destination, role=ROLE.AGENT
+    ).exists()

@@ -434,7 +434,7 @@ def verify_restore(state):
         assert request(client, "sign-in").status_code == 503
         # A legacy or invalid current policy must not open a newly restored database.
         for index, bad_policy in enumerate(
-            ("legacy", "missing", "boolean", "reversed", "identity", "territory_history")
+            ("legacy", "missing", "boolean", "reversed", "identity", "territory_history", "login")
         ):
             invalid = json.loads(REFERENCE.read_bytes())
             current = next(
@@ -448,6 +448,8 @@ def verify_restore(state):
                 current["agent_idle_minutes"] = True
             elif bad_policy == "identity":
                 invalid["id"] = uuid4().hex
+            elif bad_policy == "login":
+                del invalid["users"][str(user("current").pk)]["login_mfa_required"]
             elif bad_policy == "territory_history":
                 assert len(invalid["territory_history"]) == 2
                 invalid["territory_history"].reverse()
@@ -574,6 +576,7 @@ def verify_restore(state):
         restored_organization = Location.objects.get(pk=state["store"]).organization
         assert restored_organization.agent_mfa_required
         assert restored_organization.report_mode == Organization.ReportMode.ALL
+        assert user("current").login_mfa_required
         assert not ReportProof.objects.exists()
         assert TerritoryEvent.objects.count() == 2
         grant = TerritoryGrant.objects.get(user=user("inviter"))
