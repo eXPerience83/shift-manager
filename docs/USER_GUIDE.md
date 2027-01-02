@@ -26,8 +26,9 @@ Esta guía se usa en la validación del MVP con datos ficticios.
 - Si tienes autorización de exportación, selecciona el día de cierre y usa **Exportar mis atenciones finalizadas**. Guarda el archivo solo en el destino autorizado. Si tu organización oculta el motivo tras finalizar, el historial y los CSV lo omiten. Los totales autorizados siguen disponibles sin desglose de motivo. Para una solicitud de acceso, rectificación o supresión, utiliza el canal de privacidad designado.
 
 El informe de tienda cuenta por separado las visitas completadas que empezaron
-sin turno mientras había clientes esperando. La espera media mantiene el
-conjunto de visitas completadas, incluidas las atenciones inmediatas.
+sin turno mientras había clientes esperando. La **Espera inicial media** se
+calcula solo con las visitas completadas que pasaron por la cola. Si todas
+fueron atenciones inmediatas, el informe muestra un guion (—) en ese campo.
 
 ### Datos de atención sin guardar
 
