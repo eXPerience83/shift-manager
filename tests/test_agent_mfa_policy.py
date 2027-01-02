@@ -1,12 +1,17 @@
 """Exercise the organization MFA policy through the actual sign-in boundary."""
 
 import secrets
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
 from unittest.mock import patch
 
 import pyotp
 import pytest
 from cryptography.fernet import Fernet
 from django.contrib.auth import SESSION_KEY
+from django.core.exceptions import PermissionDenied
+from django.db import DatabaseError, connections
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -16,14 +21,23 @@ from shift_manager.accounts.factors import enroll
 from shift_manager.accounts.models import (
     AgentMFAPolicyEvent,
     AgentSessionPolicyEvent,
+    Factor,
     Location,
     LocationGrant,
     Organization,
+    ReportPolicyEvent,
+    ReportProof,
     TrustedDevice,
     User,
 )
+from shift_manager.accounts.recovery import RecoveryError, _reconcile_report_policy
 from shift_manager.accounts.sessions import VERIFIED, session_limits, session_time
 from shift_manager.accounts.trusted_devices import DEVICE_COOKIE
+from shift_manager.queue.report_access import (
+    ReportVerificationRequired,
+    issue_report_proof,
+    report_scope,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -148,6 +162,8 @@ def test_password_only_request_does_not_inherit_grants_added_after_session_check
     check = sessions.session_factor_is_valid
 
     def change_grants(session_user, marker):
+        # The session middleware races once. Delivery checks see the new state.
+        monkeypatch.setattr(sessions, "session_factor_is_valid", check)
         valid = check(session_user, marker)
         LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.COORDINATOR)
         return valid
@@ -337,6 +353,8 @@ def test_trusted_request_does_not_inherit_grants_added_after_session_check(
     check = sessions.session_factor_is_valid
 
     def change_grants(session_user, marker):
+        # The session middleware races once. Delivery checks see the new state.
+        monkeypatch.setattr(sessions, "session_factor_is_valid", check)
         valid = check(session_user, marker)
         LocationGrant.objects.create(user=user, location=store, role=LocationGrant.Role.COORDINATOR)
         return valid
@@ -346,3 +364,372 @@ def test_trusted_request_does_not_inherit_grants_added_after_session_check(
     # A new privileged grant invalidates the previously valid login proof.
     assert report.status_code == 403
     assert b"Completed visits" not in report.content
+
+
+def report_proof_valid(request, location_id):
+    try:
+        report_scope(request, location_id)
+    except ReportVerificationRequired:
+        return False
+    return True
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_proof_requires_a_new_factor_step_and_has_fixed_lifetime(device_agent, monkeypatch):
+    user, credential, store, seed, recovery = device_agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_idle_minutes=60)
+    client = Client()
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert verify_totp(client, seed).url == reverse("home")
+    request = client.get(reverse("location-queue", args=[store.pk]), secure=True).wsgi_request
+    assert not report_proof_valid(request, store.pk)
+    assert not issue_report_proof(request, store.pk, pyotp.TOTP(seed).at(now))
+    assert not issue_report_proof(request, store.pk, recovery[0])
+    now += timedelta(seconds=30)
+    assert issue_report_proof(request, store.pk, pyotp.TOTP(seed).at(now))
+    evidence = ReportProof.objects.get(user=user)
+    assert evidence.expires_at == now + timedelta(minutes=15)
+    assert request.session.session_key != evidence.session_digest
+    assert report_proof_valid(request, store.pk)
+    now += timedelta(minutes=14, seconds=59)
+    assert report_proof_valid(request, store.pk)
+    now += timedelta(seconds=1)
+    assert not report_proof_valid(request, store.pk)
+    evidence.refresh_from_db()
+    assert evidence.expires_at == now
+
+
+@pytest.mark.django_db(transaction=True)
+def test_failed_report_proof_write_does_not_restore_the_factor_step(device_agent, monkeypatch):
+    user, credential, store, seed, recovery = device_agent
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert client.post(
+        reverse("factor"), {"code": recovery[0], "recovery": "on"}, secure=True
+    ).url == reverse("home")
+    request = client.get(reverse("location-queue", args=[store.pk]), secure=True).wsgi_request
+    assert not report_proof_valid(request, store.pk)
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    code = pyotp.TOTP(seed).at(now)
+
+    def fail(*args, **kwargs):
+        raise DatabaseError("Synthetic proof write failure")
+
+    with monkeypatch.context() as override:
+        override.setattr(ReportProof.objects, "update_or_create", fail)
+        with pytest.raises(DatabaseError):
+            issue_report_proof(request, store.pk, code)
+    assert not issue_report_proof(request, store.pk, code)
+    assert not report_proof_valid(request, store.pk)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("change", ["grant", "policy", "session", "factor"])
+def test_report_proof_does_not_survive_scope_changes(device_agent, monkeypatch, change):
+    user, credential, store, seed, recovery = device_agent
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert client.post(
+        reverse("factor"), {"code": recovery[0], "recovery": "on"}, secure=True
+    ).url == reverse("home")
+    request = client.get(reverse("location-queue", args=[store.pk]), secure=True).wsgi_request
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    assert issue_report_proof(request, store.pk, pyotp.TOTP(seed).at(now))
+    assert report_proof_valid(request, store.pk)
+    if change == "factor":
+        enroll(user)
+        with pytest.raises(PermissionDenied):
+            report_proof_valid(request, store.pk)
+    elif change == "session":
+        client.post(reverse("sign-out"), secure=True)
+        with pytest.raises(PermissionDenied):
+            report_proof_valid(request, store.pk)
+    elif change == "policy":
+        Organization.objects.filter(pk=store.organization_id).update(report_revision=1)
+        assert not report_proof_valid(request, store.pk)
+    else:
+        LocationGrant.objects.filter(location=store, user=user).delete()
+        LocationGrant.objects.create(location=store, user=user, role=LocationGrant.Role.AGENT)
+        assert not report_proof_valid(request, store.pk)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("mode", [1, 2, 3])
+def test_report_modes_gate_direct_routes_without_stopping_work(device_agent, monkeypatch, mode):
+    user, credential, store, seed, recovery = device_agent
+    Organization.objects.filter(pk=store.organization_id).update(report_mode=mode)
+    client = Client()
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert verify_totp(client, seed, remember=True).url == reverse("home")
+    daily = reverse("daily-report", args=[store.pk])
+    history = reverse("my-visits", args=[store.pk])
+    download = reverse("export-my-visits", args=[store.pk])
+    verification = reverse("verify-report", args=[store.pk])
+    day = {"day": now.date().isoformat()}
+    assert client.get(reverse("location-queue", args=[store.pk]), secure=True).status_code == 200
+    assert client.get(history + "?pending=1", secure=True).status_code == 200
+    assert (
+        client.get(reverse("my-follow-up-agenda", args=[store.pk]), secure=True).status_code == 200
+    )
+
+    before = 403 if mode == 3 else 200
+    assert client.get(daily, secure=True).status_code == before
+    assert client.head(history, secure=True).status_code == before
+    search = client.post(history, {"customer": "Synthetic term"}, secure=True)
+    assert search.status_code == before
+    if mode == 3:
+        assert b"Synthetic term" not in search.content
+        assert verification.encode() in search.content
+        detail = reverse("my-visit", args=[store.pk, 999])
+        assert client.get(detail + "?pending=1", secure=True).status_code == 403
+        assert client.post(detail, {"pending": "1"}, secure=True).status_code == 403
+    response = client.post(download, day, secure=True)
+    if mode == 1:
+        assert response.status_code == 200
+        assert client.post(verification, {"code": "000000"}, secure=True).status_code == 403
+        return
+    assert response.status_code == 403
+    assert "Content-Disposition" not in response
+    assert "no-store" in response["Cache-Control"]
+    assert client.get(verification, secure=True).status_code == 405
+    assert client.post(verification, {"code": recovery[0]}, secure=True).status_code == 400
+    assert (
+        client.post(verification, {"code": pyotp.TOTP(seed).at(now)}, secure=True).status_code
+        == 400
+    )
+    now += timedelta(seconds=30)
+    assert (
+        client.post(
+            verification, {"code": pyotp.TOTP(seed).at(now), "next": "/untrusted/"}, secure=True
+        ).url
+        == daily
+    )
+    assert client.post(download, day, secure=True).status_code == 200
+    assert client.get(history, secure=True).status_code == 200
+    assert client.get(daily, secure=True).status_code == 200
+    assert ReportProof.objects.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("target", ["daily-report", "my-visits", "export-my-visits"])
+def test_expiry_during_report_generation_discards_result(device_agent, monkeypatch, target):
+    user, credential, store, seed, recovery = device_agent
+    Organization.objects.filter(pk=store.organization_id).update(report_minutes=1)
+    client = Client()
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert client.post(
+        reverse("factor"), {"code": recovery[0], "recovery": "on"}, secure=True
+    ).url == reverse("home")
+    assert (
+        client.post(
+            reverse("verify-report", args=[store.pk]),
+            {"code": pyotp.TOTP(seed).at(now)},
+            secure=True,
+        ).status_code
+        == 302
+    )
+    from shift_manager.queue import report_access
+
+    original = report_access.report_scope
+
+    def check_after_expiry(*args, **kwargs):
+        nonlocal now
+        now += timedelta(minutes=1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(report_access, "report_scope", check_after_expiry)
+    url = reverse(target, args=[store.pk])
+    if target == "export-my-visits":
+        response = client.post(url, {"day": now.date().isoformat()}, secure=True)
+    else:
+        response = client.get(url, secure=True)
+    assert response.status_code == 403
+    assert "Content-Disposition" not in response
+    assert b"Completed visits" not in response.content
+    assert b"Verify access to reports" in response.content
+
+
+def test_unenrolled_login_cannot_invoke_report_step_up_directly(agent):
+    user, credential, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("home")
+    response = client.get(reverse("daily-report", args=[store.pk]), secure=True)
+    assert response.status_code == 403
+    assert b"Contact your administrator" in response.content
+    url = reverse("verify-report", args=[store.pk])
+    assert client.post(url, {"code": "000000"}, secure=True).status_code == 403
+    assert not ReportProof.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_policy_requires_superadmin_fresh_factor_and_current_revision(agent, monkeypatch):
+    user, _, store = agent
+    org = store.organization
+    url = reverse("report-policy", args=[org.pk])
+    data = {"mode": 2, "minutes": 10, "revision": 0, "code": "000000"}
+    unauthorized = verified_client(user)
+    assert unauthorized.get(url, secure=True).status_code == 404
+    assert unauthorized.post(url, data, secure=True).status_code == 404
+    root = User.objects.create_user(username="synthetic-root", is_superuser=True)
+    stale = verified_client(root, age=301)
+    assert stale.post(url, data, secure=True).status_code == 403
+    seed, recovery = enroll(root)
+    client = Client()
+    client.force_login(root)
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    session = client.session
+    session[VERIFIED] = {
+        "start": session_time(),
+        "seen": session_time(),
+        "generation": str(Factor.objects.get(user=root).generation),
+    }
+    session.save()
+    assert client.get(url, secure=True).status_code == 200
+    assert client.post(url, {**data, "code": recovery[0]}, secure=True).status_code == 400
+    for invalid in [{"mode": 0}, {"mode": 4}, {"minutes": 0}, {"minutes": 31}]:
+        assert client.post(url, {**data, **invalid}, secure=True).status_code == 400
+    assert not ReportPolicyEvent.objects.exists()
+    ReportProof.objects.create(
+        user=user,
+        organization=org,
+        session_digest="a" * 64,
+        scope_digest="b" * 64,
+        issued_at=now,
+        expires_at=now + timedelta(minutes=15),
+    )
+    data["code"] = pyotp.TOTP(seed).at(now)
+    assert client.post(url, data, secure=True).url == url
+    assert not ReportProof.objects.exists()
+    org.refresh_from_db()
+    assert (org.report_mode, org.report_minutes, org.report_revision) == (2, 10, 1)
+    assert org.agent_mfa_required
+    event = ReportPolicyEvent.objects.get(actor=root, organization=org)
+    assert (event.previous_mode, event.previous_minutes) == (3, 15)
+    assert (event.mode, event.minutes, event.revision) == (2, 10, 1)
+    assert client.post(url, data, secure=True).status_code == 403
+    assert client.post(url, {**data, "revision": 1}, secure=True).status_code == 400
+    now += timedelta(seconds=30)
+    data.update(revision=1, code=pyotp.TOTP(seed).at(now))
+    assert client.post(url, data, secure=True).url == url
+    assert ReportPolicyEvent.objects.count() == 1
+
+
+@pytest.mark.parametrize(
+    ("archived", "current", "expected"),
+    [
+        ((3, 15, 2), (1, 25, 4), (3, 15, 5)),
+        ((1, 10, 4), (2, 20, 4), (2, 10, 5)),
+        ((1, 30, 0), (3, 1, 1), (3, 1, 2)),
+    ],
+)
+def test_restore_keeps_strictest_report_policy(archived, current, expected):
+    organization = Organization(
+        report_mode=archived[0], report_minutes=archived[1], report_revision=archived[2]
+    )
+    _reconcile_report_policy(
+        organization,
+        {"report_mode": current[0], "report_minutes": current[1], "report_revision": current[2]},
+    )
+    assert (
+        organization.report_mode,
+        organization.report_minutes,
+        organization.report_revision,
+    ) == expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"report_mode": 0},
+        {"report_mode": True},
+        {"report_minutes": 31},
+        {"report_minutes": None},
+        {"report_revision": 1},
+        {"report_revision": 2**63 - 1},
+    ],
+)
+def test_restore_rejects_missing_or_older_report_policy(change):
+    organization = Organization(report_revision=2)
+    reference = {"report_mode": 3, "report_minutes": 15, "report_revision": 2}
+    with pytest.raises(RecoveryError):
+        _reconcile_report_policy(organization, {**reference, **change})
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_challenge_serializes_one_step_for_a_trusted_session(device_agent, monkeypatch):
+    user, credential, store, seed, _ = device_agent
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert verify_totp(client, seed, remember=True).url == reverse("home")
+    client.post(reverse("sign-out"), secure=True)
+    assert sign_in(client, user, credential).url == reverse("home")
+    assert "trusted_device" in client.session[VERIFIED]
+    daily = reverse("daily-report", args=[store.pk])
+    assert client.get(daily, secure=True).status_code == 403
+    now += timedelta(seconds=30)
+    verification = reverse("verify-report", args=[store.pk])
+    code = pyotp.TOTP(seed).at(now)
+    barrier = Barrier(2, timeout=10)
+
+    def verify():
+        browser = Client()
+        browser.cookies.update(client.cookies)
+        try:
+            barrier.wait()
+            return browser.post(verification, {"code": code}, secure=True).status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(verify) for _ in range(2)]
+        assert sorted(future.result(timeout=15) for future in futures) == [302, 400]
+    assert ReportProof.objects.filter(user=user).count() == 1
+    assert client.get(daily, secure=True).status_code == 200
+    client.post(reverse("sign-out"), secure=True)
+    assert sign_in(client, user, credential).url == reverse("home")
+    assert client.get(daily, secure=True).status_code == 403
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_policy_change_during_verification_does_not_issue_a_proof(device_agent, monkeypatch):
+    user, credential, store, seed, recovery = device_agent
+    client = Client()
+    assert sign_in(client, user, credential).url == reverse("factor")
+    assert client.post(
+        reverse("factor"), {"code": recovery[0], "recovery": "on"}, secure=True
+    ).url == reverse("home")
+    from shift_manager.queue import report_access
+
+    original = report_access.verify_factor
+    now = timezone.now()
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+
+    def change_after_factor(*args, **kwargs):
+        generation = original(*args, **kwargs)
+        Organization.objects.filter(pk=store.organization_id).update(
+            report_revision=1, report_minutes=1
+        )
+        return generation
+
+    url = reverse("verify-report", args=[store.pk])
+    data = {"code": pyotp.TOTP(seed).at(now)}
+    with monkeypatch.context() as override:
+        override.setattr(report_access, "verify_factor", change_after_factor)
+        assert client.post(url, data, secure=True).status_code == 403
+    assert not ReportProof.objects.exists()
+    assert client.post(url, data, secure=True).status_code == 400
+    now += timedelta(seconds=30)
+    assert client.post(url, {"code": pyotp.TOTP(seed).at(now)}, secure=True).status_code == 302
+    assert ReportProof.objects.get().expires_at == now + timedelta(minutes=1)

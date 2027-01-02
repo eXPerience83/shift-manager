@@ -32,6 +32,7 @@ from shift_manager.queue.report_access import (
     report_scope,
     require_same_report_scope,
     retry_busy_report,
+    with_report_challenge,
 )
 from shift_manager.queue.reports import local_day_interventions
 from shift_manager.queue.service import _location
@@ -151,6 +152,7 @@ def _spreadsheet_text(value):
 @require_POST
 @login_required
 @retry_busy_report
+@with_report_challenge
 def export_my_visits(request, location_id):
     request.exception_reporter_filter = PrivateVisitReporter()
     initial, response = _export_my_visits(request, location_id)

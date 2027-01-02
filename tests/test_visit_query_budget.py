@@ -2,23 +2,50 @@
 
 from datetime import UTC, datetime
 
+import pyotp
 import pytest
 from django.db import connection
+from django.test import Client
 from django.urls import reverse
+from test_agent_mfa_policy import sign_in as password_sign_in
 from test_follow_up import saved_follow_up
 from test_visit_details import scenario as scenario
 from test_visit_details import sign_in
 
+from shift_manager.accounts.factors import enroll
+
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("hidden", [[], ["customer_type", "next_contact"]])
-def test_visit_queries_by_page_size(scenario, monkeypatch, hidden):
+@pytest.mark.parametrize("mode", [1, 3])
+def test_visit_queries_by_page_size(scenario, monkeypatch, hidden, mode):
     store, _, actor, _ = scenario
     store.organization.hidden_visit_fields = hidden
-    store.organization.save(update_fields=["hidden_visit_fields"])
+    store.organization.report_mode = mode
+    store.organization.save(update_fields=["hidden_visit_fields", "report_mode"])
     now = datetime(2028, 2, 29, 11, tzinfo=UTC)
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
-    client = sign_in(actor)
+    if mode == 3:
+        actor.set_password("Synthetic report query fixture")
+        actor.save(update_fields=["password"])
+        seed, recovery = enroll(actor)
+        client = Client()
+        assert password_sign_in(client, actor, "Synthetic report query fixture").url == reverse(
+            "factor"
+        )
+        assert client.post(
+            reverse("factor"), {"code": recovery[0], "recovery": "on"}, secure=True
+        ).url == reverse("home")
+        assert (
+            client.post(
+                reverse("verify-report", args=[store.pk]),
+                {"code": pyotp.TOTP(seed).at(now)},
+                secure=True,
+            ).status_code
+            == 302
+        )
+    else:
+        client = sign_in(actor)
     history = reverse("my-visits", args=[store.pk])
     agenda = reverse("my-follow-up-agenda", args=[store.pk])
     report = reverse("daily-report", args=[store.pk])

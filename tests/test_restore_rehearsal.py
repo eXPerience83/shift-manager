@@ -27,13 +27,14 @@ django.setup()
 
 from django.contrib.sessions.models import Session  # noqa: E402
 
-from shift_manager.accounts.factors import enroll, verify_factor  # noqa: E402
+from shift_manager.accounts.factors import enroll, reveal_setup_seed, verify_factor  # noqa: E402
 from shift_manager.accounts.models import (  # noqa: E402
     Factor,
     Location,
     LocationGrant,
     Organization,
     RecoveryCheckpoint,
+    ReportProof,
     StaffInvitation,
     Territory,
     TerritoryEvent,
@@ -181,6 +182,15 @@ def prepare():
         )
         current_agent = user("current")
         assert new_device(current_agent, current_agent.factor.generation) is not None
+        now = timezone.now()
+        ReportProof.objects.create(
+            user=current_agent,
+            organization=organization,
+            session_digest="a" * 64,
+            scope_digest="b" * 64,
+            issued_at=now,
+            expires_at=now + timedelta(minutes=15),
+        )
         inviter = User.objects.create_user(username="synthetic-inviter", password=PASSWORD)
         _, inviter_codes = enroll(inviter)
         state["inviter_code"] = inviter_codes[0]
@@ -563,6 +573,8 @@ def verify_restore(state):
         apply_reference(REFERENCE, state["digest"])
         restored_organization = Location.objects.get(pk=state["store"]).organization
         assert restored_organization.agent_mfa_required
+        assert restored_organization.report_mode == Organization.ReportMode.ALL
+        assert not ReportProof.objects.exists()
         assert TerritoryEvent.objects.count() == 2
         grant = TerritoryGrant.objects.get(user=user("inviter"))
         assert grant.territory_id == Location.objects.get(pk=state["store"]).territory_id
@@ -668,12 +680,20 @@ def verify_restore(state):
         branch = Client()
         assert sign_in(branch, "branch").status_code == 302
         assert verify(branch, state["branch_code"], recovery=True).status_code == 302
-        allowed = branch.post(
-            reverse("export-my-visits", args=[state["other"]]),
-            {"day": timezone.localdate().isoformat()},
-            secure=True,
-            headers={"host": "localhost"},
-        )
+        path = reverse("export-my-visits", args=[state["other"]])
+        data = {"day": timezone.localdate().isoformat()}
+        options = {"secure": True, "headers": {"host": "localhost"}}
+        assert branch.post(path, data, **options).status_code == 403
+        seed = reveal_setup_seed(user("branch").factor.encrypted_seed)
+        now = timezone.now()
+        with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+            challenge = branch.post(
+                reverse("verify-report", args=[state["other"]]),
+                {"code": pyotp.TOTP(seed).at(now)},
+                **options,
+            )
+        assert challenge.status_code == 302
+        allowed = branch.post(path, data, **options)
         assert allowed.status_code == 200 and allowed.headers["Content-Type"].startswith("text/csv")
         assert b"Email" not in allowed.content
         assert not LocationGrant.objects.filter(user=user("revoked")).exists()
