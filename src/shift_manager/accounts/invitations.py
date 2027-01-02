@@ -164,11 +164,14 @@ def _pending_invitation(**criteria):
     if identity is None:
         return None
     store_id, user_id = identity
-    # Explicit order shared with issuance: location -> invitee -> invitation.
-    # Lock the organization last to freeze the current MFA policy at redemption.
+    # The policy change locks the organization before its agents. Preserve
+    # that order when redeeming an invitation under the store lock.
     store = Location.objects.select_for_update().filter(pk=store_id).first()
     if store is None:
         return None
+    store.organization = Organization.objects.select_for_update(no_key=True).get(
+        pk=store.organization_id
+    )
     user = User.objects.select_for_update().filter(pk=user_id).first()
     if user is None:
         return None
@@ -179,9 +182,6 @@ def _pending_invitation(**criteria):
     )
     if invitation is None or not _eligible_invitee(user, store_id):
         return None
-    store.organization = Organization.objects.select_for_update(no_key=True).get(
-        pk=store.organization_id
-    )
     invitation.user = user
     invitation.store = store
     if not LocationGrant.objects.filter(

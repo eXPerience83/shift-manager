@@ -966,3 +966,66 @@ def test_individual_login_change_requires_fresh_totp_and_audits_revocation(agent
     )
     assert sign_in(client, user, credential).url == reverse("home")
     assert client.get(reverse("daily-report", args=[store.pk]), secure=True).status_code == 403
+
+
+@pytest.mark.django_db(transaction=True)
+def test_login_policy_rechecks_role_after_user_lock_snapshot(agent, monkeypatch):
+    from django.db import close_old_connections, connection
+
+    if connection.vendor != "postgresql":
+        pytest.skip("PostgreSQL row-lock semantics are required")
+    user, _, store = agent
+    Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=False)
+    enroll(user)
+    root = User.objects.create_user(username="synthetic-policy-root", is_superuser=True)
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    actor_seed, _ = enroll(root)
+    operator = Client()
+    operator.force_login(root)
+    session = operator.session
+    session[VERIFIED] = {
+        "start": session_time(),
+        "seen": session_time(),
+        "generation": str(root.factor.generation),
+        "method": "totp",
+    }
+    session.save()
+    inserted = False
+
+    def insert_role():
+        close_old_connections()
+        try:
+            LocationGrant.objects.create(
+                user_id=user.pk, location_id=store.pk, role=LocationGrant.Role.COORDINATOR
+            )
+        finally:
+            connections.close_all()
+
+    def interleave(execute, sql, params, many, context):
+        nonlocal inserted
+        result = execute(sql, params, many, context)
+        if (
+            not inserted
+            and "FOR NO KEY UPDATE" in sql.upper()
+            and User._meta.db_table in sql
+            and user.username in (params or ())
+        ):
+            inserted = True
+            # Model the snapshot of a locking statement started before the role commits.
+            # The later eligibility statement must see the newly committed role.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(insert_role).result(timeout=10)
+        return result
+
+    with connection.execute_wrapper(interleave):
+        response = operator.post(
+            reverse("agent-login-policy", args=[store.organization_id]),
+            {"username": user.username, "confirm": "on", "code": pyotp.TOTP(actor_seed).at(now)},
+            secure=True,
+        )
+    assert inserted
+    assert response.status_code == 404
+    user.refresh_from_db()
+    assert user.login_mfa_required
+    assert not AgentLoginPolicyEvent.objects.filter(subject=user).exists()

@@ -211,7 +211,18 @@ def test_required_policy_at_redemption_overrides_optional_policy_at_exchange(sto
     token, invitation = issue(verified_client(issuer), store)
     client = Client()
     setup = reverse("activate-staff-setup")
-    assert start(client, token).url == setup
+    locks = []
+
+    def record_locks(execute, sql, params, many, context):
+        if "FOR UPDATE" in sql or "FOR NO KEY UPDATE" in sql:
+            for model in (Location, Organization, User, StaffInvitation):
+                if f'FROM "{model._meta.db_table}"' in sql:
+                    locks.append(model)
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(record_locks):
+        assert start(client, token).url == setup
+    assert locks == [Location, Organization, User, StaffInvitation]
     assert client.get(setup, secure=True).context["seed"] is None
     Organization.objects.filter(pk=store.organization_id).update(agent_mfa_required=True)
     credential = secrets.token_urlsafe(24)

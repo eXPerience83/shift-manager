@@ -308,7 +308,7 @@ def agent_mfa_policy(request, organization_id):
                         locationgrant__location__organization=organization,
                         locationgrant__role="agent",
                     )
-                    .select_for_update(no_key=True)
+                    .select_for_update(no_key=True, of=("self",))
                     .order_by("pk")
                 )
                 for subject in subjects:
@@ -360,19 +360,26 @@ def _login_policy_subject(request, organization_id, username):
     organization = get_object_or_404(
         Organization.objects.select_for_update(no_key=True), pk=organization_id
     )
+    # The lock can wait for a concurrent grant. Check eligibility with a new
+    # statement so its snapshot includes every grant committed during that wait.
+    locked = get_object_or_404(
+        User.objects.select_for_update(no_key=True),
+        username=username,
+        is_active=True,
+        is_staff=False,
+        is_superuser=False,
+    )
     require_recent_platform_factor(request)
     if request.session[VERIFIED].get("method") != "totp":
         raise PermissionDenied
     eligible = ordinary_login_candidates().filter(
-        username=username,
+        pk=locked.pk,
         login_mfa_required=True,
         factor__isnull=False,
         locationgrant__location__organization=organization,
         locationgrant__role=LocationGrant.Role.AGENT,
     )
-    subject = get_object_or_404(
-        eligible.select_for_update(no_key=True, of=("self",)), username=username
-    )
+    subject = get_object_or_404(eligible)
     if not subject.has_usable_password():
         raise PermissionDenied
     grant = LocationGrant.objects.get(user=subject, role=LocationGrant.Role.AGENT)

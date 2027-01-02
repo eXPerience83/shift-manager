@@ -62,10 +62,19 @@ def _move(request, grant, destination):
     if len(stores) != 2:
         raise ReassignmentConflict(_("The selected assignment has changed."))
     source = stores[grant.location_id]
-    # Serialize the live retention setting with platform policy mutations.
-    source.organization = Organization.objects.select_for_update(no_key=True).get(
-        pk=source.organization_id
-    )
+    destination = stores[destination.pk]
+    # Serialize retention and promotion with both policies. Opposite moves
+    # acquire the same organization locks in the same order.
+    organizations = {
+        org.pk: org
+        for org in Organization.objects.filter(
+            pk__in=[source.organization_id, destination.organization_id]
+        )
+        .select_for_update(no_key=True)
+        .order_by("pk")
+    }
+    source.organization = organizations[source.organization_id]
+    destination.organization = organizations[destination.organization_id]
     subject = (
         User.objects.select_for_update(no_key=True, nowait=True)
         .filter(pk=grant.user_id, is_active=True)
@@ -108,9 +117,7 @@ def _move(request, grant, destination):
             ),
         ]
     )
-    if Organization.objects.filter(
-        pk=destination.organization_id, agent_mfa_required=True
-    ).exists():
+    if destination.organization.agent_mfa_required:
         promote_login_mfa(subject)
     subject.assignment_revision += 1
     subject.save(update_fields=["assignment_revision"])
