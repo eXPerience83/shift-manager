@@ -4,6 +4,7 @@ import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
+from unittest.mock import patch
 
 import pytest
 from cryptography.fernet import Fernet
@@ -439,7 +440,11 @@ def test_move_serializes_destination_policy_and_persists_promotion(assignments):
     grant.user.set_password(credential)
     grant.user.save(update_fields=["password"])
     seed = pyotp.random_base32()
-    enroll_report_factor(grant.user, password=credential, seed=seed, code=pyotp.TOTP(seed).now())
+    now = timezone.now()
+    with patch("shift_manager.accounts.factors.timezone.now", return_value=now):
+        enroll_report_factor(
+            grant.user, password=credential, seed=seed, code=pyotp.TOTP(seed).at(now)
+        )
     operator = sign_in(root)
     locks = []
     enabled = False
